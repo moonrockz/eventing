@@ -181,7 +181,7 @@ pub fn PgSchemaLayout::create_events_table_sql(self : PgSchemaLayout) -> String 
   "events_stream_version\" UNIQUE (stream_id, stream_version),\n" +
   "  CONSTRAINT \"uq_" +
   p +
-  "events_stream_event_id\" UNIQUE (stream_id, event_id),\n" +
+  "events_event_id\" UNIQUE (event_id),\n" +
   "  CONSTRAINT \"ck_" +
   p +
   "events_payload\" CHECK (\n" +
@@ -385,6 +385,10 @@ pub fn PgSchemaLayout::create_append_events_function_sql(
   "         AND e.stream_version BETWEEN v_start_version AND v_start_version + v_batch_len - 1;\n" +
   "\n" +
   "      IF v_existing_ids IS NOT NULL AND v_existing_ids = p_event_ids THEN\n" +
+  "        IF p_stream_type IS NOT NULL AND (v_stream_type IS NULL OR v_stream_type <> p_stream_type) THEN\n" +
+  "          RETURN QUERY SELECT 'invalid_stream_type'::TEXT, v_version, NULL::TEXT, NULL::BIGINT, NULL::BIGINT, NULL::BIGINT;\n" +
+  "          RETURN;\n" +
+  "        END IF;\n" +
   "        RETURN QUERY\n" +
   "        SELECT\n" +
   "          'idempotent'::TEXT,\n" +
@@ -414,6 +418,11 @@ pub fn PgSchemaLayout::create_append_events_function_sql(
   "    RETURN;\n" +
   "  END IF;\n" +
   "\n" +
+  "  IF v_stream_exists AND p_stream_type IS NOT NULL AND (v_stream_type IS NULL OR v_stream_type <> p_stream_type) THEN\n" +
+  "    RETURN QUERY SELECT 'invalid_stream_type'::TEXT, v_version, NULL::TEXT, NULL::BIGINT, NULL::BIGINT, NULL::BIGINT;\n" +
+  "    RETURN;\n" +
+  "  END IF;\n" +
+  "\n" +
   "  IF v_batch_len = 0 THEN\n" +
   "    RETURN QUERY SELECT 'ok'::TEXT, CASE WHEN v_stream_exists THEN v_version ELSE NULL::BIGINT END, NULL::TEXT, NULL::BIGINT, NULL::BIGINT, NULL::BIGINT;\n" +
   "    RETURN;\n" +
@@ -424,13 +433,18 @@ pub fn PgSchemaLayout::create_append_events_function_sql(
   "    FROM " +
   events +
   " e\n" +
-  "   WHERE e.stream_id = p_stream_id\n" +
-  "     AND e.event_id = ANY(p_event_ids)\n" +
-  "   ORDER BY e.stream_version\n" +
+  "   WHERE e.event_id = ANY(p_event_ids)\n" +
+  "   ORDER BY e.seq_id\n" +
   "   LIMIT 1;\n" +
   "\n" +
   "  IF FOUND THEN\n" +
-  "    RETURN QUERY SELECT 'duplicate_event_id'::TEXT, v_version, v_colliding_id, NULL::BIGINT, NULL::BIGINT, NULL::BIGINT;\n" +
+  "    IF NOT v_stream_exists AND v_version = 0 THEN\n" +
+  "      DELETE FROM " +
+  streams +
+  "\n" +
+  "       WHERE stream_id = p_stream_id AND version = 0;\n" +
+  "    END IF;\n" +
+  "    RETURN QUERY SELECT 'duplicate_event_id'::TEXT, CASE WHEN v_stream_exists THEN v_version ELSE NULL::BIGINT END, v_colliding_id, NULL::BIGINT, NULL::BIGINT, NULL::BIGINT;\n" +
   "    RETURN;\n" +
   "  END IF;\n" +
   "\n" +

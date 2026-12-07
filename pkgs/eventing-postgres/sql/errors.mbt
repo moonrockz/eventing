@@ -249,7 +249,7 @@ pub fn StreamConflictSnapshot::committed_prefix_event_ids(
 }
 
 ///|
-/// Return the first incoming `EventId` already present on the stream, if any.
+/// Return the first incoming `EventId` already present in the events table (on any stream), if any.
 pub fn StreamConflictSnapshot::colliding_event_id(
   self : StreamConflictSnapshot,
 ) -> @eventing.EventId? {
@@ -293,7 +293,7 @@ pub fn resolve_unique_violation(
       if !incoming_event_ids.is_empty() &&
         snapshot.committed_prefix_event_ids == incoming_event_ids {
         UniqueViolationResolution::IdempotentRetry
-      } else {
+      } else if expected.matches(snapshot.actual_version) {
         match snapshot.colliding_event_id {
           Some(event_id) =>
             UniqueViolationResolution::Fail(
@@ -308,6 +308,14 @@ pub fn resolve_unique_violation(
               ),
             )
         }
+      } else {
+        UniqueViolationResolution::Fail(
+          @eventing.EventStoreError::ConcurrencyConflict(
+            stream_id~,
+            expected~,
+            actual=snapshot.actual_version,
+          ),
+        )
       }
     StreamExists =>
       match snapshot.colliding_event_id {

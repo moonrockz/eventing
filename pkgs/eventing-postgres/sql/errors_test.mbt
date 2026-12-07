@@ -181,7 +181,36 @@ test "resolve_unique_violation handles Any, NoStream, Exact, and StreamExists de
     ),
     @sql.UniqueViolationResolution::IdempotentRetry,
   )
-  // Non-matching prefix with colliding EventId -> DuplicateEventId.
+  // Matching expected version with colliding EventId (tip or cross-stream reuse) -> DuplicateEventId.
+  assert_eq(
+    @sql.resolve_unique_violation(
+      stream_id~,
+      expected=@eventing.ExpectedVersion::Exact(v2),
+      incoming_event_ids=[e1, e2],
+      snapshot=@sql.StreamConflictSnapshot(
+        actual_version=Some(v2),
+        colliding_event_id=Some(e1),
+      ),
+    ),
+    @sql.UniqueViolationResolution::Fail(
+      @eventing.EventStoreError::DuplicateEventId(stream_id~, event_id=e1),
+    ),
+  )
+  assert_eq(
+    @sql.resolve_unique_violation(
+      stream_id~,
+      expected=@eventing.ExpectedVersion::NoStream,
+      incoming_event_ids=[e1],
+      snapshot=@sql.StreamConflictSnapshot(
+        actual_version=None,
+        colliding_event_id=Some(e1),
+      ),
+    ),
+    @sql.UniqueViolationResolution::Fail(
+      @eventing.EventStoreError::DuplicateEventId(stream_id~, event_id=e1),
+    ),
+  )
+  // Stale expected version with non-matching partial prefix -> ConcurrencyConflict (even if an ID overlaps).
   assert_eq(
     @sql.resolve_unique_violation(
       stream_id~,
@@ -194,7 +223,11 @@ test "resolve_unique_violation handles Any, NoStream, Exact, and StreamExists de
       ),
     ),
     @sql.UniqueViolationResolution::Fail(
-      @eventing.EventStoreError::DuplicateEventId(stream_id~, event_id=e1),
+      @eventing.EventStoreError::ConcurrencyConflict(
+        stream_id~,
+        expected=@eventing.ExpectedVersion::Exact(v1),
+        actual=Some(v2),
+      ),
     ),
   )
   // Non-matching prefix with distinct EventIds -> ConcurrencyConflict.

@@ -83,7 +83,7 @@ test "PgSchemaLayout DDL statements are idempotent and contain required constrai
   )
   assert_true(
     statements[2].contains(
-      "CONSTRAINT \"uq_eventing_events_stream_event_id\" UNIQUE (stream_id, event_id)",
+      "CONSTRAINT \"uq_eventing_events_event_id\" UNIQUE (event_id)",
     ),
   )
   assert_true(
@@ -121,6 +121,8 @@ test "PgSchemaLayout DDL statements are idempotent and contain required constrai
   )
   assert_true(statements[6].contains("ON CONFLICT (stream_id) DO NOTHING"))
   assert_true(statements[6].contains("FOR UPDATE"))
+  assert_true(statements[6].contains("'invalid_stream_type'::TEXT"))
+  assert_true(statements[6].contains("WHERE e.event_id = ANY(p_event_ids)"))
   assert_true(statements[6].contains("PERFORM pg_current_xact_id();"))
   assert_true(statements[6].contains("RETURNING seq_id, stream_version"))
   assert_true(statements[6].contains("PERFORM pg_notify("))

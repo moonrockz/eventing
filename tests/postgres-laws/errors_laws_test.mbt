@@ -245,6 +245,16 @@ test "law: resolve_unique_violation and find_duplicate_event_id preserve concurr
           colliding_event_id=Some(ids[0]),
         ),
       )
+      // Cross-stream EventId collision on absent stream under NoStream always fails with DuplicateEventId.
+      let cross_stream_dup = @sql.resolve_unique_violation(
+        stream_id~,
+        expected=@eventing.ExpectedVersion::NoStream,
+        incoming_event_ids=ids,
+        snapshot=@sql.StreamConflictSnapshot(
+          actual_version=None,
+          colliding_event_id=Some(ids[0]),
+        ),
+      )
       // Non-matching prefix with no colliding ID always returns ConcurrencyConflict.
       let conflict = @sql.resolve_unique_violation(
         stream_id~,
@@ -276,6 +286,16 @@ test "law: resolve_unique_violation and find_duplicate_event_id preserve concurr
         s
         .expect(exact_idem)
         .to_equal(@sql.UniqueViolationResolution::IdempotentRetry)
+        s
+        .expect(cross_stream_dup)
+        .to_equal(
+          @sql.UniqueViolationResolution::Fail(
+            @eventing.EventStoreError::DuplicateEventId(
+              stream_id~,
+              event_id=ids[0],
+            ),
+          ),
+        )
         s
         .expect(conflict)
         .to_equal(
