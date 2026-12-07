@@ -1,0 +1,45 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing-tests/event-store-conformance"
+
+import {
+  "moonrockz/eventing",
+  "moonrockz/eventing/testing",
+}
+
+// Values
+pub async fn[ES : @eventing.EventStore, CS : @eventing.CheckpointStore, SS] check_checkpoint_and_catch_up(ConformanceHarness[ES, CS, SS]) -> Unit
+
+pub async fn[ES : @eventing.EventStore, CS, SS] check_idempotent_retry_and_duplicate_ids(ConformanceHarness[ES, CS, SS]) -> Unit
+
+pub async fn[ES : @eventing.EventStore, CS, SS] check_optimistic_concurrency(ConformanceHarness[ES, CS, SS]) -> Unit
+
+pub async fn[ES : @eventing.EventStore, CS, SS] check_read_all_ordering_and_filtering(ConformanceHarness[ES, CS, SS]) -> Unit
+
+pub async fn[ES : @eventing.EventStore, CS, SS] check_read_time_upcasting(ConformanceHarness[ES, CS, SS]) -> Unit
+
+pub async fn[ES : @eventing.EventStore, CS, SS : @eventing.SnapshotStore] check_snapshot_and_reload_equivalence(ConformanceHarness[ES, CS, SS]) -> Unit
+
+pub async fn[ES : @eventing.EventStore, CS, SS] check_stream_ordering_and_pagination(ConformanceHarness[ES, CS, SS]) -> Unit
+
+pub async fn[ES : @eventing.EventStore, CS : @eventing.CheckpointStore, SS : @eventing.SnapshotStore] run_all_conformance_checks(ConformanceHarness[ES, CS, SS]) -> Unit
+
+// Errors
+
+// Types and methods
+pub struct ConformanceFixture[ES, CS, SS] {
+  // private fields
+}
+pub fn[ES, CS, SS] ConformanceFixture::ConformanceFixture(event_store~ : ES, checkpoint_store~ : CS, snapshot_store~ : SS, clock~ : @testing.FakeClock, cleanup? : async () -> Unit) -> Self[ES, CS, SS]
+pub fn[ES, CS, SS] ConformanceFixture::checkpoint_store(Self[ES, CS, SS]) -> CS
+pub fn[ES, CS, SS] ConformanceFixture::clock(Self[ES, CS, SS]) -> @testing.FakeClock
+pub fn[ES, CS, SS] ConformanceFixture::event_store(Self[ES, CS, SS]) -> ES
+pub fn[ES, CS, SS] ConformanceFixture::snapshot_store(Self[ES, CS, SS]) -> SS
+
+pub struct ConformanceHarness[ES, CS, SS] {
+  // private fields
+}
+pub fn[ES, CS, SS] ConformanceHarness::ConformanceHarness(create_fixture~ : async () -> ConformanceFixture[ES, CS, SS]) -> Self[ES, CS, SS]
+
+// Type aliases
+
+// Traits
