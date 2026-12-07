@@ -97,6 +97,57 @@ pub impl Show for StreamId with fn output(self, logger) {
 }
 
 ///|
+/// Parse failure raised when constructing a `StreamType` from invalid text.
+#derive(Eq, Debug)
+pub suberror StreamTypeError {
+  /// The input string is empty or contains only whitespace characters.
+  Empty(input~ : String)
+  /// The input string has leading or trailing whitespace.
+  SurroundingWhitespace(input~ : String)
+  /// The input string contains an ASCII control character (`< 0x20` or `0x7F`).
+  ControlCharacter(input~ : String)
+  /// The input string exceeds the maximum length of 256 UTF-16 code units.
+  TooLong(input~ : String, max_length~ : Int32, actual_length~ : Int32)
+}
+
+///|
+/// A validated, non-empty category or type name for a group of related event streams.
+#derive(Eq, Compare, Hash, Debug)
+pub struct StreamType {
+  priv value : String
+}
+
+///|
+/// Parse raw text into a `StreamType`.
+///
+/// Rejects empty or whitespace-only text, leading or trailing whitespace, ASCII control
+/// characters, and strings longer than 256 UTF-16 code units.
+pub fn StreamType::StreamType(
+  text : String,
+) -> StreamType raise StreamTypeError {
+  match parse_identifier_text(text) {
+    Ok(value) => StreamType::{ value, }
+    Err(Empty) => raise StreamTypeError::Empty(input=text)
+    Err(SurroundingWhitespace) =>
+      raise StreamTypeError::SurroundingWhitespace(input=text)
+    Err(ControlCharacter) => raise StreamTypeError::ControlCharacter(input=text)
+    Err(TooLong(max_length~, actual_length~)) =>
+      raise StreamTypeError::TooLong(input=text, max_length~, actual_length~)
+  }
+}
+
+///|
+/// Return the canonical text of this `StreamType`.
+pub fn StreamType::as_string(self : StreamType) -> String {
+  self.value
+}
+
+///|
+pub impl Show for StreamType with fn output(self, logger) {
+  logger.write_string(self.value)
+}
+
+///|
 /// Parse failure raised when constructing an `EventId` from invalid text.
 #derive(Eq, Debug)
 pub suberror EventIdError {
@@ -191,6 +242,166 @@ pub fn EventType::as_string(self : EventType) -> String {
 
 ///|
 pub impl Show for EventType with fn output(self, logger) {
+  logger.write_string(self.value)
+}
+
+///|
+/// Parse failure raised when constructing a `CorrelationId` from invalid text.
+#derive(Eq, Debug)
+pub suberror CorrelationIdError {
+  /// The input string is empty or contains only whitespace characters.
+  Empty(input~ : String)
+  /// The input string has leading or trailing whitespace.
+  SurroundingWhitespace(input~ : String)
+  /// The input string contains an ASCII control character (`< 0x20` or `0x7F`).
+  ControlCharacter(input~ : String)
+  /// The input string exceeds the maximum length of 256 UTF-16 code units.
+  TooLong(input~ : String, max_length~ : Int32, actual_length~ : Int32)
+}
+
+///|
+/// A validated, non-empty tracing identifier correlating related commands and events.
+#derive(Eq, Compare, Hash, Debug)
+pub struct CorrelationId {
+  priv value : String
+}
+
+///|
+/// Parse raw text into a `CorrelationId`.
+///
+/// Rejects empty or whitespace-only text, leading or trailing whitespace, ASCII control
+/// characters, and strings longer than 256 UTF-16 code units.
+pub fn CorrelationId::CorrelationId(
+  text : String,
+) -> CorrelationId raise CorrelationIdError {
+  match parse_identifier_text(text) {
+    Ok(value) => CorrelationId::{ value, }
+    Err(Empty) => raise CorrelationIdError::Empty(input=text)
+    Err(SurroundingWhitespace) =>
+      raise CorrelationIdError::SurroundingWhitespace(input=text)
+    Err(ControlCharacter) =>
+      raise CorrelationIdError::ControlCharacter(input=text)
+    Err(TooLong(max_length~, actual_length~)) =>
+      raise CorrelationIdError::TooLong(input=text, max_length~, actual_length~)
+  }
+}
+
+///|
+/// Return the canonical text of this `CorrelationId`.
+pub fn CorrelationId::as_string(self : CorrelationId) -> String {
+  self.value
+}
+
+///|
+pub impl Show for CorrelationId with fn output(self, logger) {
+  logger.write_string(self.value)
+}
+
+///|
+/// Parse failure raised when constructing a `CausationId` from invalid text.
+#derive(Eq, Debug)
+pub suberror CausationIdError {
+  /// The input string is empty or contains only whitespace characters.
+  Empty(input~ : String)
+  /// The input string has leading or trailing whitespace.
+  SurroundingWhitespace(input~ : String)
+  /// The input string contains an ASCII control character (`< 0x20` or `0x7F`).
+  ControlCharacter(input~ : String)
+  /// The input string exceeds the maximum length of 256 UTF-16 code units.
+  TooLong(input~ : String, max_length~ : Int32, actual_length~ : Int32)
+}
+
+///|
+/// A validated, non-empty identifier naming the direct cause of an event.
+#derive(Eq, Compare, Hash, Debug)
+pub struct CausationId {
+  priv value : String
+}
+
+///|
+/// Parse raw text into a `CausationId`.
+///
+/// Rejects empty or whitespace-only text, leading or trailing whitespace, ASCII control
+/// characters, and strings longer than 256 UTF-16 code units.
+pub fn CausationId::CausationId(
+  text : String,
+) -> CausationId raise CausationIdError {
+  match parse_identifier_text(text) {
+    Ok(value) => CausationId::{ value, }
+    Err(Empty) => raise CausationIdError::Empty(input=text)
+    Err(SurroundingWhitespace) =>
+      raise CausationIdError::SurroundingWhitespace(input=text)
+    Err(ControlCharacter) =>
+      raise CausationIdError::ControlCharacter(input=text)
+    Err(TooLong(max_length~, actual_length~)) =>
+      raise CausationIdError::TooLong(input=text, max_length~, actual_length~)
+  }
+}
+
+///|
+/// Return the canonical text of this `CausationId`.
+pub fn CausationId::as_string(self : CausationId) -> String {
+  self.value
+}
+
+///|
+pub impl Show for CausationId with fn output(self, logger) {
+  logger.write_string(self.value)
+}
+
+///|
+/// Parse failure raised when constructing a `ProjectionName` from invalid text.
+#derive(Eq, Debug)
+pub suberror ProjectionNameError {
+  /// The input string is empty or contains only whitespace characters.
+  Empty(input~ : String)
+  /// The input string has leading or trailing whitespace.
+  SurroundingWhitespace(input~ : String)
+  /// The input string contains an ASCII control character (`< 0x20` or `0x7F`).
+  ControlCharacter(input~ : String)
+  /// The input string exceeds the maximum length of 256 UTF-16 code units.
+  TooLong(input~ : String, max_length~ : Int32, actual_length~ : Int32)
+}
+
+///|
+/// A validated, non-empty name identifying a projection and its checkpoint slot.
+#derive(Eq, Compare, Hash, Debug)
+pub struct ProjectionName {
+  priv value : String
+}
+
+///|
+/// Parse raw text into a `ProjectionName`.
+///
+/// Rejects empty or whitespace-only text, leading or trailing whitespace, ASCII control
+/// characters, and strings longer than 256 UTF-16 code units.
+pub fn ProjectionName::ProjectionName(
+  text : String,
+) -> ProjectionName raise ProjectionNameError {
+  match parse_identifier_text(text) {
+    Ok(value) => ProjectionName::{ value, }
+    Err(Empty) => raise ProjectionNameError::Empty(input=text)
+    Err(SurroundingWhitespace) =>
+      raise ProjectionNameError::SurroundingWhitespace(input=text)
+    Err(ControlCharacter) =>
+      raise ProjectionNameError::ControlCharacter(input=text)
+    Err(TooLong(max_length~, actual_length~)) =>
+      raise ProjectionNameError::TooLong(
+        input=text,
+        max_length~,
+        actual_length~,
+      )
+  }
+}
+
+///|
+/// Return the canonical text of this `ProjectionName`.
+pub fn ProjectionName::as_string(self : ProjectionName) -> String {
+  self.value
+}
+
+///|
+pub impl Show for ProjectionName with fn output(self, logger) {
   logger.write_string(self.value)
 }
 

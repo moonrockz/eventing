@@ -10,19 +10,37 @@ test "Payload, ProposedEvent, StoredEvent, and AppendResult preserve validated v
   )
   let event_id = @eventing.EventId("evt-1")
   let event_type = @eventing.EventType("account.deposited.v1")
-  let proposed = @eventing.ProposedEvent(
+  let schema_version = @eventing.SchemaVersion(2)
+  let metadata = @eventing.EventMetadata(
+    correlation_id=@eventing.CorrelationId("corr-1"),
+    causation_id=@eventing.CausationId("caus-1"),
+    custom=Map([("tenant", "acme")]),
+  )
+  let proposed_default = @eventing.ProposedEvent(
     event_id~,
     event_type~,
     payload=json_payload,
   )
+  assert_eq(proposed_default.schema_version(), @eventing.SchemaVersion::first())
+  assert_eq(proposed_default.metadata(), @eventing.EventMetadata::empty())
+  let proposed = @eventing.ProposedEvent(
+    event_id~,
+    event_type~,
+    schema_version~,
+    payload=json_payload,
+    metadata~,
+  )
   assert_eq(proposed.event_id(), event_id)
   assert_eq(proposed.event_type(), event_type)
+  assert_eq(proposed.schema_version(), schema_version)
   assert_eq(proposed.payload(), json_payload)
+  assert_eq(proposed.metadata(), metadata)
   let stream_id = @eventing.StreamId("account-1")
+  let stream_type = @eventing.StreamType("account")
   let stream_version = @eventing.StreamVersion::first()
   let global_position = @eventing.GlobalPosition::first()
   let recorded_at = @eventing.Timestamp(12_345L)
-  let stored = @eventing.StoredEvent(
+  let stored_default = @eventing.StoredEvent(
     event_id~,
     stream_id~,
     stream_version~,
@@ -31,13 +49,42 @@ test "Payload, ProposedEvent, StoredEvent, and AppendResult preserve validated v
     recorded_at~,
     data=bin_payload,
   )
+  assert_eq(stored_default.stream_type(), None)
+  assert_eq(stored_default.schema_version(), @eventing.SchemaVersion::first())
+  assert_eq(stored_default.metadata(), @eventing.EventMetadata::empty())
+  let stored = @eventing.StoredEvent(
+    event_id~,
+    stream_id~,
+    stream_type~,
+    stream_version~,
+    global_position~,
+    event_type~,
+    schema_version~,
+    recorded_at~,
+    metadata~,
+    data=bin_payload,
+  )
   assert_eq(stored.event_id(), event_id)
   assert_eq(stored.stream_id(), stream_id)
+  assert_eq(stored.stream_type(), Some(stream_type))
   assert_eq(stored.stream_version(), stream_version)
   assert_eq(stored.global_position(), global_position)
   assert_eq(stored.event_type(), event_type)
+  assert_eq(stored.schema_version(), schema_version)
   assert_eq(stored.recorded_at(), recorded_at)
+  assert_eq(stored.metadata(), metadata)
   assert_eq(stored.data(), bin_payload)
+  let mapped = stored.map_data(_ => "decoded-event")
+  assert_eq(mapped.event_id(), event_id)
+  assert_eq(mapped.stream_id(), stream_id)
+  assert_eq(mapped.stream_type(), Some(stream_type))
+  assert_eq(mapped.stream_version(), stream_version)
+  assert_eq(mapped.global_position(), global_position)
+  assert_eq(mapped.event_type(), event_type)
+  assert_eq(mapped.schema_version(), schema_version)
+  assert_eq(mapped.recorded_at(), recorded_at)
+  assert_eq(mapped.metadata(), metadata)
+  assert_eq(mapped.data(), "decoded-event")
   let result = @eventing.AppendResult(
     stream_id~,
     next_expected_version=Some(stream_version),

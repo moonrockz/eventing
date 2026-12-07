@@ -7,9 +7,11 @@ only), compiling and testing across all four targets (`wasm`, `wasm-gc`, `js`, a
 
 ## Packages
 
-- `moonrockz/eventing` — validated domain primitives (`StreamId`, `StreamVersion`, `GlobalPosition`,
-  `ExpectedVersion`, `EventId`, `EventType`, `ContentType`, `Timestamp`, `Clock`, `Payload`,
-  `ProposedEvent`, `StoredEvent`), pure `Decider`, and async `EventStore` trait.
+- `moonrockz/eventing` — validated domain primitives (`StreamId`, `StreamType`, `StreamVersion`,
+  `GlobalPosition`, `SchemaVersion`, `SnapshotVersion`, `BatchSize`, `ExpectedVersion`,
+  `ReadDirection`, `EventId`, `EventType`, `CorrelationId`, `CausationId`, `ProjectionName`,
+  `ContentType`, `Timestamp`, `Clock`, `IdGenerator`, `EventMetadata`, `Payload`, `ProposedEvent`,
+  `StoredEvent`), pure `Decider`, and async `EventStore` trait.
 - `moonrockz/eventing/memory` — deterministic `InMemoryEventStore` with synchronous and async APIs.
 - `moonrockz/eventing/testing` — zero-dependency deterministic test doubles (`FakeClock`) and async
   test runner helper (`run_async_now`).

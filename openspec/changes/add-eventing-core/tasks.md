@@ -14,10 +14,10 @@ Bead: `eventing-igf.1`
 
 Bead: `eventing-igf.2`
 
-- [ ] 2.1 Implement all validated identifier primitives (`StreamId`, `StreamType`, `EventId`, `EventType`, `CorrelationId`, `CausationId`, `ProjectionName`, `ContentType`) with private fields, custom smart constructors, typed `suberror`s, and doc comments; verify boundary unit tests cover valid and invalid inputs on both sides of every rule.
-- [ ] 2.2 Implement monotonic positive numeric primitives (`StreamVersion`, `GlobalPosition`, `SchemaVersion`, `SnapshotVersion`, `BatchSize`), `Timestamp`, `ExpectedVersion`, `ReadDirection`, and `Payload` (`Json` and `Binary` with `ContentType`); verify boundary unit tests cover zero, negative, initial, stepped, and ordering cases.
-- [ ] 2.3 Implement immutable `EventMetadata`, `ProposedEvent` and `StoredEvent[E]` typestate envelopes, and explicit `Clock` and `IdGenerator` value wrappers; verify unit tests prove immutability against external map/array mutation and deterministic execution across all four targets.
-- [ ] 2.4 Create `tests/core-laws/` with property-based parser round-trip, monotonicity, and immutability laws using explicit seeds, case counts, and size limits, update `pkg.generated.mbti`, and verify `mise run check` passes on all four targets.
+- [x] 2.1 Implement all validated identifier primitives (`StreamId`, `StreamType`, `EventId`, `EventType`, `CorrelationId`, `CausationId`, `ProjectionName`, `ContentType`) with private fields, custom smart constructors, typed `suberror`s, and doc comments; verify boundary unit tests cover valid and invalid inputs on both sides of every rule.
+- [x] 2.2 Implement monotonic positive numeric primitives (`StreamVersion`, `GlobalPosition`, `SchemaVersion`, `SnapshotVersion`, `BatchSize`), `Timestamp`, `ExpectedVersion`, `ReadDirection`, and `Payload` (`Json` and `Binary` with `ContentType`); verify boundary unit tests cover zero, negative, initial, stepped, and ordering cases.
+- [x] 2.3 Implement immutable `EventMetadata`, `ProposedEvent` and `StoredEvent[E]` typestate envelopes, and explicit `Clock` and `IdGenerator` value wrappers; verify unit tests prove immutability against external map/array mutation and deterministic execution across all four targets.
+- [x] 2.4 Create `tests/core-laws/` with property-based parser round-trip, monotonicity, and immutability laws using explicit seeds, case counts, and size limits, update `pkg.generated.mbti`, and verify `mise run check` passes on all four targets.
 
 ## 3. Pure Decider, View, Reactor, and composition combinators
 

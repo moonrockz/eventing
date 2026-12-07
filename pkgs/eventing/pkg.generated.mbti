@@ -11,12 +11,33 @@ pub fn version() -> String
 
 // Errors
 #derive(Eq, @debug.Debug)
+pub suberror BatchSizeError {
+  NonPositive(value~ : Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub suberror CausationIdError {
+  Empty(input~ : String)
+  SurroundingWhitespace(input~ : String)
+  ControlCharacter(input~ : String)
+  TooLong(input~ : String, max_length~ : Int32, actual_length~ : Int32)
+}
+
+#derive(Eq, @debug.Debug)
 pub suberror ContentTypeError {
   Empty(input~ : String)
   SurroundingWhitespace(input~ : String)
   ControlCharacter(input~ : String)
   TooLong(input~ : String, max_length~ : Int32, actual_length~ : Int32)
   InvalidFormat(input~ : String)
+}
+
+#derive(Eq, @debug.Debug)
+pub suberror CorrelationIdError {
+  Empty(input~ : String)
+  SurroundingWhitespace(input~ : String)
+  ControlCharacter(input~ : String)
+  TooLong(input~ : String, max_length~ : Int32, actual_length~ : Int32)
 }
 
 #derive(Eq, @debug.Debug)
@@ -54,7 +75,33 @@ pub suberror OverflowError {
 }
 
 #derive(Eq, @debug.Debug)
+pub suberror ProjectionNameError {
+  Empty(input~ : String)
+  SurroundingWhitespace(input~ : String)
+  ControlCharacter(input~ : String)
+  TooLong(input~ : String, max_length~ : Int32, actual_length~ : Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub suberror SchemaVersionError {
+  NonPositive(value~ : Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub suberror SnapshotVersionError {
+  NonPositive(value~ : Int64)
+}
+
+#derive(Eq, @debug.Debug)
 pub suberror StreamIdError {
+  Empty(input~ : String)
+  SurroundingWhitespace(input~ : String)
+  ControlCharacter(input~ : String)
+  TooLong(input~ : String, max_length~ : Int32, actual_length~ : Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub suberror StreamTypeError {
   Empty(input~ : String)
   SurroundingWhitespace(input~ : String)
   ControlCharacter(input~ : String)
@@ -83,6 +130,24 @@ pub fn AppendResult::next_expected_version(Self) -> StreamVersion?
 pub fn AppendResult::recorded_events(Self) -> ReadOnlyArray[StoredEvent[Payload]]
 pub fn AppendResult::stream_id(Self) -> StreamId
 
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct BatchSize {
+  // private fields
+}
+pub fn BatchSize::BatchSize(Int32) -> Self raise BatchSizeError
+pub fn BatchSize::first() -> Self
+pub fn BatchSize::next(Self) -> Self raise OverflowError
+pub fn BatchSize::to_int(Self) -> Int32
+pub impl Show for BatchSize
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct CausationId {
+  // private fields
+}
+pub fn CausationId::CausationId(String) -> Self raise CausationIdError
+pub fn CausationId::as_string(Self) -> String
+pub impl Show for CausationId
+
 pub struct Clock {
   // private fields
 }
@@ -97,6 +162,14 @@ pub struct ContentType {
 pub fn ContentType::ContentType(String) -> Self raise ContentTypeError
 pub fn ContentType::as_string(Self) -> String
 pub impl Show for ContentType
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct CorrelationId {
+  // private fields
+}
+pub fn CorrelationId::CorrelationId(String) -> Self raise CorrelationIdError
+pub fn CorrelationId::as_string(Self) -> String
+pub impl Show for CorrelationId
 
 pub struct Decider[C, S, E, R] {
   // private fields
@@ -117,6 +190,23 @@ pub struct EventId {
 pub fn EventId::EventId(String) -> Self raise EventIdError
 pub fn EventId::as_string(Self) -> String
 pub impl Show for EventId
+
+#derive(Eq, @debug.Debug)
+pub struct EventMetadata {
+  // private fields
+}
+pub fn EventMetadata::EventMetadata(correlation_id? : CorrelationId, causation_id? : CausationId, custom? : Map[String, String]) -> Self
+pub fn EventMetadata::causation_id(Self) -> CausationId?
+pub fn EventMetadata::contains(Self, String) -> Bool
+pub fn EventMetadata::correlation_id(Self) -> CorrelationId?
+pub fn EventMetadata::empty() -> Self
+pub fn EventMetadata::entries(Self) -> ReadOnlyArray[(String, String)]
+pub fn EventMetadata::get(Self, String) -> String?
+pub fn EventMetadata::to_map(Self) -> Map[String, String]
+pub fn EventMetadata::with_causation_id(Self, CausationId?) -> Self
+pub fn EventMetadata::with_correlation_id(Self, CorrelationId?) -> Self
+pub fn EventMetadata::with_custom(Self, String, String) -> Self
+pub fn EventMetadata::without_custom(Self, String) -> Self
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct EventType {
@@ -145,6 +235,13 @@ pub fn GlobalPosition::next(Self) -> Self raise OverflowError
 pub fn GlobalPosition::to_int64(Self) -> Int64
 pub impl Show for GlobalPosition
 
+pub struct IdGenerator {
+  // private fields
+}
+pub fn IdGenerator::IdGenerator(() -> EventId) -> Self
+pub fn IdGenerator::fixed(EventId) -> Self
+pub fn IdGenerator::next(Self) -> EventId
+
 #derive(Eq, @debug.Debug)
 pub(all) enum Payload {
   Json(@json.Json)
@@ -152,27 +249,66 @@ pub(all) enum Payload {
 }
 pub fn Payload::clone(Self) -> Self
 
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct ProjectionName {
+  // private fields
+}
+pub fn ProjectionName::ProjectionName(String) -> Self raise ProjectionNameError
+pub fn ProjectionName::as_string(Self) -> String
+pub impl Show for ProjectionName
+
 #derive(Eq, @debug.Debug)
 pub struct ProposedEvent {
   // private fields
 }
-pub fn ProposedEvent::ProposedEvent(event_id~ : EventId, event_type~ : EventType, payload~ : Payload) -> Self
+pub fn ProposedEvent::ProposedEvent(event_id~ : EventId, event_type~ : EventType, schema_version? : SchemaVersion, payload~ : Payload, metadata? : EventMetadata) -> Self
 pub fn ProposedEvent::event_id(Self) -> EventId
 pub fn ProposedEvent::event_type(Self) -> EventType
+pub fn ProposedEvent::metadata(Self) -> EventMetadata
 pub fn ProposedEvent::payload(Self) -> Payload
+pub fn ProposedEvent::schema_version(Self) -> SchemaVersion
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ReadDirection {
+  Forward
+  Backward
+}
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct SchemaVersion {
+  // private fields
+}
+pub fn SchemaVersion::SchemaVersion(Int32) -> Self raise SchemaVersionError
+pub fn SchemaVersion::first() -> Self
+pub fn SchemaVersion::next(Self) -> Self raise OverflowError
+pub fn SchemaVersion::to_int(Self) -> Int32
+pub impl Show for SchemaVersion
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct SnapshotVersion {
+  // private fields
+}
+pub fn SnapshotVersion::SnapshotVersion(Int64) -> Self raise SnapshotVersionError
+pub fn SnapshotVersion::first() -> Self
+pub fn SnapshotVersion::next(Self) -> Self raise OverflowError
+pub fn SnapshotVersion::to_int64(Self) -> Int64
+pub impl Show for SnapshotVersion
 
 #derive(Eq, @debug.Debug)
 pub struct StoredEvent[E] {
   // private fields
 }
-pub fn[E] StoredEvent::StoredEvent(event_id~ : EventId, stream_id~ : StreamId, stream_version~ : StreamVersion, global_position~ : GlobalPosition, event_type~ : EventType, recorded_at~ : Timestamp, data~ : E) -> Self[E]
+pub fn[E] StoredEvent::StoredEvent(event_id~ : EventId, stream_id~ : StreamId, stream_type? : StreamType, stream_version~ : StreamVersion, global_position~ : GlobalPosition, event_type~ : EventType, schema_version? : SchemaVersion, recorded_at~ : Timestamp, metadata? : EventMetadata, data~ : E) -> Self[E]
 pub fn[E] StoredEvent::data(Self[E]) -> E
 pub fn[E] StoredEvent::event_id(Self[E]) -> EventId
 pub fn[E] StoredEvent::event_type(Self[E]) -> EventType
 pub fn[E] StoredEvent::global_position(Self[E]) -> GlobalPosition
 pub fn[E, U] StoredEvent::map_data(Self[E], (E) -> U) -> Self[U]
+pub fn[E] StoredEvent::metadata(Self[E]) -> EventMetadata
 pub fn[E] StoredEvent::recorded_at(Self[E]) -> Timestamp
+pub fn[E] StoredEvent::schema_version(Self[E]) -> SchemaVersion
 pub fn[E] StoredEvent::stream_id(Self[E]) -> StreamId
+pub fn[E] StoredEvent::stream_type(Self[E]) -> StreamType?
 pub fn[E] StoredEvent::stream_version(Self[E]) -> StreamVersion
 
 #derive(Compare, Eq, Hash, @debug.Debug)
@@ -182,6 +318,14 @@ pub struct StreamId {
 pub fn StreamId::StreamId(String) -> Self raise StreamIdError
 pub fn StreamId::as_string(Self) -> String
 pub impl Show for StreamId
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct StreamType {
+  // private fields
+}
+pub fn StreamType::StreamType(String) -> Self raise StreamTypeError
+pub fn StreamType::as_string(Self) -> String
+pub impl Show for StreamType
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct StreamVersion {
