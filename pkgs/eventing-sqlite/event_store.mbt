@@ -151,7 +151,7 @@ fn decode_rows(
 }
 
 ///|
-fn SqliteEventStore::append_impl(
+async fn SqliteEventStore::append_impl(
   self : SqliteEventStore,
   stream_id : @eventing.StreamId,
   expected_version : @eventing.ExpectedVersion,
@@ -293,85 +293,90 @@ fn SqliteEventStore::append_impl(
 }
 
 ///|
-fn SqliteEventStore::read_stream_impl(
+async fn SqliteEventStore::read_stream_impl(
   self : SqliteEventStore,
   stream_id : @eventing.StreamId,
   options : @eventing.ReadStreamOptions,
 ) -> ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]] raise @eventing.EventStoreError {
-  self.db.ensure_open()
-  let params : Array[@moondb.Value] = [
-    @moondb.Value::Text(stream_id.as_string()),
-  ]
-  let sql = StringBuilder()
-  sql.write_string(
-    "SELECT \{select_event_columns_sql} FROM eventing_events WHERE stream_id = ?",
-  )
-  match (options.direction(), options.from_version()) {
-    (Forward, Some(from_ver)) => {
-      sql.write_string(" AND stream_version >= ?")
-      params.push(@moondb.Value::Int64(from_ver.to_int64()))
+  self.db.with_connection_sync(driver => {
+    let params : Array[@moondb.Value] = [
+      @moondb.Value::Text(stream_id.as_string()),
+    ]
+    let sql = StringBuilder()
+    sql.write_string(
+      "SELECT \{select_event_columns_sql} FROM eventing_events WHERE stream_id = ?",
+    )
+    match (options.direction(), options.from_version()) {
+      (Forward, Some(from_ver)) => {
+        sql.write_string(" AND stream_version >= ?")
+        params.push(@moondb.Value::Int64(from_ver.to_int64()))
+      }
+      (Backward, Some(from_ver)) => {
+        sql.write_string(" AND stream_version <= ?")
+        params.push(@moondb.Value::Int64(from_ver.to_int64()))
+      }
+      (_, None) => ()
     }
-    (Backward, Some(from_ver)) => {
-      sql.write_string(" AND stream_version <= ?")
-      params.push(@moondb.Value::Int64(from_ver.to_int64()))
+    match options.direction() {
+      Forward => sql.write_string(" ORDER BY stream_version ASC")
+      Backward => sql.write_string(" ORDER BY stream_version DESC")
     }
-    (_, None) => ()
-  }
-  match options.direction() {
-    Forward => sql.write_string(" ORDER BY stream_version ASC")
-    Backward => sql.write_string(" ORDER BY stream_version DESC")
-  }
-  if options.batch_size() is Some(batch_size) {
-    sql.write_string(" LIMIT ?")
-    params.push(@moondb.Value::Int(batch_size.to_int()))
-  }
-  let rows = self.db.driver.query(sql.to_string(), params) catch {
-    err => raise @eventing.EventStoreError::StorageError(reason=err.to_string())
-  }
-  decode_rows(rows)
+    if options.batch_size() is Some(batch_size) {
+      sql.write_string(" LIMIT ?")
+      params.push(@moondb.Value::Int(batch_size.to_int()))
+    }
+    let rows = driver.query(sql.to_string(), params) catch {
+      err =>
+        raise @eventing.EventStoreError::StorageError(reason=err.to_string())
+    }
+    decode_rows(rows)
+  })
 }
 
 ///|
-fn SqliteEventStore::read_all_impl(
+async fn SqliteEventStore::read_all_impl(
   self : SqliteEventStore,
   options : @eventing.ReadAllOptions,
 ) -> ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]] raise @eventing.EventStoreError {
-  self.db.ensure_open()
-  let params : Array[@moondb.Value] = []
-  let clauses : Array[String] = []
-  if options.after_position() is Some(pos) {
-    clauses.push("global_position > ?")
-    params.push(@moondb.Value::Int64(pos.to_int64()))
-  }
-  if options.stream_type() is Some(st) {
-    clauses.push("stream_type = ?")
-    params.push(@moondb.Value::Text(st.as_string()))
-  }
-  let sql = StringBuilder()
-  sql.write_string("SELECT \{select_event_columns_sql} FROM eventing_events")
-  if !clauses.is_empty() {
-    sql.write_string(" WHERE ")
-    sql.write_string(clauses.join(" AND "))
-  }
-  sql.write_string(" ORDER BY global_position ASC")
-  if options.batch_size() is Some(batch_size) {
-    sql.write_string(" LIMIT ?")
-    params.push(@moondb.Value::Int(batch_size.to_int()))
-  }
-  let rows = self.db.driver.query(sql.to_string(), params) catch {
-    err => raise @eventing.EventStoreError::StorageError(reason=err.to_string())
-  }
-  decode_rows(rows)
+  self.db.with_connection_sync(driver => {
+    let params : Array[@moondb.Value] = []
+    let clauses : Array[String] = []
+    if options.after_position() is Some(pos) {
+      clauses.push("global_position > ?")
+      params.push(@moondb.Value::Int64(pos.to_int64()))
+    }
+    if options.stream_type() is Some(st) {
+      clauses.push("stream_type = ?")
+      params.push(@moondb.Value::Text(st.as_string()))
+    }
+    let sql = StringBuilder()
+    sql.write_string("SELECT \{select_event_columns_sql} FROM eventing_events")
+    if !clauses.is_empty() {
+      sql.write_string(" WHERE ")
+      sql.write_string(clauses.join(" AND "))
+    }
+    sql.write_string(" ORDER BY global_position ASC")
+    if options.batch_size() is Some(batch_size) {
+      sql.write_string(" LIMIT ?")
+      params.push(@moondb.Value::Int(batch_size.to_int()))
+    }
+    let rows = driver.query(sql.to_string(), params) catch {
+      err =>
+        raise @eventing.EventStoreError::StorageError(reason=err.to_string())
+    }
+    decode_rows(rows)
+  })
 }
 
 ///|
-fn SqliteEventStore::stream_version_impl(
+async fn SqliteEventStore::stream_version_impl(
   self : SqliteEventStore,
   stream_id : @eventing.StreamId,
 ) -> @eventing.StreamVersion? raise @eventing.EventStoreError {
-  self.db.ensure_open()
-  let (version, _, _) = query_stream_head(self.db.driver, stream_id)
-  version
+  self.db.with_connection_sync(driver => {
+    let (version, _, _) = query_stream_head(driver, stream_id)
+    version
+  })
 }
 
 ///|

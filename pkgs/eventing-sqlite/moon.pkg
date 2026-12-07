@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/async",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
   "moonbitstack/moondb",
@@ -8,12 +9,13 @@ import {
 
 import {
   "moonbitlang/async",
+  "moonbitlang/async/fs",
   "moonrockz/eventing/testing",
   "moonrockz/eventing-sqlite" @sqlite,
 } for "test"
 
 import {
-  "moonbitlang/async",
+  "moonbitlang/async/fs",
   "moonrockz/eventing/testing",
 } for "wbtest"
 
@@ -23,6 +25,18 @@ import {
 
 supported_targets = "+native+js"
 
+// Suppress unused_package because moonbitlang/async/fs is imported for native-only file-backed
+// SQLite tests (sqlite_native_test.mbt and sqlite_native_wbtest.mbt), leaving it unreferenced
+// during js checks. Remove once MoonBit supports target-scoped test imports in moon.pkg.
+
+warnings = "-unused_package"
+
 options(
-  targets: { "open_native.mbt": [ "native" ], "open_js.mbt": [ "js" ] },
+  targets: {
+    "open_native.mbt": [ "native" ],
+    "open_js.mbt": [ "js" ],
+    "sqlite_native_test.mbt": [ "native" ],
+    "sqlite_native_wbtest.mbt": [ "native" ],
+    "sqlite_js_test.mbt": [ "js" ],
+  },
 )

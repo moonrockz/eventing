@@ -14,9 +14,9 @@ Bead: `eventing-2sd.1`
 
 Bead: `eventing-2sd.2`
 
-- [ ] 2.1 Implement `SqliteFilePath`, `FileJournalMode`, `SqliteStorage`, `BusyTimeout`, `SqliteConfig`, `SqliteConfigError`, and `SqliteOpenError` with private fields, smart constructors, and doc comments; verify boundary unit tests cover valid paths, empty/whitespace/control/reserved `":memory:"` rejections, busy-timeout bounds, and unrepresentable in-memory WAL configurations on `native` and `js`.
-- [ ] 2.2 Implement full connection pragma initialization (`PRAGMA foreign_keys=ON`, `PRAGMA busy_timeout`, file-backed `PRAGMA journal_mode=WAL` or `DELETE` on `native`), idempotent `STRICT` schema DDL for `eventing_events` (with category index), `eventing_checkpoints`, and `eventing_snapshots` guarded by `PRAGMA user_version = 1`, `js` rejection of `SqliteStorage::File` with `SqliteOpenError::UnsupportedTargetStorage`, and idempotent `SqliteDatabase::close()`; verify unit tests cover active pragma values, idempotent reopen on `native`, unsupported newer `user_version` rejection, `js` file-path rejection, and post-close `EventStoreError::StorageError`.
-- [ ] 2.3 Refresh `pkgs/eventing-sqlite/pkg.generated.mbti` and verify `mise run check` passes with zero warnings across all targets.
+- [x] 2.1 Implement `SqliteFilePath`, `FileJournalMode`, `SqliteStorage`, `BusyTimeout`, `SqliteConfig`, `SqliteConfigError`, and `SqliteOpenError` with private fields, smart constructors, and doc comments; verify boundary unit tests cover valid paths, empty/whitespace/control/reserved `":memory:"` rejections, busy-timeout bounds, and unrepresentable in-memory WAL configurations on `native` and `js`.
+- [x] 2.2 Implement full connection pragma initialization (`PRAGMA foreign_keys=ON`, `PRAGMA busy_timeout`, file-backed `PRAGMA journal_mode=WAL` or `DELETE` on `native`), idempotent `STRICT` schema DDL for `eventing_events` (with category index), `eventing_checkpoints`, and `eventing_snapshots` guarded by `PRAGMA user_version = 1`, `js` rejection of `SqliteStorage::File` with `SqliteOpenError::UnsupportedTargetStorage`, and idempotent `SqliteDatabase::close()`; verify unit tests cover active pragma values, idempotent reopen on `native`, unsupported newer `user_version` rejection, `js` file-path rejection, and post-close `EventStoreError::StorageError`.
+- [x] 2.3 Refresh `pkgs/eventing-sqlite/pkg.generated.mbti` and verify `mise run check` passes with zero warnings across all targets.
 
 ## 3. Durable `SqliteEventStore`: `BEGIN IMMEDIATE` appends, `code 2067` normalization, idempotent retry, and reads
 
