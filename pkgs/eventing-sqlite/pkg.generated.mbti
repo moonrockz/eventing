@@ -11,12 +11,18 @@ import {
 // Errors
 #derive(Eq, @debug.Debug)
 pub suberror SqliteConfigError {
+  EmptyPath
+  InvalidPathWhitespace(input~ : String)
+  InvalidPathControlChar(input~ : String)
+  ReservedMemoryPath
   NegativeBusyTimeout(millis~ : Int32)
   BusyTimeoutTooLarge(millis~ : Int32, max_millis~ : Int32)
 }
 
 #derive(Eq, @debug.Debug)
 pub suberror SqliteOpenError {
+  UnsupportedTargetStorage(target~ : String, reason~ : String)
+  UnsupportedSchemaVersion(found~ : Int32, max_supported~ : Int32)
   DriverError(reason~ : String)
 }
 
@@ -30,18 +36,26 @@ pub fn BusyTimeout::default() -> Self
 pub fn BusyTimeout::millis(Self) -> Int32
 pub impl Default for BusyTimeout
 
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub(all) enum FileJournalMode {
+  Wal
+  Delete
+}
+
 pub struct SqliteConfig {
   // private fields
 }
 pub fn SqliteConfig::busy_timeout(Self) -> BusyTimeout
 pub fn SqliteConfig::clock(Self) -> @eventing.Clock
+pub fn SqliteConfig::file(SqliteFilePath, clock~ : @eventing.Clock, journal_mode? : FileJournalMode) -> Self
 pub fn SqliteConfig::in_memory(clock~ : @eventing.Clock) -> Self
+pub fn SqliteConfig::storage(Self) -> SqliteStorage
 pub fn SqliteConfig::with_busy_timeout(Self, BusyTimeout) -> Self
 
 pub struct SqliteDatabase {
   // private fields
 }
-pub fn SqliteDatabase::close(Self) -> Unit
+pub async fn SqliteDatabase::close(Self) -> Unit noraise + nocancel
 pub fn SqliteDatabase::event_store(Self) -> SqliteEventStore
 pub fn SqliteDatabase::is_closed(Self) -> Bool
 pub fn SqliteDatabase::open(SqliteConfig) -> Self raise SqliteOpenError
@@ -50,6 +64,20 @@ pub struct SqliteEventStore {
   // private fields
 }
 pub impl @eventing.EventStore for SqliteEventStore
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct SqliteFilePath {
+  // private fields
+}
+pub fn SqliteFilePath::SqliteFilePath(String) -> Self raise SqliteConfigError
+pub fn SqliteFilePath::as_string(Self) -> String
+pub impl Show for SqliteFilePath
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SqliteStorage {
+  Memory
+  File(path~ : SqliteFilePath, journal_mode~ : FileJournalMode)
+}
 
 // Type aliases
 
