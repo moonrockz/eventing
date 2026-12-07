@@ -41,8 +41,30 @@ jobs:
         env:
           RELEASE_VERSION: ${{ inputs.version }}
         run: mise run release:validate -- "$RELEASE_VERSION"
+      - name: Cache @sqlite.org/sqlite-wasm for JS tests
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/eventing/sqlite-wasm/3.54.1-build1
+          key: sqlite-wasm-3.54.1-build1-${{ runner.os }}
+      - name: Install @sqlite.org/sqlite-wasm and export MOONSQLITE_ENGINE
+        run: |
+          set -euo pipefail
+          engine_root="$HOME/.cache/eventing/sqlite-wasm/3.54.1-build1"
+          engine_dist="$engine_root/node_modules/@sqlite.org/sqlite-wasm/dist"
+          if [ ! -f "$engine_dist/node.mjs" ] || [ ! -f "$engine_dist/sqlite3.wasm" ]; then
+            mkdir -p "$engine_root"
+            mise exec -- npm install --prefix "$engine_root" \
+              --no-save --no-audit --no-fund @sqlite.org/sqlite-wasm@3.54.1-build1
+          fi
+          test -f "$engine_dist/node.mjs"
+          test -f "$engine_dist/sqlite3.wasm"
+          echo "MOONSQLITE_ENGINE=$engine_dist" >> "$GITHUB_ENV"
       - run: mise run check
       - run: mise run test:scripts
+      - name: Test Docker (native)
+        env:
+          EVENTING_REQUIRE_DOCKER: 'true'
+        run: mise run test:docker
       - name: Record validated source commit
         id: commit
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -63,7 +85,7 @@ jobs:
       - run: moon update
       - run: moon check --deny-warn --target all
       - run: moon build --target native --release
-      - run: moon test --target native
+      - run: moonx scripts/test.mbtx native
 
   publish:
     name: Publish libraries and GitHub release
