@@ -97,23 +97,42 @@ fn pg_param_to_db_value(param : @sql.PgParam) -> @moondb.Value {
 }
 
 ///|
-/// Prepare SQL text and bound `@moondb.Value` array from a `@sql.PgQuery` for `moonpostgres`.
+/// Prepare SQL text and bound `@moondb.Value` array from a prepared `@sql.PgSql` and typed
+/// `@sql.PgParam` array for `moonpostgres`.
 ///
 /// `moonpostgres` runs `translate_placeholders` (turning `??` -> `?`) only on the extended query
 /// protocol when `params` is non-empty; when `params` is empty, `moonpostgres` uses the simple
 /// query protocol verbatim, so this helper unescapes `??` -> `?` before sending parameterless SQL.
-fn prepare_pg_query_for_driver(
-  query : @sql.PgQuery,
+fn prepare_pg_sql_for_driver(
+  pg_sql : @sql.PgSql,
+  raw_params : ReadOnlyArray[@sql.PgParam],
 ) -> (String, Array[@moondb.Value]) {
-  let pg_sql = query.to_pg_sql().as_string()
-  let raw_params = query.params()
+  let sql_text = pg_sql.as_string()
   if raw_params.is_empty() {
-    (@moonpostgres.translate_placeholders(pg_sql), [])
+    (@moonpostgres.translate_placeholders(sql_text), [])
   } else {
     let params : Array[@moondb.Value] = Array(capacity=raw_params.length())
     for p in raw_params {
       params.push(pg_param_to_db_value(p))
     }
-    (pg_sql, params)
+    (sql_text, params)
   }
+}
+
+///|
+/// Prepare SQL text and bound `@moondb.Value` array from a `@sql.PgQuery` for `moonpostgres`.
+fn prepare_pg_query_for_driver(
+  query : @sql.PgQuery,
+) -> (String, Array[@moondb.Value]) {
+  prepare_pg_sql_for_driver(query.to_pg_sql(), query.params())
+}
+
+///|
+/// Prepare caller-authored `@sql.RawSql` using `$1`/`$2` positional parameters and native JSONB
+/// `?`/`?|`/`?&` existence operators for `moonpostgres` via `@sql.RawSql::prepare`.
+fn prepare_raw_sql_for_driver(
+  sql : @sql.RawSql,
+  params : ReadOnlyArray[@sql.PgParam],
+) -> (String, Array[@moondb.Value]) {
+  prepare_pg_sql_for_driver(sql.prepare(), params)
 }

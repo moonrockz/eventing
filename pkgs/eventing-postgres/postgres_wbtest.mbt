@@ -461,3 +461,177 @@ async test "PgCheckpointStore and PgSnapshotStore expose accessors and map close
   assert_true(snap_load_err)
   assert_true(snap_save_err)
 }
+
+///|
+test "prepare_raw_sql_for_driver escapes JSONB operators while preserving $1/$2 positional params" {
+  let raw = @sql.RawSql(
+    "UPDATE account_balances SET balance = $1 WHERE metadata ? $2 AND tags ?| $3 AND flags ?& $4 AND note = 'is valid?'",
+  )
+  let params : ReadOnlyArray[@sql.PgParam] = [
+    @sql.PgParam::Int64(500L),
+    @sql.PgParam::Text("vip"),
+    @sql.PgParam::Array([@sql.PgParam::Text("a"), @sql.PgParam::Text("b")]),
+    @sql.PgParam::Array([@sql.PgParam::Text("x")]),
+  ]
+  let (sql_params, values) = prepare_raw_sql_for_driver(raw, params)
+  assert_eq(
+    sql_params, "UPDATE account_balances SET balance = $1 WHERE metadata ?? $2 AND tags ??| $3 AND flags ??& $4 AND note = 'is valid?'",
+  )
+  assert_eq(values.length(), 4)
+  assert_eq(values[0], @moondb.Value::Int64(500L))
+  assert_eq(values[1], @moondb.Value::Text("vip"))
+  assert_eq(
+    @moonpostgres.translate_placeholders(sql_params),
+    "UPDATE account_balances SET balance = $1 WHERE metadata ? $2 AND tags ?| $3 AND flags ?& $4 AND note = 'is valid?'",
+  )
+
+  // Pre-prepared PgSql passes straight through prepare_pg_sql_for_driver without double-escaping.
+  let prepared = raw.prepare()
+  let (sql_prepared, values_prepared) = prepare_pg_sql_for_driver(
+    prepared, params,
+  )
+  assert_eq(sql_prepared, sql_params)
+  assert_eq(values_prepared.length(), 4)
+
+  // Parameterless SQL uses simple query protocol verbatim, so unquoted ? stays single ?.
+  let (sql_zero, values_zero) = prepare_raw_sql_for_driver(
+    @sql.RawSql(
+      "SELECT id FROM account_balances WHERE metadata ? 'vip' AND note = 'why?'",
+    ),
+    [],
+  )
+  assert_eq(values_zero.length(), 0)
+  assert_eq(
+    sql_zero, "SELECT id FROM account_balances WHERE metadata ? 'vip' AND note = 'why?'",
+  )
+}
+
+///|
+test "build_pg_notify_params mirrors append_events notification payload shape" {
+  let channel = @sql.PgChannelName("banking_events")
+  let stream_id = @eventing.StreamId("account-42")
+  let empty_result = @eventing.AppendResult(
+    stream_id~,
+    next_expected_version=None,
+    last_global_position=None,
+    recorded_events=[],
+  )
+  assert_eq(build_pg_notify_params(channel, empty_result), None)
+
+  let recorded_1 = @eventing.StoredEvent(
+    event_id=@eventing.EventId("ev-1"),
+    stream_id~,
+    stream_type=@eventing.StreamType("account"),
+    stream_version=@eventing.StreamVersion(1L),
+    global_position=@eventing.GlobalPosition(10L),
+    event_type=@eventing.EventType("account.opened.v1"),
+    schema_version=@eventing.SchemaVersion::first(),
+    recorded_at=@eventing.Timestamp(1_000L),
+    metadata=@eventing.EventMetadata::empty(),
+    data=@eventing.Payload::Json({ "amount": 100 }),
+  )
+  let recorded_2 = @eventing.StoredEvent(
+    event_id=@eventing.EventId("ev-2"),
+    stream_id~,
+    stream_type=@eventing.StreamType("account"),
+    stream_version=@eventing.StreamVersion(2L),
+    global_position=@eventing.GlobalPosition(11L),
+    event_type=@eventing.EventType("account.deposited.v1"),
+    schema_version=@eventing.SchemaVersion::first(),
+    recorded_at=@eventing.Timestamp(1_000L),
+    metadata=@eventing.EventMetadata::empty(),
+    data=@eventing.Payload::Json({ "amount": 50 }),
+  )
+  let non_empty = @eventing.AppendResult(
+    stream_id~,
+    next_expected_version=Some(@eventing.StreamVersion(2L)),
+    last_global_position=Some(@eventing.GlobalPosition(11L)),
+    recorded_events=[recorded_1, recorded_2],
+  )
+  let params = build_pg_notify_params(channel, non_empty).unwrap()
+  assert_eq(params.length(), 5)
+  assert_eq(params[0], @moondb.Value::Text("banking_events"))
+  assert_eq(params[1], @moondb.Value::Text("account-42"))
+  assert_eq(params[2], @moondb.Value::Text("account"))
+  assert_eq(params[3], @moondb.Value::Int64(11L))
+  assert_eq(params[4], @moondb.Value::Int(2))
+}
+
+///|
+async test "PgEventStore::with_inline_projection is immutable and with_transaction maps closed pool" {
+  let conn_cfg = @sql.PgConnectionConfig(
+    host="127.0.0.1",
+    port=5432,
+    user="postgres",
+    database="postgres",
+  )
+  let pool = PgPool(
+    connection=conn_cfg,
+    pool=@sql.PoolConfig(
+      min_connections=0,
+      max_connections=2,
+      acquire_timeout=@sql.DurationMillis(250L),
+    ),
+  )
+  let store_cfg = @sql.PgStoreConfig(
+    clock=@eventing.Clock::fixed(@eventing.Timestamp(3_000L)),
+    schema=@sql.PgSchemaName("banking"),
+  )
+  let base_store = PgEventStore(pool~, config=store_cfg)
+  let proj_a = inline_projection(
+    name=@eventing.ProjectionName("balance-view"),
+    apply=(_tx, _events) => (),
+  )
+  let proj_b = inline_projection(name=@eventing.ProjectionName("audit-view"), apply=(
+    _tx,
+    _events,
+  ) => ())
+  let store_a = base_store.with_inline_projection(proj_a)
+  let store_ab = store_a.with_inline_projection(proj_b)
+
+  assert_eq(base_store.inline_projection_names(), [])
+  assert_eq(store_a.inline_projection_names(), [
+    @eventing.ProjectionName("balance-view"),
+  ])
+  assert_eq(store_ab.inline_projection_names(), [
+    @eventing.ProjectionName("balance-view"),
+    @eventing.ProjectionName("audit-view"),
+  ])
+
+  pool.close()
+  // Pre-flight duplicate EventId check still rejects before opening a transaction.
+  let stream = @eventing.StreamId("account-inline-dup")
+  let dup_id = @eventing.EventId("dup-inline-1")
+  let ev = @eventing.ProposedEvent(
+    event_id=dup_id,
+    event_type=@eventing.EventType("account.opened.v1"),
+    payload=@eventing.Payload::Json({ "amount": 10 }),
+  )
+  let caught_dup = try {
+    ignore(
+      @eventing.EventStore::append(
+        store_ab,
+        stream,
+        @eventing.ExpectedVersion::NoStream,
+        [ev, ev],
+        stream_type=None,
+      ),
+    )
+    false
+  } catch {
+    @eventing.EventStoreError::DuplicateEventId(stream_id~, event_id~) =>
+      stream_id == stream && event_id == dup_id
+    _ => false
+  }
+  assert_true(caught_dup)
+
+  // with_transaction fails cleanly with StorageError on a closed pool.
+  let tx_err = try {
+    ignore(store_ab.with_transaction(_tx => 42))
+    false
+  } catch {
+    @eventing.EventStoreError::StorageError(_) => true
+    _ => false
+  }
+  assert_true(tx_err)
+}

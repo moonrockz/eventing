@@ -116,23 +116,33 @@ async fn save_checkpoint_on_conn(
 }
 
 ///|
+/// Load the last committed `GlobalPosition` for `projection` on `conn`, or `None` if absent.
+async fn load_checkpoint_on_conn(
+  conn : @moonpostgres.PgConn,
+  layout : @sql.PgSchemaLayout,
+  projection : @eventing.ProjectionName,
+) -> @eventing.GlobalPosition? raise @eventing.EventStoreError {
+  let sql = "SELECT last_seq_id FROM " +
+    layout.event_progression_table() +
+    " WHERE projection_name = $1::text"
+  let rows = conn.query(sql, [@moondb.Value::Text(projection.as_string())]) catch {
+    err => raise db_error_to_storage_error(err)
+  }
+  if rows.is_empty() {
+    None
+  } else {
+    Some(decode_checkpoint_row(rows[0]))
+  }
+}
+
+///|
 /// Load the last committed `GlobalPosition` for `projection`, or `None` if absent.
 async fn PgCheckpointStore::load_impl(
   self : PgCheckpointStore,
   projection : @eventing.ProjectionName,
 ) -> @eventing.GlobalPosition? raise @eventing.EventStoreError {
-  let sql = "SELECT last_seq_id FROM " +
-    self.layout.event_progression_table() +
-    " WHERE projection_name = $1::text"
   self.pool.with_conn(conn => {
-    let rows = conn.query(sql, [@moondb.Value::Text(projection.as_string())]) catch {
-      err => raise db_error_to_storage_error(err)
-    }
-    if rows.is_empty() {
-      None
-    } else {
-      Some(decode_checkpoint_row(rows[0]))
-    }
+    load_checkpoint_on_conn(conn, self.layout, projection)
   })
 }
 

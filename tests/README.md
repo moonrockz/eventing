@@ -14,7 +14,8 @@ This module is a workspace member and is private (`private = true`); it is never
 | `sqlite-conformance` | Shared Phase 1 `EventStore`, `CheckpointStore`, and `SnapshotStore` conformance suite executed against `moonrockz/eventing-sqlite` (`:memory:` on `native` and `js`, file-backed WAL on `native`) | `native`, `js` (`+native+js`) |
 | `sqlite-acceptance` | Gherkin acceptance scenarios (`moonrockz/moonspec` and `moonrockz/expect`) for SQLite WAL reopen durability, inline projections, concurrent async serialization, pragmas, schema version guard, `code 2067` normalization, and `js` storage guard | `native`, `js` (`+native+js`) |
 | `postgres-laws` | Four-target property-based QuickCheck laws for PostgreSQL config smart constructors, DDL identifier safety, JSONB `?` operator escaping, `PgQuery` monoid laws, and structured `SQLSTATE` error normalization using `moonrockz/expect` | All four |
-| `postgres-conformance` | Real PostgreSQL tracer-bullet smoke and conformance suite using `moonrockz/testcontainers-postgres` (`// Needs a Docker Engine`) | `native` (`mise run test:docker`) |
+| `postgres-conformance` | Real PostgreSQL conformance and store integration suite using `moonrockz/testcontainers-postgres` (`// Needs a Docker Engine`) | `native` (`mise run test:docker`) |
+| `postgres-acceptance` | Real PostgreSQL Gherkin acceptance scenarios (`moonrockz/moonspec` and `moonrockz/expect`) for inline transactional projections, typed `PgTx` handle, JSONB `?` operators, atomic checkpoints, and concurrent race recovery (`// Needs a Docker Engine`) | `native` (`mise run test:docker`) |
 | `<area>-acceptance` | Gherkin acceptance suites using `moonrockz/moonspec` | All four unless noted |
 | `<area>-laws` | Property-based algebraic, codec, and domain laws using `moonrockz/expect` | All four |
 | `<area>-conformance` | Shared `EventStore` conformance suites run against every store implementation | Per store |

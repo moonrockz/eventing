@@ -8,24 +8,28 @@ let max_unique_violation_retries : Int32 = 8
 /// Uses the idempotent single-roundtrip `append_events` PL/pgSQL routine with
 /// `pg_current_xact_id()` before `BIGSERIAL` allocation, `ON CONFLICT DO NOTHING` + `FOR UPDATE`
 /// stream locking, structured `SQLSTATE 23505` defense-in-depth normalization without message
-/// parsing, lossless `'jsonb' | 'json_raw' | 'binary'` payloads, and explicit `@eventing.Clock`
-/// timestamps.
+/// parsing, lossless `'jsonb' | 'json_raw' | 'binary'` payloads, explicit `@eventing.Clock`
+/// timestamps, optional transactional `PgInlineProjection` hooks, and `with_transaction` support.
 pub struct PgEventStore {
   priv pool : PgPool
   priv config : @sql.PgStoreConfig
   priv layout : @sql.PgSchemaLayout
+  priv inline_projections : ReadOnlyArray[&PgInlineProjection]
 }
 
 ///|
-/// Construct a `PgEventStore` over an already-initialized `PgPool` and `@sql.PgStoreConfig`.
+/// Construct a `PgEventStore` over an already-initialized `PgPool`, `@sql.PgStoreConfig`, and
+/// optional registered `PgInlineProjection` hooks.
 pub fn PgEventStore::PgEventStore(
   pool~ : PgPool,
   config~ : @sql.PgStoreConfig,
+  inline_projections~ : ReadOnlyArray[&PgInlineProjection] = [],
 ) -> PgEventStore {
   PgEventStore::{
     pool,
     config,
     layout: @sql.PgSchemaLayout::from_config(config),
+    inline_projections,
   }
 }
 
@@ -35,9 +39,90 @@ pub fn PgEventStore::PgEventStore(
 pub async fn PgEventStore::open(
   pool~ : PgPool,
   config~ : @sql.PgStoreConfig,
+  inline_projections~ : ReadOnlyArray[&PgInlineProjection] = [],
 ) -> PgEventStore raise @eventing.EventStoreError {
   PgSchemaBootstrap::ensure_schema(pool, config)
-  PgEventStore::PgEventStore(pool~, config~)
+  PgEventStore::PgEventStore(pool~, config~, inline_projections~)
+}
+
+///|
+/// Return a new `PgEventStore` with `projection` appended to the end of its inline projection
+/// hook list, leaving `self` unchanged.
+///
+/// Registered inline projections execute in registration order inside the exact same PostgreSQL
+/// transaction as `append` for newly inserted non-empty event batches.
+pub fn PgEventStore::with_inline_projection(
+  self : PgEventStore,
+  projection : &PgInlineProjection,
+) -> PgEventStore {
+  let next : Array[&PgInlineProjection] = Array(
+    capacity=self.inline_projections.length() + 1,
+  )
+  for existing in self.inline_projections {
+    next.push(existing)
+  }
+  next.push(projection)
+  PgEventStore::{
+    pool: self.pool,
+    config: self.config,
+    layout: self.layout,
+    inline_projections: ReadOnlyArray::from_array(next),
+  }
+}
+
+///|
+/// Return the `@eventing.ProjectionName` list of all registered inline projections in execution
+/// order.
+pub fn PgEventStore::inline_projection_names(
+  self : PgEventStore,
+) -> ReadOnlyArray[@eventing.ProjectionName] {
+  let names : Array[@eventing.ProjectionName] = Array(
+    capacity=self.inline_projections.length(),
+  )
+  for proj in self.inline_projections {
+    names.push(proj.name())
+  }
+  ReadOnlyArray::from_array(names)
+}
+
+///|
+/// Execute `action` inside a single PostgreSQL transaction using a scoped `PgTx` handle.
+///
+/// Commits atomically when `action` returns, rolls back on any raised `EventStoreError`, and
+/// invalidates the `PgTx` handle immediately when `action` completes so escaped handles cannot
+/// execute queries outside the transaction. If the task is cancelled mid-query, `PgTx` is
+/// invalidated immediately and `PgPool::with_conn` closes the interrupted connection without
+/// sending `ROLLBACK` over half-read wire frames (PostgreSQL aborts the transaction on disconnect).
+pub async fn[R] PgEventStore::with_transaction(
+  self : PgEventStore,
+  action : async (PgTx) -> R raise @eventing.EventStoreError,
+) -> R raise @eventing.EventStoreError {
+  self.pool.with_conn(conn => {
+    conn.begin() catch {
+      err => raise db_error_to_storage_error(err)
+    }
+    let tx = PgTx::create(conn, self, allow_append=true)
+    defer tx.invalidate()
+    let outcome : Result[R, @eventing.EventStoreError] = Ok(action(tx)) catch {
+      err => Err(err)
+    }
+    tx.invalidate()
+    match outcome {
+      Ok(result) => {
+        conn.commit() catch {
+          err => {
+            rollback_quietly(conn)
+            raise db_error_to_storage_error(err)
+          }
+        }
+        result
+      }
+      Err(err) => {
+        rollback_quietly(conn)
+        raise err
+      }
+    }
+  })
 }
 
 ///|
@@ -522,6 +607,16 @@ async fn recover_tx_quietly(
 }
 
 ///|
+/// Outcome classification of `append_on_conn_with_outcome` distinguishing newly inserted non-empty
+/// batches (which trigger inline projections and deferred `pg_notify`) from empty batches and
+/// idempotent retries (which skip inline projections and `pg_notify`).
+priv enum AppendExecutionOutcome {
+  Inserted
+  EmptyBatch
+  Idempotent(tx_open~ : Bool)
+}
+
+///|
 /// Execute transaction recovery SQL statements cleanly after a `SQLSTATE 23505` error so
 /// PostgreSQL exits any aborted transaction/savepoint state before post-conflict inspection.
 async fn recover_tx_after_unique_violation(
@@ -530,8 +625,7 @@ async fn recover_tx_after_unique_violation(
 ) -> Unit raise @eventing.EventStoreError {
   match tx_context {
     Autocommit => ()
-    StoreOwnedTx => rollback_quietly(conn)
-    CallerOwnedTxSavepoint =>
+    StoreOwnedTx | CallerOwnedTxSavepoint =>
       execute_control_sql(conn, tx_context.on_error_recovery_sql())
   }
 }
@@ -663,11 +757,12 @@ fn collect_unique_batch_event_ids(
 }
 
 ///|
-/// Execute an atomic append against `conn` using the configured transaction recovery strategy.
+/// Execute an atomic append against `conn` using the configured transaction recovery strategy,
+/// returning both the `@eventing.AppendResult` and whether new rows were inserted.
 ///
 /// On the normal non-conflicting autocommit path this performs a single PostgreSQL roundtrip to
 /// `<schema>.<prefix>append_events(...)`.
-async fn PgEventStore::append_on_conn(
+async fn PgEventStore::append_on_conn_with_outcome(
   self : PgEventStore,
   conn : @moonpostgres.PgConn,
   stream_id : @eventing.StreamId,
@@ -676,7 +771,7 @@ async fn PgEventStore::append_on_conn(
   stream_type : @eventing.StreamType?,
   notify_channel : @sql.PgChannelName?,
   tx_context : @sql.PgTxContext,
-) -> @eventing.AppendResult raise @eventing.EventStoreError {
+) -> (@eventing.AppendResult, AppendExecutionOutcome) raise @eventing.EventStoreError {
   let incoming_event_ids = collect_unique_batch_event_ids(stream_id, events)
   let recorded_at = self.config.clock().now()
   let (params, event_id_values) = build_append_params(
@@ -738,12 +833,18 @@ async fn PgEventStore::append_on_conn(
             verify_existing_stream_type(
               stream_id, existing_stream_type, stream_type,
             )
-            return self.read_committed_idempotent_result(
+            let result = self.read_committed_idempotent_result(
               conn,
               stream_id,
               expected_version,
               events.length(),
             )
+            // Under StoreOwnedTx, recovery already executed ROLLBACK so no transaction remains open.
+            let tx_open = match tx_context {
+              StoreOwnedTx => false
+              Autocommit | CallerOwnedTxSavepoint => true
+            }
+            return (result, AppendExecutionOutcome::Idempotent(tx_open~))
           }
           @sql.UniqueViolationResolution::Fail(store_err) => raise store_err
         }
@@ -764,7 +865,7 @@ async fn PgEventStore::interpret_append_rows(
   expected_version : @eventing.ExpectedVersion,
   events : ReadOnlyArray[@eventing.ProposedEvent],
   rows : Array[@moondb.Row],
-) -> @eventing.AppendResult raise @eventing.EventStoreError {
+) -> (@eventing.AppendResult, AppendExecutionOutcome) raise @eventing.EventStoreError {
   if rows.is_empty() {
     raise @eventing.EventStoreError::StorageError(
       reason="append_events returned no rows",
@@ -782,11 +883,14 @@ async fn PgEventStore::interpret_append_rows(
         ) catch {
           err => raise db_error_to_storage_error(err)
         }
-        return @eventing.AppendResult(
-          stream_id~,
-          next_expected_version=parse_optional_stream_version(raw_ver),
-          last_global_position=parse_optional_global_position(raw_seq),
-          recorded_events=[],
+        return (
+          @eventing.AppendResult(
+            stream_id~,
+            next_expected_version=parse_optional_stream_version(raw_ver),
+            last_global_position=parse_optional_global_position(raw_seq),
+            recorded_events=[],
+          ),
+          AppendExecutionOutcome::EmptyBatch,
         )
       }
       if rows.length() != events.length() {
@@ -845,20 +949,25 @@ async fn PgEventStore::interpret_append_rows(
         )
       }
       let last = recorded[recorded.length() - 1]
-      @eventing.AppendResult(
-        stream_id~,
-        next_expected_version=Some(last.stream_version()),
-        last_global_position=Some(last.global_position()),
-        recorded_events=ReadOnlyArray::from_array(recorded),
+      (
+        @eventing.AppendResult(
+          stream_id~,
+          next_expected_version=Some(last.stream_version()),
+          last_global_position=Some(last.global_position()),
+          recorded_events=ReadOnlyArray::from_array(recorded),
+        ),
+        AppendExecutionOutcome::Inserted,
       )
     }
-    Some(Idempotent) =>
-      self.read_committed_idempotent_result(
+    Some(Idempotent) => {
+      let result = self.read_committed_idempotent_result(
         conn,
         stream_id,
         expected_version,
         events.length(),
       )
+      (result, AppendExecutionOutcome::Idempotent(tx_open=true))
+    }
     Some(Conflict) => {
       let raw_actual = read_optional_int64_cell(rows[0], 1) catch {
         err => raise db_error_to_storage_error(err)
@@ -954,8 +1063,219 @@ pub async fn PgEventStore::is_stream_archived(
 }
 
 ///|
+/// Build the 5 ordered bind parameters for emitting a deferred transactional `pg_notify` matching
+/// the exact JSON payload emitted by `<schema>.<prefix>append_events(...)`.
+fn build_pg_notify_params(
+  channel : @sql.PgChannelName,
+  result : @eventing.AppendResult,
+) -> Array[@moondb.Value]? {
+  let events = result.recorded_events()
+  if events.is_empty() {
+    return None
+  }
+  match result.last_global_position() {
+    None => None
+    Some(last_pos) =>
+      Some([
+        @moondb.Value::Text(channel.as_string()),
+        @moondb.Value::Text(result.stream_id().as_string()),
+        optional_text_db_value(
+          events[0].stream_type().map(st => st.as_string()),
+        ),
+        @moondb.Value::Int64(last_pos.to_int64()),
+        @moondb.Value::Int(events.length()),
+      ])
+  }
+}
+
+///|
+let deferred_pg_notify_sql : String = "SELECT pg_notify($1::text, jsonb_build_object('stream_id', $2::text, 'stream_type', $3::text, 'last_seq_id', $4::bigint, 'event_count', $5::integer)::text)"
+
+///|
+/// Emit a transactional `pg_notify` on `conn` after all registered inline projections succeed.
+async fn emit_pg_notify_on_conn(
+  conn : @moonpostgres.PgConn,
+  channel : @sql.PgChannelName,
+  result : @eventing.AppendResult,
+) -> Unit raise @eventing.EventStoreError {
+  if build_pg_notify_params(channel, result) is Some(params) {
+    ignore(
+      conn.query(deferred_pg_notify_sql, params) catch {
+        err => raise db_error_to_storage_error(err)
+      },
+    )
+  }
+}
+
+///|
+/// Execute all registered `PgInlineProjection` hooks in registration order on `conn` inside an
+/// already-active transaction, invalidating each scoped `PgTx` handle immediately after `apply`
+/// returns or raises.
+async fn PgEventStore::run_inline_projections_on_conn(
+  self : PgEventStore,
+  conn : @moonpostgres.PgConn,
+  result : @eventing.AppendResult,
+) -> Unit raise @eventing.EventStoreError {
+  let recorded = result.recorded_events()
+  for proj in self.inline_projections {
+    let tx = PgTx::create(conn, self, allow_append=false)
+    defer tx.invalidate()
+    proj.apply(tx, recorded)
+  }
+}
+
+///|
+/// Roll back and release the outer `append_in_tx` savepoint quietly after a normal
+/// `EventStoreError` without masking the primary error.
+async fn rollback_append_tx_savepoint_quietly(
+  conn : @moonpostgres.PgConn,
+) -> Unit noraise {
+  @async.protect_from_cancel(() => {
+    for
+      stmt in [
+        "ROLLBACK TO SAVEPOINT eventing_append_tx_sp", "RELEASE SAVEPOINT eventing_append_tx_sp",
+      ] {
+      ignore(conn.execute(stmt, []) catch { _ => return })
+    }
+  }) catch {
+    _ => ()
+  }
+}
+
+///|
+/// Execute an append inside a caller-owned transaction (`PgEventStore::with_transaction`) using
+/// `SAVEPOINT` recovery on `SQLSTATE 23505` so the outer transaction never enters `25P02`.
+///
+/// On normal `EventStoreError` when inline projections are registered, rolls back to the outer
+/// `eventing_append_tx_sp` savepoint so the caller's outer transaction stays healthy. On task
+/// cancellation mid-query, unwinds directly to `PgPool::with_conn`, which closes the interrupted
+/// connection immediately without blocking on savepoint SQL over half-read wire frames.
+async fn PgEventStore::append_in_tx_on_conn(
+  self : PgEventStore,
+  conn : @moonpostgres.PgConn,
+  stream_id : @eventing.StreamId,
+  expected_version : @eventing.ExpectedVersion,
+  events : ReadOnlyArray[@eventing.ProposedEvent],
+  stream_type : @eventing.StreamType?,
+) -> @eventing.AppendResult raise @eventing.EventStoreError {
+  ignore(collect_unique_batch_event_ids(stream_id, events))
+  if self.inline_projections.is_empty() {
+    let (result, _outcome) = self.append_on_conn_with_outcome(
+      conn,
+      stream_id,
+      expected_version,
+      events,
+      stream_type,
+      self.config.notify_channel(),
+      @sql.PgTxContext::CallerOwnedTxSavepoint,
+    )
+    return result
+  }
+  execute_control_sql(conn, ["SAVEPOINT eventing_append_tx_sp"])
+  let step_result : Result[@eventing.AppendResult, @eventing.EventStoreError] = try {
+    let (result, outcome) = self.append_on_conn_with_outcome(
+      conn,
+      stream_id,
+      expected_version,
+      events,
+      stream_type,
+      None,
+      @sql.PgTxContext::CallerOwnedTxSavepoint,
+    )
+    match outcome {
+      Inserted => {
+        self.run_inline_projections_on_conn(conn, result)
+        if self.config.notify_channel() is Some(channel) {
+          emit_pg_notify_on_conn(conn, channel, result)
+        }
+      }
+      EmptyBatch | Idempotent(_) => ()
+    }
+    execute_control_sql(conn, ["RELEASE SAVEPOINT eventing_append_tx_sp"])
+    Ok(result)
+  } catch {
+    err => Err(err)
+  }
+  match step_result {
+    Ok(result) => result
+    Err(err) => {
+      rollback_append_tx_savepoint_quietly(conn)
+      raise err
+    }
+  }
+}
+
+///|
+/// Execute an append inside a store-owned transaction when one or more `PgInlineProjection` hooks
+/// are registered, running hooks in registration order, deferring `pg_notify` until hooks succeed,
+/// rolling back atomically on any failure, and skipping hooks on idempotent retries or empty batches.
+///
+/// On task cancellation mid-query, unwinds directly to `PgPool::with_conn`, which closes the
+/// interrupted connection immediately so PostgreSQL aborts the uncommitted transaction on disconnect.
+async fn PgEventStore::append_with_inline_projections(
+  self : PgEventStore,
+  stream_id : @eventing.StreamId,
+  expected_version : @eventing.ExpectedVersion,
+  events : ReadOnlyArray[@eventing.ProposedEvent],
+  stream_type : @eventing.StreamType?,
+) -> @eventing.AppendResult raise @eventing.EventStoreError {
+  self.pool.with_conn(conn => {
+    conn.begin() catch {
+      err => raise db_error_to_storage_error(err)
+    }
+    let step_result : Result[@eventing.AppendResult, @eventing.EventStoreError] = try {
+      let (result, outcome) = self.append_on_conn_with_outcome(
+        conn,
+        stream_id,
+        expected_version,
+        events,
+        stream_type,
+        None,
+        @sql.PgTxContext::StoreOwnedTx,
+      )
+      match outcome {
+        Inserted => {
+          self.run_inline_projections_on_conn(conn, result)
+          if self.config.notify_channel() is Some(channel) {
+            emit_pg_notify_on_conn(conn, channel, result)
+          }
+          conn.commit() catch {
+            err => raise db_error_to_storage_error(err)
+          }
+          Ok(result)
+        }
+        EmptyBatch => {
+          conn.commit() catch {
+            err => raise db_error_to_storage_error(err)
+          }
+          Ok(result)
+        }
+        Idempotent(tx_open=still_open) => {
+          if still_open {
+            conn.commit() catch {
+              err => raise db_error_to_storage_error(err)
+            }
+          }
+          Ok(result)
+        }
+      }
+    } catch {
+      err => Err(err)
+    }
+    match step_result {
+      Ok(result) => result
+      Err(err) => {
+        rollback_quietly(conn)
+        raise err
+      }
+    }
+  })
+}
+
+///|
 /// Append a batch of `ProposedEvent` values to `stream_id` atomically in a single database
-/// roundtrip on the non-conflicting path.
+/// roundtrip on the non-conflicting autocommit path, or inside a store-owned transaction when
+/// inline projections are registered.
 async fn PgEventStore::append_impl(
   self : PgEventStore,
   stream_id : @eventing.StreamId,
@@ -964,8 +1284,13 @@ async fn PgEventStore::append_impl(
   stream_type : @eventing.StreamType?,
 ) -> @eventing.AppendResult raise @eventing.EventStoreError {
   ignore(collect_unique_batch_event_ids(stream_id, events))
+  if !self.inline_projections.is_empty() {
+    return self.append_with_inline_projections(
+      stream_id, expected_version, events, stream_type,
+    )
+  }
   self.pool.with_conn(conn => {
-    self.append_on_conn(
+    let (result, _outcome) = self.append_on_conn_with_outcome(
       conn,
       stream_id,
       expected_version,
@@ -974,6 +1299,7 @@ async fn PgEventStore::append_impl(
       self.config.notify_channel(),
       @sql.PgTxContext::Autocommit,
     )
+    result
   })
 }
 
