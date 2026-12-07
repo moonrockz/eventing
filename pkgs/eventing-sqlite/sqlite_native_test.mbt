@@ -317,3 +317,148 @@ async test "native file-backed WAL coordinates optimistic concurrency across two
   )
   assert_eq(visible.map(e => e.event_id().as_string()), ["conn1-e1", "conn2-e2"])
 }
+
+///|
+async test "native file-backed WAL persists checkpoints, JSON and binary snapshots, and inline projections across reopen" {
+  let dir = @fs.tmpdir(prefix="eventing-sqlite-stores-inline-wal")
+  defer @fs.rmdir(dir, recursive=true)
+  let path = @sqlite.SqliteFilePath("\{dir}/bank.sqlite")
+  let clock = @testing.FakeClock(initial=@eventing.Timestamp(400_000L))
+  let cfg = @sqlite.SqliteConfig::file(path, clock=clock.clock())
+  let stream = @eventing.StreamId("account-42")
+  let account_type = @eventing.StreamType("account")
+  let proj_a = @eventing.ProjectionName("balances-catch-up")
+  let proj_missing = @eventing.ProjectionName("unknown-proj")
+  let bin_ct = @eventing.ContentType("application/octet-stream")
+
+  let db1 = @sqlite.SqliteDatabase::open(cfg)
+  ignore(
+    db1.execute(
+      "CREATE TABLE IF NOT EXISTS account_balances (stream_id TEXT PRIMARY KEY, balance INTEGER NOT NULL) STRICT",
+      [],
+    ),
+  )
+  let mut fail_hook = false
+  let balance_hook = @sqlite.inline_projection((tx, events) => {
+    for event in events {
+      let amount : Int64 = match event.data() {
+        @eventing.Payload::Json(Object(fields)) =>
+          match fields.get("amount") {
+            Some(Number(n, ..)) => n.to_int64()
+            _ => 0L
+          }
+        _ => 0L
+      }
+      ignore(
+        tx.execute(
+          "INSERT INTO account_balances (stream_id, balance) VALUES (?, ?) ON CONFLICT(stream_id) DO UPDATE SET balance = account_balances.balance + excluded.balance",
+          [
+            @moondb.Value::Text(event.stream_id().as_string()),
+            @moondb.Value::Int64(amount),
+          ],
+        ),
+      )
+    }
+    if fail_hook {
+      raise @eventing.EventStoreError::StorageError(
+        reason="simulated wal inline rollback",
+      )
+    }
+  })
+
+  let store1 : &@eventing.EventStore = db1.event_store(inline_projections=[
+    balance_hook,
+  ])
+  let checkpoints1 : &@eventing.CheckpointStore = db1.checkpoint_store()
+  let snapshots1 : &@eventing.SnapshotStore = db1.snapshot_store()
+
+  // Append committed batch updating account_balances inline to 500.
+  let res1 = store1.append(
+    stream,
+    NoStream,
+    [
+      @eventing.ProposedEvent(
+        event_id=@eventing.EventId("wal-in-1"),
+        event_type=@eventing.EventType("account.opened.v1"),
+        payload=@eventing.Payload::Json({ "amount": 500 }),
+      ),
+    ],
+    stream_type=Some(account_type),
+  )
+  assert_eq(
+    res1.next_expected_version(),
+    Some(@eventing.StreamVersion::first()),
+  )
+
+  // Failed inline projection rolls back atomically on WAL file.
+  fail_hook = true
+  let rb_evt = @eventing.ProposedEvent(
+    event_id=@eventing.EventId("wal-in-rb"),
+    event_type=@eventing.EventType("account.deposited.v1"),
+    payload=@eventing.Payload::Json({ "amount": 999 }),
+  )
+  let rb_err : @eventing.EventStoreError? = try {
+    ignore(
+      store1.append(
+        stream,
+        Exact(@eventing.StreamVersion::first()),
+        [rb_evt],
+        stream_type=None,
+      ),
+    )
+    None
+  } catch {
+    e => Some(e)
+  }
+  assert_true(rb_err is Some(@eventing.EventStoreError::StorageError(_)))
+
+  // Save checkpoint (insert + overwrite upsert).
+  checkpoints1.save(proj_a, @eventing.GlobalPosition(5L))
+  clock.advance(1_000L)
+  checkpoints1.save(proj_a, @eventing.GlobalPosition(12L))
+
+  // Save JSON snapshot, then overwrite with Binary snapshot.
+  let snap_json = @eventing.Snapshot(
+    stream_id=stream,
+    stream_version=@eventing.StreamVersion(10L),
+    schema_version=@eventing.SchemaVersion::first(),
+    payload=@eventing.Payload::Json({ "balance": 500 }),
+    recorded_at=@eventing.Timestamp(400_000L),
+  )
+  snapshots1.save(snap_json)
+  let snap_bin = @eventing.Snapshot(
+    stream_id=stream,
+    stream_version=@eventing.StreamVersion(20L),
+    schema_version=@eventing.SchemaVersion(2),
+    payload=@eventing.Payload::Binary(
+      Bytes::from_array([b'\x00', b'\x55', b'\xFF']),
+      content_type=bin_ct,
+    ),
+    recorded_at=@eventing.Timestamp(401_000L),
+  )
+  snapshots1.save(snap_bin)
+  db1.close()
+
+  // Reopen WAL database and verify every durable artifact survived cleanly.
+  let db2 = @sqlite.SqliteDatabase::open(cfg)
+  defer db2.close()
+  let store2 : &@eventing.EventStore = db2.event_store()
+  let checkpoints2 : &@eventing.CheckpointStore = db2.checkpoint_store()
+  let snapshots2 : &@eventing.SnapshotStore = db2.snapshot_store()
+
+  assert_eq(
+    store2.stream_version(stream),
+    Some(@eventing.StreamVersion::first()),
+  )
+  let bal_row = db2
+    .query_one("SELECT balance FROM account_balances WHERE stream_id = ?", [
+      @moondb.Value::Text("account-42"),
+    ])
+    .unwrap()
+  assert_eq(bal_row.int64(0), 500L)
+
+  assert_eq(checkpoints2.load(proj_a), Some(@eventing.GlobalPosition(12L)))
+  assert_eq(checkpoints2.load(proj_missing), None)
+  assert_eq(snapshots2.load(stream), Some(snap_bin))
+  assert_eq(snapshots2.load(@eventing.StreamId("account-absent")), None)
+}

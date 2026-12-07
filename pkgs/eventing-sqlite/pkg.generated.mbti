@@ -3,10 +3,12 @@ package "moonrockz/eventing-sqlite"
 
 import {
   "moonbitlang/core/debug",
+  "moonbitstack/moondb",
   "moonrockz/eventing",
 }
 
 // Values
+pub fn inline_projection(async (SqliteTransaction, ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]]) -> Unit raise @eventing.EventStoreError) -> &SqliteInlineProjection
 
 // Errors
 #derive(Eq, @debug.Debug)
@@ -42,6 +44,11 @@ pub(all) enum FileJournalMode {
   Delete
 }
 
+pub struct SqliteCheckpointStore {
+  // private fields
+}
+pub impl @eventing.CheckpointStore for SqliteCheckpointStore
+
 pub struct SqliteConfig {
   // private fields
 }
@@ -55,14 +62,20 @@ pub fn SqliteConfig::with_busy_timeout(Self, BusyTimeout) -> Self
 pub struct SqliteDatabase {
   // private fields
 }
+pub fn SqliteDatabase::checkpoint_store(Self) -> SqliteCheckpointStore
 pub async fn SqliteDatabase::close(Self) -> Unit noraise + nocancel
-pub fn SqliteDatabase::event_store(Self) -> SqliteEventStore
+pub fn SqliteDatabase::event_store(Self, inline_projections? : ReadOnlyArray[&SqliteInlineProjection]) -> SqliteEventStore
+pub async fn SqliteDatabase::execute(Self, String, ReadOnlyArray[@moondb.Value]) -> Int64 raise @eventing.EventStoreError
 pub fn SqliteDatabase::is_closed(Self) -> Bool
 pub fn SqliteDatabase::open(SqliteConfig) -> Self raise SqliteOpenError
+pub async fn SqliteDatabase::query(Self, String, ReadOnlyArray[@moondb.Value]) -> ReadOnlyArray[@moondb.Row] raise @eventing.EventStoreError
+pub async fn SqliteDatabase::query_one(Self, String, ReadOnlyArray[@moondb.Value]) -> @moondb.Row? raise @eventing.EventStoreError
+pub fn SqliteDatabase::snapshot_store(Self) -> SqliteSnapshotStore
 
 pub struct SqliteEventStore {
   // private fields
 }
+pub fn SqliteEventStore::with_inline_projection(Self, &SqliteInlineProjection) -> Self
 pub impl @eventing.EventStore for SqliteEventStore
 
 #derive(Compare, Eq, Hash, @debug.Debug)
@@ -73,12 +86,33 @@ pub fn SqliteFilePath::SqliteFilePath(String) -> Self raise SqliteConfigError
 pub fn SqliteFilePath::as_string(Self) -> String
 pub impl Show for SqliteFilePath
 
+pub struct SqliteInlineProjectionFn {
+  // private fields
+}
+pub fn SqliteInlineProjectionFn::SqliteInlineProjectionFn(async (SqliteTransaction, ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]]) -> Unit raise @eventing.EventStoreError) -> Self
+pub impl SqliteInlineProjection for SqliteInlineProjectionFn
+
+pub struct SqliteSnapshotStore {
+  // private fields
+}
+pub impl @eventing.SnapshotStore for SqliteSnapshotStore
+
 #derive(Eq, @debug.Debug)
 pub(all) enum SqliteStorage {
   Memory
   File(path~ : SqliteFilePath, journal_mode~ : FileJournalMode)
 }
 
+pub struct SqliteTransaction {
+  // private fields
+}
+pub fn SqliteTransaction::execute(Self, String, ReadOnlyArray[@moondb.Value]) -> Int64 raise @eventing.EventStoreError
+pub fn SqliteTransaction::query(Self, String, ReadOnlyArray[@moondb.Value]) -> ReadOnlyArray[@moondb.Row] raise @eventing.EventStoreError
+pub fn SqliteTransaction::query_one(Self, String, ReadOnlyArray[@moondb.Value]) -> @moondb.Row? raise @eventing.EventStoreError
+
 // Type aliases
 
 // Traits
+pub(open) trait SqliteInlineProjection {
+  async fn apply(Self, SqliteTransaction, ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]]) -> Unit raise @eventing.EventStoreError
+}
