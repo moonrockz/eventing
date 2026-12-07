@@ -292,6 +292,14 @@ async fn[T] SqliteDatabase::with_connection_sync(
 }
 
 ///|
+/// Outcome returned by an internal `with_immediate_transaction` closure to control whether the
+/// active `BEGIN IMMEDIATE` transaction commits writes or rolls back a read-only fast path.
+priv enum ImmediateTxOutcome[T] {
+  Commit(T)
+  Rollback(T)
+}
+
+///|
 /// Acquire exclusive FIFO connection ownership, verify the database is open, and run `action`
 /// inside an explicit `BEGIN IMMEDIATE` transaction (never calling `Driver::begin`).
 ///
@@ -299,7 +307,7 @@ async fn[T] SqliteDatabase::with_connection_sync(
 /// `ROLLBACK` fails, and always releases the connection gate on exit.
 async fn[T] SqliteDatabase::with_immediate_transaction(
   self : SqliteDatabase,
-  action : (@moonsqlite.SqliteDriver) -> T raise @eventing.EventStoreError,
+  action : (@moonsqlite.SqliteDriver) -> ImmediateTxOutcome[T] raise @eventing.EventStoreError,
 ) -> T raise @eventing.EventStoreError {
   self.gate.acquire()
   defer self.gate.release()
@@ -312,13 +320,30 @@ async fn[T] SqliteDatabase::with_immediate_transaction(
   )
   let mut in_tx = true
   errdefer (if in_tx { rollback_quietly(self.driver) })
-  let result = action(self.driver)
-  ignore(
-    self.driver.execute("COMMIT", []) catch {
-      err =>
-        raise @eventing.EventStoreError::StorageError(reason=err.to_string())
-    },
-  )
-  in_tx = false
-  result
+  match action(self.driver) {
+    Commit(result) => {
+      ignore(
+        self.driver.execute("COMMIT", []) catch {
+          err =>
+            raise @eventing.EventStoreError::StorageError(
+              reason=err.to_string(),
+            )
+        },
+      )
+      in_tx = false
+      result
+    }
+    Rollback(result) => {
+      ignore(
+        self.driver.execute("ROLLBACK", []) catch {
+          err =>
+            raise @eventing.EventStoreError::StorageError(
+              reason=err.to_string(),
+            )
+        },
+      )
+      in_tx = false
+      result
+    }
+  }
 }
