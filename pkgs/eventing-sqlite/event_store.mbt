@@ -151,6 +151,100 @@ fn decode_rows(
 }
 
 ///|
+/// Classify an `INSERT` `@moondb.DbError` using structured metadata (`code == Some(2067)`,
+/// `kind == Integrity`, `sqlstate == None`) and committed database state without parsing error
+/// message text.
+fn normalize_insert_error(
+  driver : @moonsqlite.SqliteDriver,
+  err : @moondb.DbError,
+  stream_id : @eventing.StreamId,
+  expected_version : @eventing.ExpectedVersion,
+  event_id : @eventing.EventId,
+) -> @eventing.EventStoreError raise @eventing.EventStoreError {
+  if is_sqlite_unique_violation(err) {
+    if event_id_exists(driver, event_id) {
+      return @eventing.EventStoreError::DuplicateEventId(stream_id~, event_id~)
+    }
+    let (current_actual, _, _) = query_stream_head(driver, stream_id)
+    return @eventing.EventStoreError::ConcurrencyConflict(
+      stream_id~,
+      expected=expected_version,
+      actual=current_actual,
+    )
+  }
+  @eventing.EventStoreError::StorageError(reason=err.to_string())
+}
+
+///|
+/// Check whether a mismatched `NoStream` or `Exact(v)` append matches an already-committed exact
+/// ordered `EventId` slice on `stream_id`, returning the reconstructed original `AppendResult`.
+fn try_match_idempotent_retry(
+  driver : @moonsqlite.SqliteDriver,
+  stream_id : @eventing.StreamId,
+  expected_version : @eventing.ExpectedVersion,
+  actual_version : @eventing.StreamVersion?,
+  existing_type : @eventing.StreamType?,
+  supplied_type : @eventing.StreamType?,
+  events : ReadOnlyArray[@eventing.ProposedEvent],
+) -> @eventing.AppendResult? raise @eventing.EventStoreError {
+  if events.is_empty() || actual_version is None {
+    return None
+  }
+  let expected_start : @eventing.StreamVersion? = match expected_version {
+    NoStream => Some(@eventing.StreamVersion::first())
+    Exact(v) => Some(v.next()) catch { _ => None }
+    Any | StreamExists => None
+  }
+  guard expected_start is Some(start_ver) else { return None }
+  let rows = driver.query(
+    "SELECT \{select_event_columns_sql} FROM eventing_events WHERE stream_id = ? AND stream_version >= ? ORDER BY stream_version ASC LIMIT ?",
+    [
+      @moondb.Value::Text(stream_id.as_string()),
+      @moondb.Value::Int64(start_ver.to_int64()),
+      @moondb.Value::Int(events.length()),
+    ],
+  ) catch {
+    err => raise @eventing.EventStoreError::StorageError(reason=err.to_string())
+  }
+  if rows.length() != events.length() {
+    return None
+  }
+  let start_64 = start_ver.to_int64()
+  for i in 0..<events.length() {
+    let row_event_id = rows[i].text(1) catch {
+      err =>
+        raise @eventing.EventStoreError::StorageError(
+          reason="failed to read SQLite event_id: \{err}",
+        )
+    }
+    let row_version = rows[i].int64(4) catch {
+      err =>
+        raise @eventing.EventStoreError::StorageError(
+          reason="failed to read SQLite stream_version: \{err}",
+        )
+    }
+    if row_event_id != events[i].event_id().as_string() ||
+      row_version < start_64 ||
+      row_version - start_64 != i.to_int64() {
+      return None
+    }
+  }
+  ignore(
+    resolve_stream_type(stream_id, actual_version, existing_type, supplied_type),
+  )
+  let stored = decode_rows(rows)
+  let last = stored[stored.length() - 1]
+  Some(
+    @eventing.AppendResult(
+      stream_id~,
+      next_expected_version=Some(last.stream_version()),
+      last_global_position=Some(last.global_position()),
+      recorded_events=stored,
+    ),
+  )
+}
+
+///|
 async fn SqliteEventStore::append_impl(
   self : SqliteEventStore,
   stream_id : @eventing.StreamId,
@@ -164,6 +258,13 @@ async fn SqliteEventStore::append_impl(
       driver, stream_id,
     )
     if !expected_version.matches(actual_version) {
+      if try_match_idempotent_retry(
+          driver, stream_id, expected_version, actual_version, existing_type, stream_type,
+          events,
+        )
+        is Some(reconstructed) {
+        return ImmediateTxOutcome::Rollback(reconstructed)
+      }
       raise @eventing.EventStoreError::ConcurrencyConflict(
         stream_id~,
         expected=expected_version,
@@ -174,21 +275,19 @@ async fn SqliteEventStore::append_impl(
       stream_id, actual_version, existing_type, stream_type,
     )
     if events.is_empty() {
-      return @eventing.AppendResult(
-        stream_id~,
-        next_expected_version=actual_version,
-        last_global_position=last_stream_position,
-        recorded_events=[],
+      return ImmediateTxOutcome::Rollback(
+        @eventing.AppendResult(
+          stream_id~,
+          next_expected_version=actual_version,
+          last_global_position=last_stream_position,
+          recorded_events=[],
+        ),
       )
     }
     let recorded_at = self.db.clock.now()
     let recorded : Array[@eventing.StoredEvent[@eventing.Payload]] = []
     let mut next_ver = actual_version
     let mut last_pos = last_stream_position
-    let stream_type_val = match effective_stream_type {
-      Some(st) => @moondb.Value::Text(st.as_string())
-      None => @moondb.Value::Null
-    }
     for event in events {
       let ver = match next_ver {
         None => @eventing.StreamVersion::first()
@@ -200,56 +299,25 @@ async fn SqliteEventStore::append_impl(
               )
           }
       }
-      let metadata = event.metadata()
-      let correlation_val = match metadata.correlation_id() {
-        Some(cid) => @moondb.Value::Text(cid.as_string())
-        None => @moondb.Value::Null
-      }
-      let causation_val = match metadata.causation_id() {
-        Some(cid) => @moondb.Value::Text(cid.as_string())
-        None => @moondb.Value::Null
-      }
-      let (payload_kind, content_type_val, payload_json_val, payload_blob_val) = encode_payload_columns(
-        event.payload(),
+      let row_dto = encode_proposed_row(
+        stream_id~,
+        stream_type=effective_stream_type,
+        stream_version=ver,
+        recorded_at~,
+        event~,
       )
       let insert_rows = driver.query(
         "INSERT INTO eventing_events (event_id, stream_id, stream_type, stream_version, event_type, schema_version, recorded_at, correlation_id, causation_id, metadata_json, payload_kind, content_type, payload_json, payload_blob) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING global_position",
-        [
-          @moondb.Value::Text(event.event_id().as_string()),
-          @moondb.Value::Text(stream_id.as_string()),
-          stream_type_val,
-          @moondb.Value::Int64(ver.to_int64()),
-          @moondb.Value::Text(event.event_type().as_string()),
-          @moondb.Value::Int(event.schema_version().to_int()),
-          @moondb.Value::Int64(recorded_at.epoch_millis()),
-          correlation_val,
-          causation_val,
-          @moondb.Value::Text(encode_metadata_json(metadata)),
-          @moondb.Value::Text(payload_kind),
-          content_type_val,
-          payload_json_val,
-          payload_blob_val,
-        ],
+        row_dto.to_insert_params(),
       ) catch {
         err =>
-          if is_sqlite_unique_violation(err) {
-            if event_id_exists(driver, event.event_id()) {
-              raise @eventing.EventStoreError::DuplicateEventId(
-                stream_id~,
-                event_id=event.event_id(),
-              )
-            }
-            let (current_actual, _, _) = query_stream_head(driver, stream_id)
-            raise @eventing.EventStoreError::ConcurrencyConflict(
-              stream_id~,
-              expected=expected_version,
-              actual=current_actual,
-            )
-          } else {
-            raise @eventing.EventStoreError::StorageError(
-              reason=err.to_string(),
-            )
-          }
+          raise normalize_insert_error(
+            driver,
+            err,
+            stream_id,
+            expected_version,
+            event.event_id(),
+          )
       }
       if insert_rows.is_empty() {
         raise @eventing.EventStoreError::StorageError(
@@ -276,18 +344,20 @@ async fn SqliteEventStore::append_impl(
           event_type=event.event_type(),
           schema_version=event.schema_version(),
           recorded_at~,
-          metadata~,
+          metadata=event.metadata(),
           data=event.payload(),
         ),
       )
       next_ver = Some(ver)
       last_pos = Some(global_position)
     }
-    @eventing.AppendResult(
-      stream_id~,
-      next_expected_version=next_ver,
-      last_global_position=last_pos,
-      recorded_events=ReadOnlyArray::from_array(recorded),
+    ImmediateTxOutcome::Commit(
+      @eventing.AppendResult(
+        stream_id~,
+        next_expected_version=next_ver,
+        last_global_position=last_pos,
+        recorded_events=ReadOnlyArray::from_array(recorded),
+      ),
     )
   })
 }

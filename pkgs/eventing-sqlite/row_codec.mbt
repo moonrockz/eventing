@@ -1,4 +1,23 @@
 ///|
+/// Internal boundary row DTO representing one `eventing_events` record ready for SQL `INSERT`.
+priv struct ProposedEventRow {
+  event_id : String
+  stream_id : String
+  stream_type : String?
+  stream_version : Int64
+  event_type : String
+  schema_version : Int32
+  recorded_at : Int64
+  correlation_id : String?
+  causation_id : String?
+  metadata_json : String
+  payload_kind : String
+  content_type : String?
+  payload_json : String?
+  payload_blob : Bytes?
+}
+
+///|
 /// Internal boundary row DTO representing one persisted `eventing_events` record.
 priv struct EventRow {
   global_position : Int64
@@ -16,6 +35,81 @@ priv struct EventRow {
   content_type : String?
   payload_json : String?
   payload_blob : Bytes?
+}
+
+///|
+fn optional_text_value(value : String?) -> @moondb.Value {
+  match value {
+    Some(text) => @moondb.Value::Text(text)
+    None => @moondb.Value::Null
+  }
+}
+
+///|
+fn optional_blob_value(value : Bytes?) -> @moondb.Value {
+  match value {
+    Some(bytes) => @moondb.Value::Blob(bytes)
+    None => @moondb.Value::Null
+  }
+}
+
+///|
+/// Encode a validated domain `@eventing.ProposedEvent` and persistence coordinates into an
+/// internal `ProposedEventRow` boundary DTO.
+fn encode_proposed_row(
+  stream_id~ : @eventing.StreamId,
+  stream_type~ : @eventing.StreamType?,
+  stream_version~ : @eventing.StreamVersion,
+  recorded_at~ : @eventing.Timestamp,
+  event~ : @eventing.ProposedEvent,
+) -> ProposedEventRow {
+  let metadata = event.metadata()
+  let (payload_kind, content_type, payload_json, payload_blob) = match
+    event.payload() {
+    @eventing.Payload::Json(value) =>
+      ("json", None, Some(value.stringify()), None)
+    @eventing.Payload::Binary(bytes, content_type~) =>
+      ("binary", Some(content_type.as_string()), None, Some(bytes))
+  }
+  ProposedEventRow::{
+    event_id: event.event_id().as_string(),
+    stream_id: stream_id.as_string(),
+    stream_type: stream_type.map(st => st.as_string()),
+    stream_version: stream_version.to_int64(),
+    event_type: event.event_type().as_string(),
+    schema_version: event.schema_version().to_int(),
+    recorded_at: recorded_at.epoch_millis(),
+    correlation_id: metadata.correlation_id().map(id => id.as_string()),
+    causation_id: metadata.causation_id().map(id => id.as_string()),
+    metadata_json: encode_metadata_json(metadata),
+    payload_kind,
+    content_type,
+    payload_json,
+    payload_blob,
+  }
+}
+
+///|
+/// Convert a `ProposedEventRow` into ordered SQLite `INSERT` bind parameters.
+fn ProposedEventRow::to_insert_params(
+  self : ProposedEventRow,
+) -> Array[@moondb.Value] {
+  [
+    @moondb.Value::Text(self.event_id),
+    @moondb.Value::Text(self.stream_id),
+    optional_text_value(self.stream_type),
+    @moondb.Value::Int64(self.stream_version),
+    @moondb.Value::Text(self.event_type),
+    @moondb.Value::Int(self.schema_version),
+    @moondb.Value::Int64(self.recorded_at),
+    optional_text_value(self.correlation_id),
+    optional_text_value(self.causation_id),
+    @moondb.Value::Text(self.metadata_json),
+    @moondb.Value::Text(self.payload_kind),
+    optional_text_value(self.content_type),
+    optional_text_value(self.payload_json),
+    optional_blob_value(self.payload_blob),
+  ]
 }
 
 ///|
@@ -88,29 +182,6 @@ fn decode_metadata(
 }
 
 ///|
-/// Encode a domain `@eventing.Payload` into `(payload_kind, content_type, payload_json, payload_blob)`.
-fn encode_payload_columns(
-  payload : @eventing.Payload,
-) -> (String, @moondb.Value, @moondb.Value, @moondb.Value) {
-  match payload {
-    @eventing.Payload::Json(value) =>
-      (
-        "json",
-        @moondb.Value::Null,
-        @moondb.Value::Text(value.stringify()),
-        @moondb.Value::Null,
-      )
-    @eventing.Payload::Binary(bytes, content_type~) =>
-      (
-        "binary",
-        @moondb.Value::Text(content_type.as_string()),
-        @moondb.Value::Null,
-        @moondb.Value::Blob(bytes),
-      )
-  }
-}
-
-///|
 /// Decode boundary DTO payload columns back into `@eventing.Payload`.
 fn decode_payload(
   payload_kind : String,
@@ -120,8 +191,8 @@ fn decode_payload(
 ) -> @eventing.Payload raise @eventing.EventStoreError {
   match payload_kind {
     "json" =>
-      match payload_json_raw {
-        Some(text) => {
+      match (content_type_raw, payload_json_raw, payload_blob_raw) {
+        (None, Some(text), None) => {
           let parsed = @json.parse(text) catch {
             err =>
               raise @eventing.EventStoreError::StorageError(
@@ -130,14 +201,14 @@ fn decode_payload(
           }
           @eventing.Payload::Json(parsed)
         }
-        None =>
+        _ =>
           raise @eventing.EventStoreError::StorageError(
-            reason="missing payload_json for json event row",
+            reason="inconsistent payload columns for json event row",
           )
       }
     "binary" =>
-      match (content_type_raw, payload_blob_raw) {
-        (Some(ct_text), Some(bytes)) => {
+      match (content_type_raw, payload_json_raw, payload_blob_raw) {
+        (Some(ct_text), None, Some(bytes)) => {
           let content_type = @eventing.ContentType(ct_text) catch {
             err =>
               raise @eventing.EventStoreError::StorageError(
@@ -148,7 +219,7 @@ fn decode_payload(
         }
         _ =>
           raise @eventing.EventStoreError::StorageError(
-            reason="missing content_type or payload_blob for binary event row",
+            reason="inconsistent payload columns for binary event row",
           )
       }
     _ =>
