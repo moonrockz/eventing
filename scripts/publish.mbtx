@@ -22,6 +22,7 @@ import {
 /// module. Keep this list in sync with moon.work and `public_modules` in scripts/release.mbtx.
 let publish_list : Array[(String, String)] = [
   ("pkgs/eventing", "moonrockz/eventing"),
+  ("pkgs/eventing-sqlite", "moonrockz/eventing-sqlite"),
 ]
 
 ///|

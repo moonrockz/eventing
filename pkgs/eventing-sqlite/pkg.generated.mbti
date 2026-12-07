@@ -1,0 +1,56 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing-sqlite"
+
+import {
+  "moonbitlang/core/debug",
+  "moonrockz/eventing",
+}
+
+// Values
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub suberror SqliteConfigError {
+  NegativeBusyTimeout(millis~ : Int32)
+  BusyTimeoutTooLarge(millis~ : Int32, max_millis~ : Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub suberror SqliteOpenError {
+  DriverError(reason~ : String)
+}
+
+// Types and methods
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct BusyTimeout {
+  // private fields
+}
+pub fn BusyTimeout::BusyTimeout(Int32) -> Self raise SqliteConfigError
+pub fn BusyTimeout::default() -> Self
+pub fn BusyTimeout::millis(Self) -> Int32
+pub impl Default for BusyTimeout
+
+pub struct SqliteConfig {
+  // private fields
+}
+pub fn SqliteConfig::busy_timeout(Self) -> BusyTimeout
+pub fn SqliteConfig::clock(Self) -> @eventing.Clock
+pub fn SqliteConfig::in_memory(clock~ : @eventing.Clock) -> Self
+pub fn SqliteConfig::with_busy_timeout(Self, BusyTimeout) -> Self
+
+pub struct SqliteDatabase {
+  // private fields
+}
+pub fn SqliteDatabase::close(Self) -> Unit
+pub fn SqliteDatabase::event_store(Self) -> SqliteEventStore
+pub fn SqliteDatabase::is_closed(Self) -> Bool
+pub fn SqliteDatabase::open(SqliteConfig) -> Self raise SqliteOpenError
+
+pub struct SqliteEventStore {
+  // private fields
+}
+pub impl @eventing.EventStore for SqliteEventStore
+
+// Type aliases
+
+// Traits
