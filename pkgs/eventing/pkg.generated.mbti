@@ -7,6 +7,8 @@ import {
 }
 
 // Values
+pub async fn[S, E, ES : EventStore] project_stream(ES, StreamId, View[S, E], EventCodec[E], upcaster? : Upcaster, batch_size? : BatchSize, snapshots? : SnapshotSource[S]) -> S raise EventStoreError
+
 pub fn version() -> String
 
 // Errors
@@ -93,8 +95,18 @@ pub suberror ProjectionNameError {
 }
 
 #derive(Eq, @debug.Debug)
+pub suberror RetryPolicyError {
+  NonPositiveMaxAttempts(max_attempts~ : Int32)
+}
+
+#derive(Eq, @debug.Debug)
 pub suberror SchemaVersionError {
   NonPositive(value~ : Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub suberror SnapshotPolicyError {
+  NonPositiveInterval(interval~ : Int32)
 }
 
 #derive(Eq, @debug.Debug)
@@ -150,6 +162,23 @@ pub fn BatchSize::next(Self) -> Self raise OverflowError
 pub fn BatchSize::to_int(Self) -> Int32
 pub impl Show for BatchSize
 
+pub struct CatchUpRunner[E] {
+  // private fields
+}
+pub fn[E, ES : EventStore, CS : CheckpointStore] CatchUpRunner::CatchUpRunner(store~ : ES, checkpoints~ : CS, projection_name~ : ProjectionName, batch_size~ : BatchSize, codec~ : EventCodec[E], handler~ : ProjectionHandler[E], upcaster? : Upcaster, stream_type? : StreamType) -> Self[E]
+pub fn[E] CatchUpRunner::batch_size(Self[E]) -> BatchSize
+pub async fn[E] CatchUpRunner::catch_up_all(Self[E]) -> CatchUpSummary raise EventStoreError
+pub async fn[E] CatchUpRunner::catch_up_once(Self[E]) -> CatchUpSummary raise EventStoreError
+pub fn[E] CatchUpRunner::projection_name(Self[E]) -> ProjectionName
+pub fn[E] CatchUpRunner::stream_type(Self[E]) -> StreamType?
+
+#derive(Eq, @debug.Debug)
+pub struct CatchUpSummary {
+  // private fields
+}
+pub fn CatchUpSummary::events_processed(Self) -> Int32
+pub fn CatchUpSummary::last_position(Self) -> GlobalPosition?
+
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct CausationId {
   // private fields
@@ -164,6 +193,19 @@ pub struct Clock {
 pub fn Clock::Clock(() -> Timestamp) -> Self
 pub fn Clock::fixed(Timestamp) -> Self
 pub fn Clock::now(Self) -> Timestamp
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CommandOutcome[S, E, R] {
+  Accepted(state~ : S, events~ : ReadOnlyArray[StoredEvent[E]])
+  NoOp(state~ : S)
+  Rejected(rejection~ : R)
+}
+pub fn[S, E, R] CommandOutcome::events(Self[S, E, R]) -> ReadOnlyArray[StoredEvent[E]]
+pub fn[S, E, R] CommandOutcome::is_accepted(Self[S, E, R]) -> Bool
+pub fn[S, E, R] CommandOutcome::is_no_op(Self[S, E, R]) -> Bool
+pub fn[S, E, R] CommandOutcome::is_rejected(Self[S, E, R]) -> Bool
+pub fn[S, E, R] CommandOutcome::rejection(Self[S, E, R]) -> R?
+pub fn[S, E, R] CommandOutcome::state(Self[S, E, R]) -> S?
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct ContentType {
@@ -196,6 +238,15 @@ pub fn[C, S, E, R] Decider::is_terminal(Self[C, S, E, R], S) -> Bool
 pub fn[C, S, E, R, C2] Decider::map_command(Self[C, S, E, R], (C2) -> C) -> Self[C2, S, E, R]
 pub fn[C, S, E, R, E2] Decider::map_event(Self[C, S, E, R], (E) -> E2, (E2) -> E?) -> Self[C, S, E2, R]
 pub fn[C, S, E, R, R2] Decider::map_rejection(Self[C, S, E, R], (R) -> R2) -> Self[C, S, E, R2]
+
+pub struct DeciderRunner[C, S, E, R] {
+  // private fields
+}
+pub fn[C, S, E, R, ES : EventStore] DeciderRunner::DeciderRunner(store~ : ES, decider~ : Decider[C, S, E, R], codec~ : EventCodec[E], id_generator~ : IdGenerator, upcaster? : Upcaster, stream_type? : StreamType, read_batch_size? : BatchSize, retry_policy? : RetryPolicy, snapshots? : SnapshotConfig[S]) -> Self[C, S, E, R]
+pub async fn[C, S, E, R] DeciderRunner::execute(Self[C, S, E, R], StreamId, C, metadata? : EventMetadata) -> CommandOutcome[S, E, R] raise EventStoreError
+pub fn[C, S, E, R] DeciderRunner::read_batch_size(Self[C, S, E, R]) -> BatchSize?
+pub fn[C, S, E, R] DeciderRunner::retry_policy(Self[C, S, E, R]) -> RetryPolicy
+pub fn[C, S, E, R] DeciderRunner::stream_type(Self[C, S, E, R]) -> StreamType?
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Either[L, R] {
@@ -305,6 +356,12 @@ pub(all) enum PayloadKind {
   Binary
 }
 
+pub struct ProjectionHandler[E] {
+  // private fields
+}
+pub fn[E] ProjectionHandler::ProjectionHandler(async (ReadOnlyArray[StoredEvent[E]]) -> Unit raise EventStoreError) -> Self[E]
+pub async fn[E] ProjectionHandler::handle(Self[E], ReadOnlyArray[StoredEvent[E]]) -> Unit raise EventStoreError
+
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct ProjectionName {
   // private fields
@@ -369,6 +426,17 @@ pub fn ReadStreamOptions::with_from_version(Self, StreamVersion?) -> Self
 pub impl Default for ReadStreamOptions
 
 #derive(Compare, Eq, Hash, @debug.Debug)
+pub struct RetryPolicy {
+  // private fields
+}
+pub fn RetryPolicy::RetryPolicy(max_attempts~ : Int32) -> Self raise RetryPolicyError
+pub fn RetryPolicy::default() -> Self
+pub fn RetryPolicy::max_attempts(Self) -> Int32
+pub fn RetryPolicy::no_retry() -> Self
+pub impl Default for RetryPolicy
+pub impl Show for RetryPolicy
+
+#derive(Compare, Eq, Hash, @debug.Debug)
 pub struct SchemaVersion {
   // private fields
 }
@@ -388,6 +456,40 @@ pub fn Snapshot::recorded_at(Self) -> Timestamp
 pub fn Snapshot::schema_version(Self) -> SchemaVersion
 pub fn Snapshot::stream_id(Self) -> StreamId
 pub fn Snapshot::stream_version(Self) -> StreamVersion
+
+pub struct SnapshotCodec[S] {
+  // private fields
+}
+pub fn[S] SnapshotCodec::SnapshotCodec(schema_version? : SchemaVersion, encode~ : (S) -> Payload raise CodecError, decode~ : (Payload) -> S raise CodecError) -> Self[S]
+pub fn[S] SnapshotCodec::decode(Self[S], Payload) -> S raise CodecError
+pub fn[S] SnapshotCodec::decode_snapshot(Self[S], Snapshot) -> S? raise CodecError
+pub fn[S] SnapshotCodec::encode(Self[S], S) -> Payload raise CodecError
+pub fn[S] SnapshotCodec::encode_snapshot(Self[S], stream_id~ : StreamId, stream_version~ : StreamVersion, state~ : S, recorded_at~ : Timestamp) -> Snapshot raise CodecError
+pub fn[S] SnapshotCodec::schema_version(Self[S]) -> SchemaVersion
+
+pub struct SnapshotConfig[S] {
+  // private fields
+}
+pub fn[S, SS : SnapshotStore] SnapshotConfig::SnapshotConfig(store~ : SS, codec~ : SnapshotCodec[S], clock~ : Clock, policy? : SnapshotPolicy) -> Self[S]
+pub fn[S] SnapshotConfig::policy(Self[S]) -> SnapshotPolicy
+pub fn[S, SS : SnapshotStore] SnapshotConfig::read_only(store~ : SS, codec~ : SnapshotCodec[S]) -> Self[S]
+pub fn[S] SnapshotConfig::to_source(Self[S]) -> SnapshotSource[S]
+
+#derive(Eq, @debug.Debug)
+pub struct SnapshotPolicy {
+  // private fields
+}
+pub fn SnapshotPolicy::always() -> Self
+pub fn SnapshotPolicy::every(Int32) -> Self raise SnapshotPolicyError
+pub fn SnapshotPolicy::interval(Self) -> Int32?
+pub fn SnapshotPolicy::never() -> Self
+pub fn SnapshotPolicy::should_snapshot(Self, previous_snapshot_version~ : StreamVersion?, new_version~ : StreamVersion) -> Bool
+
+pub struct SnapshotSource[S] {
+  // private fields
+}
+pub fn[S, SS : SnapshotStore] SnapshotSource::SnapshotSource(store~ : SS, codec~ : SnapshotCodec[S]) -> Self[S]
+pub fn[S] SnapshotSource::codec(Self[S]) -> SnapshotCodec[S]
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct SnapshotVersion {

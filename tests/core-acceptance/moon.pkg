@@ -1,6 +1,7 @@
 import {
   "moonrockz/eventing",
   "moonrockz/eventing/memory",
+  "moonrockz/eventing/testing",
   "moonrockz/expect",
   "moonrockz/moonspec",
   "moonrockz/moonspec/format",

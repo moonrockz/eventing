@@ -47,9 +47,9 @@ Bead: `eventing-igf.5`
 
 Bead: `eventing-igf.6`
 
-- [ ] 6.1 Implement validated `RetryPolicy`, `SnapshotCodec[S]`, `SnapshotPolicy`, `CommandOutcome[S, E, R]`, and `DeciderRunner` (load + optional snapshot tail fold -> upcast/decode -> fold -> decide -> skip append on `Ok([])` and `Err(r)` -> optimistic append with bounded retry on `ConcurrencyConflict`); verify unit tests cover no-op skip, domain rejection skip, conflict retry success, retry exhaustion, and snapshot reload equivalence.
-- [ ] 6.2 Implement Live `project_stream` runner (folding `View` from `initial` or optional `Snapshot` carrying `(state, version)`, never using a position-only checkpoint) and Checkpointed `CatchUpRunner` driving durable `ProjectionHandler` instances (`catch_up_once`, `catch_up_all`, checkpoint saved only after handler batch success) with doc comments; verify unit tests cover Live folds from `initial` and `Snapshot`, durable handler catch-up resumption across restarts, category filtering, and failed-batch checkpoint preservation.
-- [ ] 6.3 Add Gherkin acceptance scenarios in `tests/core-acceptance/` covering end-to-end `DeciderRunner`, conflict retries, snapshots, and catch-up projections; update `pkg.generated.mbti` and verify `mise run check` passes.
+- [x] 6.1 Implement validated `RetryPolicy`, `SnapshotCodec[S]`, `SnapshotPolicy`, `CommandOutcome[S, E, R]`, and `DeciderRunner` (load + optional snapshot tail fold -> upcast/decode -> fold -> decide -> skip append on `Ok([])` and `Err(r)` -> optimistic append with bounded retry on `ConcurrencyConflict`); verify unit tests cover no-op skip, domain rejection skip, conflict retry success, retry exhaustion, and snapshot reload equivalence.
+- [x] 6.2 Implement Live `project_stream` runner (folding `View` from `initial` or optional `Snapshot` carrying `(state, version)`, never using a position-only checkpoint) and Checkpointed `CatchUpRunner` driving durable `ProjectionHandler` instances (`catch_up_once`, `catch_up_all`, checkpoint saved only after handler batch success) with doc comments; verify unit tests cover Live folds from `initial` and `Snapshot`, durable handler catch-up resumption across restarts, category filtering, and failed-batch checkpoint preservation.
+- [x] 6.3 Add Gherkin acceptance scenarios in `tests/core-acceptance/` covering end-to-end `DeciderRunner`, conflict retries, snapshots, and catch-up projections; update `pkg.generated.mbti` and verify `mise run check` passes.
 
 ## 7. Pure BDD specification kit and shared EventStore Conformance Suite
 
