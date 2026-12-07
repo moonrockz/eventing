@@ -2,24 +2,74 @@
 package "moonrockz/eventing-postgres"
 
 import {
+  "moonbitlang/core/json",
+  "moonbitstack/moondb",
+  "moonbitstack/moondb/apool",
+  "moonbitstack/moonpostgres",
   "moonrockz/eventing",
   "moonrockz/eventing-postgres/sql",
 }
 
 // Values
+pub fn classify_db_error(@moondb.DbError) -> @sql.PgErrorClass?
+
 pub fn classify_server_error(@sql.PgServerErrorInfo) -> @sql.PgErrorClass
 
 pub fn core_version() -> String
+
+pub fn decode_pg_metadata(correlation_id~ : String?, causation_id~ : String?, metadata_json~ : String, metadata_raw~ : Bytes?) -> @eventing.EventMetadata raise @eventing.EventStoreError
+
+pub fn decode_pg_payload(payload_kind~ : String, data_json~ : String?, data_binary~ : Bytes?, content_type~ : String?) -> @eventing.Payload raise @eventing.EventStoreError
+
+pub fn encode_expected_version(@eventing.ExpectedVersion) -> (String, Int64?)
 
 pub fn escape_jsonb_operators(String) -> String
 
 pub fn find_duplicate_event_id(ReadOnlyArray[@eventing.EventId]) -> @eventing.EventId?
 
+pub fn json_contains_nul(@json.Json) -> Bool
+
 pub fn resolve_unique_violation(stream_id~ : @eventing.StreamId, expected~ : @eventing.ExpectedVersion, incoming_event_ids~ : ReadOnlyArray[@eventing.EventId], snapshot~ : @sql.StreamConflictSnapshot) -> @sql.UniqueViolationResolution
+
+pub fn string_contains_nul(String) -> Bool
 
 // Errors
 
 // Types and methods
+pub struct PgEventStore {
+  // private fields
+}
+pub fn PgEventStore::PgEventStore(pool~ : PgPool, config~ : @sql.PgStoreConfig) -> Self
+pub async fn PgEventStore::archive_stream(Self, @eventing.StreamId) -> Unit raise @eventing.EventStoreError
+pub fn PgEventStore::config(Self) -> @sql.PgStoreConfig
+pub async fn PgEventStore::is_stream_archived(Self, @eventing.StreamId) -> Bool raise @eventing.EventStoreError
+pub fn PgEventStore::layout(Self) -> @sql.PgSchemaLayout
+pub async fn PgEventStore::open(pool~ : PgPool, config~ : @sql.PgStoreConfig) -> Self raise @eventing.EventStoreError
+pub fn PgEventStore::pool(Self) -> PgPool
+pub impl @eventing.EventStore for PgEventStore
+
+pub struct PgPool {
+  // private fields
+}
+pub fn PgPool::PgPool(connection~ : @sql.PgConnectionConfig, pool? : @sql.PoolConfig) -> Self raise @eventing.EventStoreError
+pub async fn PgPool::close(Self) -> Unit noraise
+pub async fn PgPool::execute(Self, @sql.PgQuery) -> @moondb.ExecResult raise @eventing.EventStoreError
+pub fn PgPool::from_async_pool(@apool.AsyncPool[@moonpostgres.PgConn]) -> Self
+pub fn PgPool::idle_count(Self) -> Int32
+pub fn PgPool::in_use_count(Self) -> Int32
+pub fn PgPool::is_closed(Self) -> Bool
+pub fn PgPool::max_size(Self) -> Int32
+pub fn PgPool::open_count(Self) -> Int32
+pub async fn PgPool::query(Self, @sql.PgQuery) -> ReadOnlyArray[@moondb.Row] raise @eventing.EventStoreError
+
+pub struct PgSchemaBootstrap {
+  // private fields
+}
+pub fn PgSchemaBootstrap::PgSchemaBootstrap(@sql.PgSchemaLayout) -> Self
+pub async fn PgSchemaBootstrap::ensure_layout(PgPool, @sql.PgSchemaLayout) -> Unit raise @eventing.EventStoreError
+pub async fn PgSchemaBootstrap::ensure_schema(PgPool, @sql.PgStoreConfig) -> Unit raise @eventing.EventStoreError
+pub fn PgSchemaBootstrap::layout(Self) -> @sql.PgSchemaLayout
+pub async fn PgSchemaBootstrap::run(Self, PgPool) -> Unit raise @eventing.EventStoreError
 
 // Type aliases
 pub using @sql {type AdvisoryLockKey}
@@ -28,9 +78,21 @@ pub using @sql {type DurationMillis}
 
 pub using @sql {type GapPolicy}
 
+pub using @sql {type PgAppendStatus}
+
 pub using @sql {type PgChannelName}
 
 pub using @sql {type PgConfigError}
+
+pub using @sql {type PgConnectionConfig}
+
+pub using @sql {type PgConnectionConfigError}
+
+pub using @sql {type PgConnectionField}
+
+pub using @sql {type PgEncodedMetadata}
+
+pub using @sql {type PgEncodedPayload}
 
 pub using @sql {type PgErrorClass}
 
@@ -39,6 +101,8 @@ pub using @sql {type PgErrorKind}
 pub using @sql {type PgIdentifierField}
 
 pub using @sql {type PgParam}
+
+pub using @sql {type PgPayloadKind}
 
 pub using @sql {type PgQuery}
 
@@ -51,6 +115,8 @@ pub using @sql {type PgServerErrorInfo}
 pub using @sql {type PgSql}
 
 pub using @sql {type PgStoreConfig}
+
+pub using @sql {type PgTxContext}
 
 pub using @sql {type PoolConfig}
 

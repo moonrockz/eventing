@@ -2,6 +2,9 @@
 pub using @sql {
   type PgIdentifierField,
   type PgConfigError,
+  type PgConnectionField,
+  type PgConnectionConfigError,
+  type PgConnectionConfig,
   type DurationMillis,
   type PgSchemaName,
   type TablePrefix,
@@ -22,10 +25,20 @@ pub using @sql {
   type PgErrorClass,
   type StreamConflictSnapshot,
   type UniqueViolationResolution,
+  type PgTxContext,
+  type PgPayloadKind,
+  type PgEncodedPayload,
+  type PgEncodedMetadata,
+  type PgAppendStatus,
   escape_jsonb_operators,
   classify_server_error,
   find_duplicate_event_id,
   resolve_unique_violation,
+  string_contains_nul,
+  json_contains_nul,
+  decode_pg_payload,
+  decode_pg_metadata,
+  encode_expected_version,
 }
 
 ///|

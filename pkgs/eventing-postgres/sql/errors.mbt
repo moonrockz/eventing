@@ -338,3 +338,65 @@ pub fn resolve_unique_violation(
       }
   }
 }
+
+///|
+/// Transaction ownership context controlling `SQLSTATE 23505` recovery before post-conflict
+/// inspection or retry so PostgreSQL never enters `SQLSTATE 25P02` (`in_failed_sql_transaction`).
+#derive(Eq, Debug)
+pub(all) enum PgTxContext {
+  /// Autocommit mode (no enclosing transaction; single roundtrip on the normal path).
+  Autocommit
+  /// Store-owned transaction (for example inline projections): roll back on error and re-open
+  /// with `BEGIN` before retrying.
+  StoreOwnedTx
+  /// Caller-owned outer transaction: guard the append with `SAVEPOINT` and roll back to the
+  /// savepoint on error so the outer transaction stays healthy and un-aborted.
+  CallerOwnedTxSavepoint
+}
+
+///|
+/// Return the SQL statements to execute immediately before an append attempt under `self`.
+pub fn PgTxContext::before_attempt_sql(
+  self : PgTxContext,
+) -> ReadOnlyArray[String] {
+  match self {
+    Autocommit | StoreOwnedTx => []
+    CallerOwnedTxSavepoint => ["SAVEPOINT eventing_append_sp"]
+  }
+}
+
+///|
+/// Return the SQL statements to execute immediately after a successful append attempt under `self`.
+pub fn PgTxContext::on_success_sql(self : PgTxContext) -> ReadOnlyArray[String] {
+  match self {
+    Autocommit | StoreOwnedTx => []
+    CallerOwnedTxSavepoint => ["RELEASE SAVEPOINT eventing_append_sp"]
+  }
+}
+
+///|
+/// Return the SQL statements to recover transaction state after an error under `self` before
+/// running post-conflict inspection or retry, avoiding `SQLSTATE 25P02`.
+pub fn PgTxContext::on_error_recovery_sql(
+  self : PgTxContext,
+) -> ReadOnlyArray[String] {
+  match self {
+    Autocommit => []
+    StoreOwnedTx => ["ROLLBACK"]
+    CallerOwnedTxSavepoint =>
+      [
+        "ROLLBACK TO SAVEPOINT eventing_append_sp", "RELEASE SAVEPOINT eventing_append_sp",
+      ]
+  }
+}
+
+///|
+/// Return the SQL statements to prepare a fresh attempt after `UniqueViolationResolution::RetryAppend`.
+pub fn PgTxContext::on_retry_prepare_sql(
+  self : PgTxContext,
+) -> ReadOnlyArray[String] {
+  match self {
+    Autocommit | CallerOwnedTxSavepoint => []
+    StoreOwnedTx => ["BEGIN"]
+  }
+}

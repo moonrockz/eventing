@@ -125,6 +125,7 @@ test "PgSchemaLayout DDL statements are idempotent and contain required constrai
   assert_true(statements[6].contains("WHERE e.event_id = ANY(p_event_ids)"))
   assert_true(statements[6].contains("PERFORM pg_current_xact_id();"))
   assert_true(statements[6].contains("RETURNING seq_id, stream_version"))
+  assert_true(statements[6].contains("out_stream_type TEXT"))
   assert_true(statements[6].contains("PERFORM pg_notify("))
   // Bootstrap DDL statements contain no unquoted `?` operators.
   for stmt in statements {

@@ -364,3 +364,175 @@ test "PgStoreConfig builders return new immutable values without mutating origin
   assert_eq(custom.pool().max_connections(), 8)
   assert_eq(custom.clock().now(), t1)
 }
+
+///|
+test "PgConnectionConfig accepts valid settings, boundary ports, immutable builders, and redacts password" {
+  let cfg = @sql.PgConnectionConfig(
+    host="127.0.0.1",
+    user="postgres",
+    password="super-secret-value",
+    database="eventing_db",
+  )
+  assert_eq(cfg.host(), "127.0.0.1")
+  assert_eq(cfg.port(), 5432)
+  assert_eq(cfg.user(), "postgres")
+  assert_eq(cfg.password(), "super-secret-value")
+  assert_eq(cfg.database(), "eventing_db")
+  let rendered = Show::to_string(cfg)
+  assert_eq(rendered, "postgres://postgres:***@127.0.0.1:5432/eventing_db")
+  assert_false(rendered.contains("super-secret-value"))
+  // Boundary ports 1 and 65535 and empty password are valid.
+  let min_port = @sql.PgConnectionConfig(
+    host="db.internal",
+    port=1,
+    user="app",
+    database="app_db",
+  )
+  assert_eq(min_port.port(), 1)
+  assert_eq(min_port.password(), "")
+  let max_port = min_port
+    .with_host("pg.local")
+    .with_port(65535)
+    .with_user("writer")
+    .with_password("pw")
+    .with_database("prod")
+  // Original remains unchanged.
+  assert_eq(min_port.host(), "db.internal")
+  assert_eq(min_port.port(), 1)
+  assert_eq(min_port.user(), "app")
+  assert_eq(min_port.password(), "")
+  assert_eq(min_port.database(), "app_db")
+  // Updated copy reflects every change.
+  assert_eq(max_port.host(), "pg.local")
+  assert_eq(max_port.port(), 65535)
+  assert_eq(max_port.user(), "writer")
+  assert_eq(max_port.password(), "pw")
+  assert_eq(max_port.database(), "prod")
+}
+
+///|
+test "PgConnectionConfig rejects empty, whitespace-padded, control-char fields, and out-of-range ports" {
+  try
+    ignore(@sql.PgConnectionConfig(host="", user="postgres", database="app"))
+  catch {
+    @sql.PgConnectionConfigError::EmptyField(
+      field=@sql.PgConnectionField::Host,
+      input="",
+    ) => ()
+    err => fail("unexpected error: \{Repr(err)}")
+  } noraise {
+    _ => fail("expected EmptyField for host")
+  }
+  try
+    ignore(@sql.PgConnectionConfig(host="localhost", user="", database="app"))
+  catch {
+    @sql.PgConnectionConfigError::EmptyField(
+      field=@sql.PgConnectionField::User,
+      input="",
+    ) => ()
+    err => fail("unexpected error: \{Repr(err)}")
+  } noraise {
+    _ => fail("expected EmptyField for user")
+  }
+  try
+    ignore(
+      @sql.PgConnectionConfig(host="localhost", user="postgres", database=""),
+    )
+  catch {
+    @sql.PgConnectionConfigError::EmptyField(
+      field=@sql.PgConnectionField::Database,
+      input="",
+    ) => ()
+    err => fail("unexpected error: \{Repr(err)}")
+  } noraise {
+    _ => fail("expected EmptyField for database")
+  }
+  try
+    ignore(
+      @sql.PgConnectionConfig(
+        host=" localhost",
+        user="postgres",
+        database="app",
+      ),
+    )
+  catch {
+    @sql.PgConnectionConfigError::SurroundingWhitespace(
+      field=@sql.PgConnectionField::Host,
+      input=" localhost",
+    ) => ()
+    err => fail("unexpected error: \{Repr(err)}")
+  } noraise {
+    _ => fail("expected SurroundingWhitespace for host")
+  }
+  try
+    ignore(
+      @sql.PgConnectionConfig(
+        host="localhost",
+        user="postgres ",
+        database="app",
+      ),
+    )
+  catch {
+    @sql.PgConnectionConfigError::SurroundingWhitespace(
+      field=@sql.PgConnectionField::User,
+      input="postgres ",
+    ) => ()
+    err => fail("unexpected error: \{Repr(err)}")
+  } noraise {
+    _ => fail("expected SurroundingWhitespace for user")
+  }
+  try
+    ignore(
+      @sql.PgConnectionConfig(
+        host="localhost",
+        user="postgres",
+        database="app\n",
+      ),
+    )
+  catch {
+    @sql.PgConnectionConfigError::ControlCharacter(
+      field=@sql.PgConnectionField::Database,
+      input="app\n",
+      ch='\n',
+    ) => ()
+    err => fail("unexpected error: \{Repr(err)}")
+  } noraise {
+    _ => fail("expected ControlCharacter for database")
+  }
+  try
+    ignore(
+      @sql.PgConnectionConfig(
+        host="local\u{00}host",
+        user="postgres",
+        database="app",
+      ),
+    )
+  catch {
+    @sql.PgConnectionConfigError::ControlCharacter(
+      field=@sql.PgConnectionField::Host,
+      input="local\u{00}host",
+      ch='\u{00}',
+    ) => ()
+    err => fail("unexpected error: \{Repr(err)}")
+  } noraise {
+    _ => fail("expected ControlCharacter for NUL in host")
+  }
+  for bad_port in [-1, 0, 65536, 100_000] {
+    try
+      ignore(
+        @sql.PgConnectionConfig(
+          host="localhost",
+          port=bad_port,
+          user="postgres",
+          database="app",
+        ),
+      )
+    catch {
+      @sql.PgConnectionConfigError::InvalidPort(port~) =>
+        assert_eq(port, bad_port)
+      err => fail("unexpected error for port \{bad_port}: \{Repr(err)}")
+    } noraise {
+      _ => fail("expected InvalidPort for \{bad_port}")
+    }
+  }
+}
