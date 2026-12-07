@@ -21,5 +21,11 @@ async test "eventing-postgres wires moonpostgres, moondb/apool, and async cleanl
   @async.sleep(0)
   assert_eq(pool.max_size(), 1)
   assert_eq(@moonpostgres.translate_placeholders("SELECT $1"), "SELECT $1")
+  assert_eq(
+    @moonpostgres.translate_placeholders(
+      "SELECT ('{\"tenant\":\"acme\"}'::jsonb ?? $1)",
+    ),
+    "SELECT ('{\"tenant\":\"acme\"}'::jsonb ? $1)",
+  )
   pool.close_all()
 }

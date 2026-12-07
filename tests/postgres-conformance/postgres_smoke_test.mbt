@@ -15,8 +15,8 @@ async test "postgres tracer bullet connects to testcontainers postgres via moonp
       )
       defer @async.protect_from_cancel(() => conn.close())
       let rows = conn.query(
-        "SELECT 1 AS answer, current_database() AS db_name, ('{\"tenant\":\"acme\"}'::jsonb ?? 'tenant') AS has_tenant",
-        [],
+        "SELECT 1 AS answer, current_database() AS db_name, ('{\"tenant\":\"acme\"}'::jsonb ?? $1) AS has_tenant",
+        [@moonpostgres.Value::Text("tenant")],
       )
       @expect.expect(rows.length()).to_equal(1)
       let row = rows[0]
