@@ -30,6 +30,18 @@ pub fn string_contains_nul(String) -> Bool
 
 // Errors
 #derive(Eq, @debug.Debug)
+pub suberror EventNotificationError {
+  InvalidJson(input~ : String, reason~ : String)
+  ExpectedJsonObject(input~ : String)
+  MissingField(field~ : String)
+  InvalidFieldType(field~ : String, expected~ : String)
+  InvalidStreamId(input~ : String, error~ : @eventing.StreamIdError)
+  InvalidStreamType(input~ : String, error~ : @eventing.StreamTypeError)
+  InvalidGlobalPosition(value~ : Int64, error~ : @eventing.GlobalPositionError)
+  InvalidEventCount(value~ : Int32, error~ : @eventing.BatchSizeError)
+}
+
+#derive(Eq, @debug.Debug)
 pub suberror PgConfigError {
   EmptyIdentifier(field~ : PgIdentifierField, input~ : String)
   IdentifierTooLong(field~ : PgIdentifierField, input~ : String, max_bytes~ : Int32, actual_bytes~ : Int32)
@@ -50,6 +62,14 @@ pub suberror PgConnectionConfigError {
 }
 
 #derive(Eq, @debug.Debug)
+pub suberror PgSnapshotError {
+  EmptyXid(input~ : String)
+  InvalidXid(input~ : String)
+  ZeroXid
+  XminExceedsXmax(xmin~ : PgXid8, xmax~ : PgXid8)
+}
+
+#derive(Eq, @debug.Debug)
 pub suberror SqlStateError {
   InvalidLength(input~ : String, actual_length~ : Int32)
   InvalidCharacter(input~ : String, ch~ : Char)
@@ -67,6 +87,15 @@ pub fn AdvisoryLockKey::from_int64(Int64) -> Self
 pub fn AdvisoryLockKey::to_int64(Self) -> Int64
 pub impl Show for AdvisoryLockKey
 
+#derive(Eq, @debug.Debug)
+pub(all) enum CatchUpStatus {
+  CaughtUp
+  Delivered
+  AdvancedPastPermanentGap(skipped~ : SkippedGap)
+  HoldingGap(missing_from~ : @eventing.GlobalPosition, observed_xmax~ : PgXid8)
+  WaitingForActiveWriters(missing_from~ : @eventing.GlobalPosition, elapsed_ms~ : DurationMillis)
+}
+
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct DurationMillis {
   // private fields
@@ -74,6 +103,18 @@ pub struct DurationMillis {
 pub fn DurationMillis::DurationMillis(Int64) -> Self raise PgConfigError
 pub fn DurationMillis::millis(Self) -> Int64
 pub impl Show for DurationMillis
+
+#derive(Eq, @debug.Debug)
+pub struct EventNotification {
+  // private fields
+}
+pub fn EventNotification::EventNotification(stream_id~ : @eventing.StreamId, stream_type? : @eventing.StreamType?, last_global_position~ : @eventing.GlobalPosition, event_count~ : @eventing.BatchSize) -> Self
+pub fn EventNotification::event_count(Self) -> @eventing.BatchSize
+pub fn EventNotification::last_global_position(Self) -> @eventing.GlobalPosition
+pub fn EventNotification::parse_json(String) -> Self raise EventNotificationError
+pub fn EventNotification::stream_id(Self) -> @eventing.StreamId
+pub fn EventNotification::stream_type(Self) -> @eventing.StreamType?
+pub fn EventNotification::to_json_string(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub struct GapPolicy {
@@ -86,6 +127,24 @@ pub fn GapPolicy::stall_warning_threshold(Self) -> DurationMillis
 pub fn GapPolicy::with_max_gap_span(Self, @eventing.BatchSize) -> Self
 pub fn GapPolicy::with_stall_warning_threshold(Self, DurationMillis) -> Self
 pub impl Default for GapPolicy
+
+#derive(Eq, @debug.Debug)
+pub struct GapStepResult[E] {
+  // private fields
+}
+pub fn[E] GapStepResult::deliverable(Self[E]) -> ReadOnlyArray[@eventing.StoredEvent[E]]
+pub fn[E] GapStepResult::next_checkpoint(Self[E]) -> @eventing.GlobalPosition?
+pub fn[E] GapStepResult::pending_gap(Self[E]) -> PendingGap?
+pub fn[E] GapStepResult::status(Self[E]) -> CatchUpStatus
+
+#derive(Eq, @debug.Debug)
+pub struct PendingGap {
+  // private fields
+}
+pub fn PendingGap::PendingGap(missing_from~ : @eventing.GlobalPosition, observed_at~ : @eventing.Timestamp, observed_xmax~ : PgXid8) -> Self
+pub fn PendingGap::missing_from(Self) -> @eventing.GlobalPosition
+pub fn PendingGap::observed_at(Self) -> @eventing.Timestamp
+pub fn PendingGap::observed_xmax(Self) -> PgXid8
 
 #derive(Eq, @debug.Debug)
 pub(all) enum PgAppendStatus {
@@ -301,6 +360,25 @@ pub fn PgTxContext::on_retry_prepare_sql(Self) -> ReadOnlyArray[String]
 pub fn PgTxContext::on_success_sql(Self) -> ReadOnlyArray[String]
 
 #derive(Eq, @debug.Debug)
+pub struct PgTxSnapshot {
+  // private fields
+}
+pub fn PgTxSnapshot::PgTxSnapshot(xmin~ : PgXid8, xmax~ : PgXid8) -> Self raise PgSnapshotError
+pub fn PgTxSnapshot::parse(xmin_text~ : String, xmax_text~ : String) -> Self raise PgSnapshotError
+pub fn PgTxSnapshot::proves_completed(Self, PgXid8) -> Bool
+pub fn PgTxSnapshot::xmax(Self) -> PgXid8
+pub fn PgTxSnapshot::xmin(Self) -> PgXid8
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct PgXid8 {
+  // private fields
+}
+pub fn PgXid8::PgXid8(UInt64) -> Self raise PgSnapshotError
+pub fn PgXid8::parse(String) -> Self raise PgSnapshotError
+pub fn PgXid8::to_uint64(Self) -> UInt64
+pub impl Show for PgXid8
+
+#derive(Eq, @debug.Debug)
 pub struct PoolConfig {
   // private fields
 }
@@ -318,6 +396,24 @@ pub struct RawSql {
 pub fn RawSql::RawSql(String) -> Self
 pub fn RawSql::as_string(Self) -> String
 pub fn RawSql::prepare(Self) -> PgSql
+
+pub struct SequenceGapTracker {
+  // private fields
+}
+pub fn SequenceGapTracker::SequenceGapTracker(clock~ : @eventing.Clock, policy? : GapPolicy, last_checkpoint? : @eventing.GlobalPosition?) -> Self
+pub fn[E] SequenceGapTracker::advance(Self, ReadOnlyArray[@eventing.StoredEvent[E]], PgTxSnapshot) -> (Self, GapStepResult[E])
+pub fn SequenceGapTracker::expected_next(Self) -> @eventing.GlobalPosition?
+pub fn SequenceGapTracker::last_checkpoint(Self) -> @eventing.GlobalPosition?
+pub fn SequenceGapTracker::pending_gap(Self) -> PendingGap?
+pub fn SequenceGapTracker::policy(Self) -> GapPolicy
+pub fn SequenceGapTracker::with_checkpoint(Self, @eventing.GlobalPosition?) -> Self
+
+#derive(Eq, @debug.Debug)
+pub struct SkippedGap {
+  // private fields
+}
+pub fn SkippedGap::from(Self) -> @eventing.GlobalPosition
+pub fn SkippedGap::through(Self) -> @eventing.GlobalPosition
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct SqlState {

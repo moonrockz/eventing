@@ -333,9 +333,11 @@ fn PgEventStore::append_events_call_sql(self : PgEventStore) -> String {
 }
 
 ///|
-/// Decode one canonical 16-column event row into a domain `@eventing.StoredEvent[@eventing.Payload]`.
-fn decode_stored_event_row(
+/// Decode one canonical 16-column event row starting at `col_offset` into a domain
+/// `@eventing.StoredEvent[@eventing.Payload]`.
+fn decode_stored_event_row_at(
   row : @moondb.Row,
+  col_offset : Int32,
 ) -> @eventing.StoredEvent[@eventing.Payload] raise @eventing.EventStoreError {
   let (
     raw_seq_id,
@@ -355,22 +357,22 @@ fn decode_stored_event_row(
     raw_metadata_raw,
     raw_recorded_at_ms,
   ) = (
-    row.int64(0),
-    row.text(1),
-    row.text(2),
-    read_optional_text_cell(row, 3),
-    row.int64(4),
-    row.text(5),
-    row.int(6),
-    row.text(7),
-    read_optional_json_cell(row, 8),
-    read_optional_blob_cell(row, 9),
-    read_optional_text_cell(row, 10),
-    read_optional_text_cell(row, 11),
-    read_optional_text_cell(row, 12),
-    row.json(13),
-    read_optional_blob_cell(row, 14),
-    row.int64(15),
+    row.int64(col_offset + 0),
+    row.text(col_offset + 1),
+    row.text(col_offset + 2),
+    read_optional_text_cell(row, col_offset + 3),
+    row.int64(col_offset + 4),
+    row.text(col_offset + 5),
+    row.int(col_offset + 6),
+    row.text(col_offset + 7),
+    read_optional_json_cell(row, col_offset + 8),
+    read_optional_blob_cell(row, col_offset + 9),
+    read_optional_text_cell(row, col_offset + 10),
+    read_optional_text_cell(row, col_offset + 11),
+    read_optional_text_cell(row, col_offset + 12),
+    row.json(col_offset + 13),
+    read_optional_blob_cell(row, col_offset + 14),
+    row.int64(col_offset + 15),
   ) catch {
     err => raise db_error_to_storage_error(err)
   }
@@ -441,6 +443,14 @@ fn decode_stored_event_row(
     metadata~,
     data~,
   )
+}
+
+///|
+/// Decode one canonical 16-column event row into a domain `@eventing.StoredEvent[@eventing.Payload]`.
+fn decode_stored_event_row(
+  row : @moondb.Row,
+) -> @eventing.StoredEvent[@eventing.Payload] raise @eventing.EventStoreError {
+  decode_stored_event_row_at(row, 0)
 }
 
 ///|
