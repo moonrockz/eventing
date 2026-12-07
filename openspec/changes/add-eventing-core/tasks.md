@@ -6,9 +6,9 @@ Owning Epic: `eventing-igf`
 
 Bead: `eventing-igf.1`
 
-- [ ] 1.1 Create subpackage scaffolding for `pkgs/eventing/memory/` and `pkgs/eventing/testing/` with zero external dependencies in `pkgs/eventing/moon.mod`, and verify `mise run validate:packages` passes.
-- [ ] 1.2 Implement a minimal end-to-end slice (`StreamId`, `StreamVersion`, `ExpectedVersion`, `EventId`, `EventType`, `Timestamp`, `Payload`, `ProposedEvent`, `StoredEvent`, `Decider`, async `EventStore` trait, and `InMemoryEventStore` sync/async skeleton) and verify sync and async smoke tests execute and pass on `wasm`, `wasm-gc`, `js`, and `native` via `mise run check`.
-- [ ] 1.3 Generate and stage updated `pkg.generated.mbti` files for `pkgs/eventing/`, `pkgs/eventing/memory/`, and `pkgs/eventing/testing/`, and verify `mise run lint` passes with zero warnings.
+- [x] 1.1 Create subpackage scaffolding for `pkgs/eventing/memory/` and `pkgs/eventing/testing/` with zero external dependencies in `pkgs/eventing/moon.mod`, and verify `mise run validate:packages` passes.
+- [x] 1.2 Implement a minimal end-to-end slice (`StreamId`, `StreamVersion`, `ExpectedVersion`, `EventId`, `EventType`, `Timestamp`, `Payload`, `ProposedEvent`, `StoredEvent`, `Decider`, async `EventStore` trait, and `InMemoryEventStore` sync/async skeleton) and verify sync and async smoke tests execute and pass on `wasm`, `wasm-gc`, `js`, and `native` via `mise run check`.
+- [x] 1.3 Generate and stage updated `pkg.generated.mbti` files for `pkgs/eventing/`, `pkgs/eventing/memory/`, and `pkgs/eventing/testing/`, and verify `mise run lint` passes with zero warnings.
 
 ## 2. Domain primitives, event envelopes, and explicit Clock and IdGenerator
 

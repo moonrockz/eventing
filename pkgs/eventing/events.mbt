@@ -1,0 +1,128 @@
+///|
+/// Serialized event payload carrying either structured JSON or typed binary bytes.
+#derive(Eq, Debug)
+pub(all) enum Payload {
+  /// A structured JSON payload.
+  Json(Json)
+  /// An immutable binary payload paired with its validated `ContentType`.
+  Binary(Bytes, content_type~ : ContentType)
+}
+
+///|
+/// An unrecorded event proposed for append to an `EventStore`.
+///
+/// Carries only caller-authored fields and omits store-assigned coordinates such as
+/// `StreamId`, `StreamVersion`, `GlobalPosition`, and recorded `Timestamp`.
+#derive(Eq, Debug)
+pub struct ProposedEvent {
+  priv event_id : EventId
+  priv event_type : EventType
+  priv payload : Payload
+}
+
+///|
+/// Construct an immutable `ProposedEvent` from validated domain inputs.
+pub fn ProposedEvent::ProposedEvent(
+  event_id~ : EventId,
+  event_type~ : EventType,
+  payload~ : Payload,
+) -> ProposedEvent {
+  ProposedEvent::{ event_id, event_type, payload, }
+}
+
+///|
+/// Return the unique `EventId` of this proposed event.
+pub fn ProposedEvent::event_id(self : ProposedEvent) -> EventId {
+  self.event_id
+}
+
+///|
+/// Return the wire `EventType` of this proposed event.
+pub fn ProposedEvent::event_type(self : ProposedEvent) -> EventType {
+  self.event_type
+}
+
+///|
+/// Return the serialized `Payload` of this proposed event.
+pub fn ProposedEvent::payload(self : ProposedEvent) -> Payload {
+  self.payload
+}
+
+///|
+/// A persisted event envelope carrying store-assigned coordinates and event data `E`.
+#derive(Eq, Debug)
+pub struct StoredEvent[E] {
+  priv event_id : EventId
+  priv stream_id : StreamId
+  priv stream_version : StreamVersion
+  priv global_position : GlobalPosition
+  priv event_type : EventType
+  priv recorded_at : Timestamp
+  priv data : E
+}
+
+///|
+/// Construct a `StoredEvent[E]` from validated persistence coordinates and event data.
+///
+/// Intended for `EventStore` implementations and storage adapters materializing persisted records.
+pub fn[E] StoredEvent::StoredEvent(
+  event_id~ : EventId,
+  stream_id~ : StreamId,
+  stream_version~ : StreamVersion,
+  global_position~ : GlobalPosition,
+  event_type~ : EventType,
+  recorded_at~ : Timestamp,
+  data~ : E,
+) -> StoredEvent[E] {
+  StoredEvent::{
+    event_id,
+    stream_id,
+    stream_version,
+    global_position,
+    event_type,
+    recorded_at,
+    data,
+  }
+}
+
+///|
+/// Return the unique `EventId` of this stored event.
+pub fn[E] StoredEvent::event_id(self : StoredEvent[E]) -> EventId {
+  self.event_id
+}
+
+///|
+/// Return the `StreamId` to which this event belongs.
+pub fn[E] StoredEvent::stream_id(self : StoredEvent[E]) -> StreamId {
+  self.stream_id
+}
+
+///|
+/// Return the per-stream `StreamVersion` assigned when this event was recorded.
+pub fn[E] StoredEvent::stream_version(self : StoredEvent[E]) -> StreamVersion {
+  self.stream_version
+}
+
+///|
+/// Return the monotonic `GlobalPosition` assigned when this event was recorded.
+pub fn[E] StoredEvent::global_position(self : StoredEvent[E]) -> GlobalPosition {
+  self.global_position
+}
+
+///|
+/// Return the wire `EventType` of this stored event.
+pub fn[E] StoredEvent::event_type(self : StoredEvent[E]) -> EventType {
+  self.event_type
+}
+
+///|
+/// Return the `Timestamp` recorded by the event store's `Clock`.
+pub fn[E] StoredEvent::recorded_at(self : StoredEvent[E]) -> Timestamp {
+  self.recorded_at
+}
+
+///|
+/// Return the event payload or decoded domain event `E`.
+pub fn[E] StoredEvent::data(self : StoredEvent[E]) -> E {
+  self.data
+}
