@@ -11,7 +11,7 @@ only), compiling and testing across all four targets (`wasm`, `wasm-gc`, `js`, a
   `GlobalPosition`, `SchemaVersion`, `SnapshotVersion`, `BatchSize`, `ExpectedVersion`,
   `ReadDirection`, `EventId`, `EventType`, `CorrelationId`, `CausationId`, `ProjectionName`,
   `ContentType`, `Timestamp`, `Clock`, `IdGenerator`, `EventMetadata`, `Payload`, `ProposedEvent`,
-  `StoredEvent`), pure `Decider`, and async `EventStore` trait.
+  `StoredEvent`), pure `Decider`, `View`, `Reactor`, `Either`, and async `EventStore` trait.
 - `moonrockz/eventing/memory` — deterministic `InMemoryEventStore` with synchronous and async APIs.
 - `moonrockz/eventing/testing` — zero-dependency deterministic test doubles (`FakeClock`) and async
   test runner helper (`run_async_now`).

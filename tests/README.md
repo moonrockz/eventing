@@ -8,7 +8,7 @@ This module is a workspace member and is private (`private = true`); it is never
 | Folder | Purpose | Targets |
 | --- | --- | --- |
 | `smoke` | Workspace wiring check for `moonrockz/eventing` | All four |
-| `core-laws` | Property-based parser, monotonicity, immutability, codec, and upcaster laws using `moonrockz/expect` | All four |
+| `core-laws` | Property-based parser, monotonicity, immutability, `Decider`/`View`/`Reactor` algebraic, codec, and upcaster laws using `moonrockz/expect` | All four |
 | `core-acceptance` | Gherkin acceptance scenarios for core capabilities using `moonrockz/moonspec` and `moonrockz/expect` | All four |
 | `<area>-acceptance` | Gherkin acceptance suites using `moonrockz/moonspec` | All four unless noted |
 | `<area>-laws` | Property-based algebraic, codec, and domain laws using `moonrockz/expect` | All four |
