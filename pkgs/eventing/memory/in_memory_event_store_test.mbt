@@ -348,3 +348,30 @@ test "InMemoryEventStore isolates nested mutable JSON payloads across writes, re
   assert_eq(store.read_stream_sync(stream_id)[0].data(), expected)
   assert_eq(retry_res.recorded_events()[0].data(), expected)
 }
+
+///|
+test "InMemoryEventStore preserves ProposedEvent schema_version and EventMetadata" {
+  let clock = @eventing.Clock::fixed(@eventing.Timestamp(9_000L))
+  let store = @memory.InMemoryEventStore(clock~)
+  let stream_id = @eventing.StreamId("account-meta-1")
+  let schema_version = @eventing.SchemaVersion(3)
+  let metadata = @eventing.EventMetadata(
+    correlation_id=@eventing.CorrelationId("corr-meta"),
+    causation_id=@eventing.CausationId("caus-meta"),
+    custom=Map([("tenant", "acme")]),
+  )
+  let proposed = @eventing.ProposedEvent(
+    event_id=@eventing.EventId("evt-meta-1"),
+    event_type=@eventing.EventType("account.deposited.v3"),
+    schema_version~,
+    payload=@eventing.Payload::Json({ "amount": 25 }),
+    metadata~,
+  )
+  let appended = store.append_sync(stream_id, NoStream, [proposed])
+  let recorded = appended.recorded_events()[0]
+  assert_eq(recorded.schema_version(), schema_version)
+  assert_eq(recorded.metadata(), metadata)
+  let read = store.read_stream_sync(stream_id)[0]
+  assert_eq(read.schema_version(), schema_version)
+  assert_eq(read.metadata(), metadata)
+}

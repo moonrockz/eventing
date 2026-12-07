@@ -36,26 +36,38 @@ pub fn Payload::clone(self : Payload) -> Payload {
 ///|
 /// An unrecorded event proposed for append to an `EventStore`.
 ///
-/// Carries only caller-authored fields and omits store-assigned coordinates such as
-/// `StreamId`, `StreamVersion`, `GlobalPosition`, and recorded `Timestamp`.
+/// Carries only caller-authored fields (`EventId`, `EventType`, `SchemaVersion`, `Payload`, and
+/// `EventMetadata`) and omits store-assigned coordinates such as `StreamId`, `StreamType`,
+/// `StreamVersion`, `GlobalPosition`, and recorded `Timestamp`.
 #derive(Eq, Debug)
 pub struct ProposedEvent {
   priv event_id : EventId
   priv event_type : EventType
+  priv schema_version : SchemaVersion
   priv payload : Payload
+  priv metadata : EventMetadata
 }
 
 ///|
 /// Construct an immutable `ProposedEvent` from validated domain inputs.
 ///
-/// Defensively deep-copies JSON payloads so later mutation of caller-owned collections
-/// cannot alter the event.
+/// `schema_version` defaults to `SchemaVersion::first()` and `metadata` defaults to
+/// `EventMetadata::empty()`. Defensively deep-copies JSON payloads so later mutation of
+/// caller-owned collections cannot alter the event.
 pub fn ProposedEvent::ProposedEvent(
   event_id~ : EventId,
   event_type~ : EventType,
+  schema_version~ : SchemaVersion = SchemaVersion::first(),
   payload~ : Payload,
+  metadata~ : EventMetadata = EventMetadata::empty(),
 ) -> ProposedEvent {
-  ProposedEvent::{ event_id, event_type, payload: payload.clone(), }
+  ProposedEvent::{
+    event_id,
+    event_type,
+    schema_version,
+    payload: payload.clone(),
+    metadata,
+  }
 }
 
 ///|
@@ -71,9 +83,21 @@ pub fn ProposedEvent::event_type(self : ProposedEvent) -> EventType {
 }
 
 ///|
+/// Return the `SchemaVersion` of this proposed event.
+pub fn ProposedEvent::schema_version(self : ProposedEvent) -> SchemaVersion {
+  self.schema_version
+}
+
+///|
 /// Return an isolated copy of the serialized `Payload` of this proposed event.
 pub fn ProposedEvent::payload(self : ProposedEvent) -> Payload {
   self.payload.clone()
+}
+
+///|
+/// Return the immutable `EventMetadata` of this proposed event.
+pub fn ProposedEvent::metadata(self : ProposedEvent) -> EventMetadata {
+  self.metadata
 }
 
 ///|
@@ -82,10 +106,13 @@ pub fn ProposedEvent::payload(self : ProposedEvent) -> Payload {
 pub struct StoredEvent[E] {
   priv event_id : EventId
   priv stream_id : StreamId
+  priv stream_type : StreamType?
   priv stream_version : StreamVersion
   priv global_position : GlobalPosition
   priv event_type : EventType
+  priv schema_version : SchemaVersion
   priv recorded_at : Timestamp
+  priv metadata : EventMetadata
   priv data : E
 }
 
@@ -93,22 +120,30 @@ pub struct StoredEvent[E] {
 /// Construct a `StoredEvent[E]` from validated persistence coordinates and event data.
 ///
 /// Intended for `EventStore` implementations and storage adapters materializing persisted records.
+/// `stream_type` defaults to `None`, `schema_version` defaults to `SchemaVersion::first()`, and
+/// `metadata` defaults to `EventMetadata::empty()`.
 pub fn[E] StoredEvent::StoredEvent(
   event_id~ : EventId,
   stream_id~ : StreamId,
+  stream_type? : StreamType,
   stream_version~ : StreamVersion,
   global_position~ : GlobalPosition,
   event_type~ : EventType,
+  schema_version~ : SchemaVersion = SchemaVersion::first(),
   recorded_at~ : Timestamp,
+  metadata~ : EventMetadata = EventMetadata::empty(),
   data~ : E,
 ) -> StoredEvent[E] {
   StoredEvent::{
     event_id,
     stream_id,
+    stream_type,
     stream_version,
     global_position,
     event_type,
+    schema_version,
     recorded_at,
+    metadata,
     data,
   }
 }
@@ -123,6 +158,12 @@ pub fn[E] StoredEvent::event_id(self : StoredEvent[E]) -> EventId {
 /// Return the `StreamId` to which this event belongs.
 pub fn[E] StoredEvent::stream_id(self : StoredEvent[E]) -> StreamId {
   self.stream_id
+}
+
+///|
+/// Return the optional `StreamType` category associated with this event's stream.
+pub fn[E] StoredEvent::stream_type(self : StoredEvent[E]) -> StreamType? {
+  self.stream_type
 }
 
 ///|
@@ -144,9 +185,21 @@ pub fn[E] StoredEvent::event_type(self : StoredEvent[E]) -> EventType {
 }
 
 ///|
+/// Return the `SchemaVersion` recorded for this stored event.
+pub fn[E] StoredEvent::schema_version(self : StoredEvent[E]) -> SchemaVersion {
+  self.schema_version
+}
+
+///|
 /// Return the `Timestamp` recorded by the event store's `Clock`.
 pub fn[E] StoredEvent::recorded_at(self : StoredEvent[E]) -> Timestamp {
   self.recorded_at
+}
+
+///|
+/// Return the immutable `EventMetadata` recorded with this stored event.
+pub fn[E] StoredEvent::metadata(self : StoredEvent[E]) -> EventMetadata {
+  self.metadata
 }
 
 ///|
@@ -164,10 +217,13 @@ pub fn[E, U] StoredEvent::map_data(
   StoredEvent::{
     event_id: self.event_id,
     stream_id: self.stream_id,
+    stream_type: self.stream_type,
     stream_version: self.stream_version,
     global_position: self.global_position,
     event_type: self.event_type,
+    schema_version: self.schema_version,
     recorded_at: self.recorded_at,
+    metadata: self.metadata,
     data: f(self.data),
   }
 }

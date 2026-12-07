@@ -197,3 +197,191 @@ test "ContentType enforces identifier and type/subtype rules" {
     }
   }
 }
+
+///|
+test "StreamType enforces identifier boundaries" {
+  let single = @eventing.StreamType("a")
+  assert_eq(single.as_string(), "a")
+  assert_eq(Show::to_string(single), "a")
+  let typical = @eventing.StreamType("account")
+  assert_eq(typical.as_string(), "account")
+  assert_true(single < typical)
+  let max_ascii = repeat_char("s", 256)
+  assert_eq(@eventing.StreamType(max_ascii).as_string(), max_ascii)
+  let max_surrogates = repeat_char("😀", 128)
+  assert_eq(@eventing.StreamType(max_surrogates).as_string(), max_surrogates)
+  for input in ["", " ", "\t\r\n"] {
+    try ignore(@eventing.StreamType(input)) catch {
+      @eventing.StreamTypeError::Empty(input=actual) => assert_eq(actual, input)
+      err => fail("unexpected error: \{Repr(err)}")
+    } noraise {
+      _ => fail("expected Empty error for \{Repr(input)}")
+    }
+  }
+  for input in [" account", "account ", "\taccount\n"] {
+    try ignore(@eventing.StreamType(input)) catch {
+      @eventing.StreamTypeError::SurroundingWhitespace(input=actual) =>
+        assert_eq(actual, input)
+      err => fail("unexpected error: \{Repr(err)}")
+    } noraise {
+      _ => fail("expected SurroundingWhitespace error for \{Repr(input)}")
+    }
+  }
+  for input in ["acc\u{00}ount", "acc\u{1F}ount", "acc\u{7F}ount"] {
+    try ignore(@eventing.StreamType(input)) catch {
+      @eventing.StreamTypeError::ControlCharacter(input=actual) =>
+        assert_eq(actual, input)
+      err => fail("unexpected error: \{Repr(err)}")
+    } noraise {
+      _ => fail("expected ControlCharacter error for \{Repr(input)}")
+    }
+  }
+  try ignore(@eventing.StreamType(repeat_char("s", 257))) catch {
+    @eventing.StreamTypeError::TooLong(max_length=256, actual_length=257, ..) =>
+      ()
+    err => fail("unexpected error: \{Repr(err)}")
+  } noraise {
+    _ => fail("expected TooLong error for 257-unit StreamType")
+  }
+}
+
+///|
+test "CorrelationId enforces identifier boundaries" {
+  let single = @eventing.CorrelationId("c")
+  assert_eq(single.as_string(), "c")
+  assert_eq(Show::to_string(single), "c")
+  let typical = @eventing.CorrelationId("corr-12345")
+  assert_eq(typical.as_string(), "corr-12345")
+  assert_true(single < typical)
+  let max_ascii = repeat_char("c", 256)
+  assert_eq(@eventing.CorrelationId(max_ascii).as_string(), max_ascii)
+  for input in ["", "  ", "\n\t"] {
+    try ignore(@eventing.CorrelationId(input)) catch {
+      @eventing.CorrelationIdError::Empty(input=actual) =>
+        assert_eq(actual, input)
+      err => fail("unexpected error: \{Repr(err)}")
+    } noraise {
+      _ => fail("expected Empty error for \{Repr(input)}")
+    }
+  }
+  for input in [" corr", "corr ", " corr "] {
+    try ignore(@eventing.CorrelationId(input)) catch {
+      @eventing.CorrelationIdError::SurroundingWhitespace(input=actual) =>
+        assert_eq(actual, input)
+      err => fail("unexpected error: \{Repr(err)}")
+    } noraise {
+      _ => fail("expected SurroundingWhitespace error for \{Repr(input)}")
+    }
+  }
+  for input in ["corr\u{00}1", "corr\n1", "corr\u{7F}1"] {
+    try ignore(@eventing.CorrelationId(input)) catch {
+      @eventing.CorrelationIdError::ControlCharacter(input=actual) =>
+        assert_eq(actual, input)
+      err => fail("unexpected error: \{Repr(err)}")
+    } noraise {
+      _ => fail("expected ControlCharacter error for \{Repr(input)}")
+    }
+  }
+  try ignore(@eventing.CorrelationId(repeat_char("c", 257))) catch {
+    @eventing.CorrelationIdError::TooLong(max_length=256, actual_length=257, ..) =>
+      ()
+    err => fail("unexpected error: \{Repr(err)}")
+  } noraise {
+    _ => fail("expected TooLong error for 257-unit CorrelationId")
+  }
+}
+
+///|
+test "CausationId enforces identifier boundaries" {
+  let single = @eventing.CausationId("k")
+  assert_eq(single.as_string(), "k")
+  assert_eq(Show::to_string(single), "k")
+  let typical = @eventing.CausationId("cmd-99")
+  assert_eq(typical.as_string(), "cmd-99")
+  assert_true(@eventing.CausationId("a") < @eventing.CausationId("b"))
+  let max_ascii = repeat_char("k", 256)
+  assert_eq(@eventing.CausationId(max_ascii).as_string(), max_ascii)
+  for input in ["", " ", "\r\n"] {
+    try ignore(@eventing.CausationId(input)) catch {
+      @eventing.CausationIdError::Empty(input=actual) =>
+        assert_eq(actual, input)
+      err => fail("unexpected error: \{Repr(err)}")
+    } noraise {
+      _ => fail("expected Empty error for \{Repr(input)}")
+    }
+  }
+  for input in [" cmd", "cmd ", "\tcmd"] {
+    try ignore(@eventing.CausationId(input)) catch {
+      @eventing.CausationIdError::SurroundingWhitespace(input=actual) =>
+        assert_eq(actual, input)
+      err => fail("unexpected error: \{Repr(err)}")
+    } noraise {
+      _ => fail("expected SurroundingWhitespace error for \{Repr(input)}")
+    }
+  }
+  for input in ["cmd\u{00}9", "cmd\t9", "cmd\u{7F}9"] {
+    try ignore(@eventing.CausationId(input)) catch {
+      @eventing.CausationIdError::ControlCharacter(input=actual) =>
+        assert_eq(actual, input)
+      err => fail("unexpected error: \{Repr(err)}")
+    } noraise {
+      _ => fail("expected ControlCharacter error for \{Repr(input)}")
+    }
+  }
+  try ignore(@eventing.CausationId(repeat_char("k", 257))) catch {
+    @eventing.CausationIdError::TooLong(max_length=256, actual_length=257, ..) =>
+      ()
+    err => fail("unexpected error: \{Repr(err)}")
+  } noraise {
+    _ => fail("expected TooLong error for 257-unit CausationId")
+  }
+}
+
+///|
+test "ProjectionName enforces identifier boundaries" {
+  let single = @eventing.ProjectionName("p")
+  assert_eq(single.as_string(), "p")
+  assert_eq(Show::to_string(single), "p")
+  let typical = @eventing.ProjectionName("account-balances-v1")
+  assert_eq(typical.as_string(), "account-balances-v1")
+  assert_true(@eventing.ProjectionName("a") < @eventing.ProjectionName("b"))
+  let max_ascii = repeat_char("p", 256)
+  assert_eq(@eventing.ProjectionName(max_ascii).as_string(), max_ascii)
+  for input in ["", "   ", "\t\n"] {
+    try ignore(@eventing.ProjectionName(input)) catch {
+      @eventing.ProjectionNameError::Empty(input=actual) =>
+        assert_eq(actual, input)
+      err => fail("unexpected error: \{Repr(err)}")
+    } noraise {
+      _ => fail("expected Empty error for \{Repr(input)}")
+    }
+  }
+  for input in [" proj", "proj ", "proj\n"] {
+    try ignore(@eventing.ProjectionName(input)) catch {
+      @eventing.ProjectionNameError::SurroundingWhitespace(input=actual) =>
+        assert_eq(actual, input)
+      err => fail("unexpected error: \{Repr(err)}")
+    } noraise {
+      _ => fail("expected SurroundingWhitespace error for \{Repr(input)}")
+    }
+  }
+  for input in ["proj\u{00}1", "proj\u{1F}1", "proj\u{7F}1"] {
+    try ignore(@eventing.ProjectionName(input)) catch {
+      @eventing.ProjectionNameError::ControlCharacter(input=actual) =>
+        assert_eq(actual, input)
+      err => fail("unexpected error: \{Repr(err)}")
+    } noraise {
+      _ => fail("expected ControlCharacter error for \{Repr(input)}")
+    }
+  }
+  try ignore(@eventing.ProjectionName(repeat_char("p", 257))) catch {
+    @eventing.ProjectionNameError::TooLong(
+      max_length=256,
+      actual_length=257,
+      ..
+    ) => ()
+    err => fail("unexpected error: \{Repr(err)}")
+  } noraise {
+    _ => fail("expected TooLong error for 257-unit ProjectionName")
+  }
+}

@@ -182,7 +182,9 @@ pub fn InMemoryEventStore::append_sync(
         stream_version=ver,
         global_position=pos,
         event_type=event.event_type(),
+        schema_version=event.schema_version(),
         recorded_at~,
+        metadata=event.metadata(),
         data=event.payload(),
       ),
     )
