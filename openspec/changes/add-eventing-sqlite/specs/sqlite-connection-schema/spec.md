@@ -68,3 +68,14 @@ When a caller closes an opened SQLite database, the system SHALL release underly
 #### Scenario: Store operations after close return typed storage errors
 - **WHEN** a caller calls `append`, `read_stream`, `read_all`, `stream_version`, checkpoint `load`/`save`, or snapshot `load`/`save` after closing the database
 - **THEN** the operation raises `EventStoreError::StorageError`
+
+### Requirement: Exclusive connection serialization across shared database operations
+When multiple asynchronous callers share one `SqliteDatabase` instance across event store, checkpoint store, snapshot store, or database SQL helper calls, the system SHALL serialize access through exclusive connection ownership held for the entire transaction boundary (including inline projection hooks), while inline projection handles operate directly on the already-owned connection.
+
+#### Scenario: Concurrent async appends sharing one database serialize cleanly
+- **WHEN** append A yields asynchronously inside an inline projection hook while append B starts concurrently on the same `SqliteDatabase`
+- **THEN** append B waits until append A commits or rolls back, neither caller hits a nested-transaction error, and append B cannot roll back append A's transaction
+
+#### Scenario: Concurrent reads and checkpoint saves wait for active write transactions
+- **WHEN** append A holds an uncommitted write transaction on a `SqliteDatabase` and a concurrent `read_stream`, `read_all`, or `CheckpointStore::save` executes on the same `SqliteDatabase`
+- **THEN** the concurrent operation waits until append A finishes and never reads uncommitted rows or joins append A's transaction

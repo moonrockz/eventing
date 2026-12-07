@@ -126,7 +126,7 @@ pub fn SqliteConfig::with_busy_timeout(self : SqliteConfig, timeout : BusyTimeou
   1. `PRAGMA foreign_keys = ON;`
   2. `PRAGMA busy_timeout = <busy_timeout.millis()>;`
   3. If `SqliteStorage::File(journal_mode=Wal, ..)`: `PRAGMA journal_mode = WAL;` (and `PRAGMA synchronous = NORMAL;` for WAL durability/throughput balance); if `File(journal_mode=Delete, ..)`: `PRAGMA journal_mode = DELETE;`. Never issue `PRAGMA journal_mode = WAL;` for `SqliteStorage::Memory`.
-- **Safe close lifecycle:** `SqliteDatabase` tracks a `closed : Bool` flag. `close()` is idempotent; once closed, every store operation checks `closed` before calling into the driver and raises `EventStoreError::StorageError(reason="SQLite database is closed")`.
+- **Safe close lifecycle and exclusive connection gate:** `SqliteDatabase` owns a single async FIFO exclusive connection gate (a lightweight waiter queue / mutex permit shared by every store wrapper and database SQL helper) and a `closed : Bool` flag. Every top-level operation acquires exclusive ownership of the connection before checking `closed` and issuing SQL, and releases ownership in a guaranteed cleanup path on exit. `close()` acquires the gate so it waits for any in-flight transaction to finish, marks `closed = true`, closes the driver idempotently, and ensures every subsequent store operation raises `EventStoreError::StorageError(reason="SQLite database is closed")`.
 
 **Alternatives considered:** Accepting raw `String` paths (`":memory:"` vs `"bank.sqlite"`) and an optional `wal : Bool` flag. Rejected because it violates Domain Modeling Made Functional and allows invalid combinations such as `(path=":memory:", wal=true)` or empty paths to reach SQLite at runtime.
 
@@ -222,14 +222,20 @@ flowchart LR
 
 ### TXN-1. Explicit `BEGIN IMMEDIATE`, idempotent retry, and `code 2067` normalization (`Owner`)
 
-**Constraint:** `moondb`'s `Driver::begin` issues plain `BEGIN`, which causes mid-transaction `SQLITE_BUSY` lock-upgrade failures under WAL contention. Furthermore, `CODING_STANDARDS.md` prohibits matching on error message text, yet SQLite uses `code 2067` (`SQLITE_CONSTRAINT_UNIQUE`) for both `(stream_id, stream_version)` and `event_id` uniqueness violations (see [specs/sqlite-event-store/spec.md](specs/sqlite-event-store/spec.md)).
+**Constraint:** `moondb`'s `Driver::begin` issues plain `BEGIN`, which causes mid-transaction `SQLITE_BUSY` lock-upgrade failures under WAL contention. In addition, SQLite's `BEGIN IMMEDIATE` and `PRAGMA busy_timeout` only serialize *separate* SQLite connections—they do **not** serialize two concurrent async callers sharing one `SqliteDatabase` connection (if append A yields inside an async inline projection hook, append B's `BEGIN IMMEDIATE` fails with a nested-transaction error, an unconditional rollback could abort A's transaction, and concurrent reads or checkpoint saves could join A's uncommitted transaction). Furthermore, `CODING_STANDARDS.md` prohibits matching on error message text, yet SQLite uses `code 2067` (`SQLITE_CONSTRAINT_UNIQUE`) for both `(stream_id, stream_version)` and `event_id` uniqueness violations (see [specs/sqlite-connection-schema/spec.md](specs/sqlite-connection-schema/spec.md) and [specs/sqlite-event-store/spec.md](specs/sqlite-event-store/spec.md)).
 
-**Decision:** Never call `Driver::begin` for write transactions. Implement an internal `with_immediate_transaction` helper that executes raw `BEGIN IMMEDIATE`, runs the transaction closure, executes `COMMIT` on success, and unconditionally executes `ROLLBACK` on any raised error before re-raising.
+**Decision:** Never call `Driver::begin` for write transactions. Serialize all top-level operations sharing a `SqliteDatabase` through the database's exclusive async connection gate (FIFO permit), and implement an internal `with_immediate_transaction` helper that:
+
+1. Acquires exclusive connection ownership on `SqliteDatabase` (held for the entire transaction boundary—including all inline projection hooks—until `COMMIT` or `ROLLBACK` completes, and released in a guaranteed cleanup path).
+2. Verifies the database is not closed and executes raw `BEGIN IMMEDIATE`. Only after `BEGIN IMMEDIATE` succeeds does it mark the transaction active (`in_tx = true`), so a failed `BEGIN IMMEDIATE` never issues a stray `ROLLBACK`.
+3. Runs the transaction closure using the already-owned connection, executes `COMMIT` on success, or executes `ROLLBACK` if `in_tx` is true and any step raises an error before re-raising.
+
+All non-transactional reads (`read_stream`, `read_all`, `stream_version`, `CheckpointStore::load`, `SnapshotStore::load`) and `SqliteDatabase` SQL helpers (`execute`, `query`, `query_one`) acquire the exact same `SqliteDatabase` exclusive connection gate so they never run while another caller's `BEGIN IMMEDIATE` transaction is open.
 
 Step-by-step `append` flow for `"account-42"`:
 
-1. **Pure batch duplicate precheck (before SQL):** Scan `events` for duplicate `EventId` values within the incoming batch. If found, raise `EventStoreError::DuplicateEventId(stream_id~, event_id~)` immediately without opening a transaction.
-2. **Acquire write lock:** Execute `BEGIN IMMEDIATE`. (SQLite honors `PRAGMA busy_timeout` while acquiring the `RESERVED` lock; once acquired, no other writer can interleave.)
+1. **Pure batch duplicate precheck (before SQL):** Scan `events` for duplicate `EventId` values within the incoming batch. If found, raise `EventStoreError::DuplicateEventId(stream_id~, event_id~)` immediately without acquiring the connection gate or opening a transaction.
+2. **Acquire exclusive connection gate and write lock:** Acquire `SqliteDatabase`'s exclusive connection permit, then execute `BEGIN IMMEDIATE`. (The connection permit serializes concurrent async callers sharing this `SqliteDatabase`; `BEGIN IMMEDIATE` + `PRAGMA busy_timeout` serializes separate connections to the same file-backed database.)
 3. **Read current stream head:** Query `SELECT stream_version, global_position FROM eventing_events WHERE stream_id = ? ORDER BY stream_version DESC LIMIT 1` to obtain `(actual_version : StreamVersion?, last_stream_global_pos : GlobalPosition?)`.
 4. **Evaluate `ExpectedVersion`:**
    - Compute whether `expected_version` matches `actual_version` (`Any` always matches; `NoStream` matches `None`; `StreamExists` matches `Some(_)`; `Exact(v)` matches `Some(v)`).
@@ -254,11 +260,14 @@ See [Write-serialized append and inline projection sequence](#write-serialized-a
 sequenceDiagram
   participant Caller as Caller / DeciderRunner
   participant Store as SqliteEventStore
+  participant Gate as SqliteDatabase Gate
   participant SQLite as SQLite (moonsqlite)
   participant Hook as SqliteInlineProjection
 
   Caller->>Store: append("account-42", Exact(1), [MoneyDeposited], stream_type=Some("account"))
   Store->>Store: Check duplicate EventIds within batch (pure)
+  Store->>Gate: acquire exclusive connection permit
+  Gate-->>Store: permit granted
   Store->>SQLite: BEGIN IMMEDIATE
   Store->>SQLite: SELECT stream_version, global_position ... LIMIT 1
   SQLite-->>Store: actual = Some(1)
@@ -269,17 +278,20 @@ sequenceDiagram
   alt Hook succeeds
     Hook-->>Store: Ok(())
     Store->>SQLite: COMMIT
+    Store->>Gate: invalidate tx and release permit
     Store-->>Caller: AppendResult(v=2, pos=2, recorded_events)
   else Hook raises EventStoreError
     Hook-->>Store: raise EventStoreError
     Store->>SQLite: ROLLBACK
+    Store->>Gate: invalidate tx and release permit
     Store-->>Caller: raise EventStoreError (events + balance rolled back)
   end
 ```
 
 **Failure and recovery behavior:**
-- If `ROLLBACK` itself fails after a fatal driver error (for example, lost connection), preserve and propagate the original `EventStoreError` rather than masking it with a secondary rollback error.
-- Because `BEGIN IMMEDIATE` serializes writers up front and `PRAGMA busy_timeout` waits before raising `SQLITE_BUSY`, multi-connection writers on `bank.sqlite` cleanly queue and then resolve stale expectations as typed `ConcurrencyConflict` for `DeciderRunner` retry loops.
+- `ROLLBACK` runs only when `BEGIN IMMEDIATE` actually succeeded (`in_tx == true`), preventing a failed `BEGIN IMMEDIATE` from issuing a stray rollback.
+- If `ROLLBACK` itself fails after a fatal driver error (for example, lost connection), preserve and propagate the original `EventStoreError` rather than masking it with a secondary rollback error, and still release the `SqliteDatabase` connection permit in cleanup.
+- Because `SqliteDatabase`'s exclusive connection gate serializes concurrent async callers on the same connection while `BEGIN IMMEDIATE` + `PRAGMA busy_timeout` serializes separate connections on `bank.sqlite`, concurrent writers cleanly queue and resolve stale expectations as typed `ConcurrencyConflict` for `DeciderRunner` retry loops.
 
 **Alternatives considered:** Relying on `Driver::begin`, or matching `"UNIQUE constraint failed: eventing_events.event_id"` in SQLite error strings. Rejected because `Driver::begin` causes unretried `SQLITE_BUSY` lock-upgrade failures under WAL concurrency, and matching error message text violates `CODING_STANDARDS.md` and breaks across SQLite versions.
 
@@ -309,9 +321,10 @@ pub(open) trait SqliteInlineProjection {
 
 - `SqliteDatabase::event_store(self, inline_projections? : ReadOnlyArray[&SqliteInlineProjection]) -> SqliteEventStore` (or immutable builder `SqliteEventStore::with_inline_projection`) binds ordered hooks to the store.
 - Because hooks are bound on `SqliteEventStore`, `DeciderRunner` (which takes any `&EventStore`) automatically gets atomic inline read-model updates on every committed command with zero Phase 1 API changes.
-- `SqliteTransaction` does **not** expose `begin`, `commit`, `rollback`, or raw `SqliteDriver` access, preventing hooks from inadvertently terminating the enclosing `BEGIN IMMEDIATE` transaction via API calls.
+- `SqliteTransaction` operates directly on the **already-owned** connection held by the enclosing `with_immediate_transaction` permit (never re-acquiring the outer `SqliteDatabase` gate) and tracks an active flag that is invalidated immediately before `COMMIT` or `ROLLBACK` releases the permit—if a hook retains and invokes an escaped `SqliteTransaction` after `apply` returns, every call fails deterministically with `EventStoreError::StorageError`.
+- `SqliteTransaction` does **not** expose `begin`, `commit`, `rollback`, or raw `SqliteDriver` access, preventing hooks from inadvertently terminating the enclosing `BEGIN IMMEDIATE` transaction via API calls. Document that inline projection hooks MUST use the provided `tx : SqliteTransaction` and MUST NOT invoke outer `SqliteDatabase`, `SqliteEventStore`, `SqliteCheckpointStore`, or `SqliteSnapshotStore` methods inside `apply` (which would deadlock waiting for the outer connection permit).
 - Hooks run in registration order **only** for newly committed non-empty batches (never on empty `events`, never on `ConcurrencyConflict`, and never on idempotent `EventId` retries).
-- `SqliteDatabase` also exposes a scoped SQL helper (`execute` / `query`) so callers can create their own projection tables (such as `CREATE TABLE IF NOT EXISTS account_balances (...) STRICT`) and query them outside `append`.
+- `SqliteDatabase` also exposes scoped SQL helpers (`execute`, `query`, `query_one`) synchronized through the same exclusive connection gate so callers can create their own projection tables (such as `CREATE TABLE IF NOT EXISTS account_balances (...) STRICT`) and query them safely outside `append`.
 
 **Alternatives considered:** Passing inline projections as an extra parameter on a SQLite-only `append_with_projections` method only, or forcing all projections through async `CatchUpRunner`. Rejected having only a separate append method because `DeciderRunner` invokes the Phase 1 `EventStore::append` trait directly; rejected forcing catch-up-only because atomic same-transaction read models are a primary strength of embedded SQLite.
 
@@ -328,7 +341,7 @@ pub(open) trait SqliteInlineProjection {
 2. **SQLite-specific Gherkin acceptance tests (`tests/sqlite-acceptance/`, `supported_targets = "+native+js"`):**
    - Use `moonrockz/moonspec` and `moonrockz/expect` to verify SQLite-specific behaviors beyond the backend-agnostic conformance suite:
      - File-backed WAL durability across `close()` and reopen (`native`) for events, checkpoints, snapshots, and inline projection tables.
-     - Inline projection multi-hook ordering, atomic rollback when hook 2 fails, and zero re-invocation on idempotent `EventId` retry (`native` and `js`).
+     - Inline projection multi-hook ordering, atomic rollback when hook 2 fails, zero re-invocation on idempotent `EventId` retry, and a same-database concurrent async call regression test (append A yielding inside an async inline projection hook while append B, `read_stream`, and `CheckpointStore::save` execute concurrently on the same `SqliteDatabase`, proving FIFO serialization without nested-transaction errors, cross-caller rollback, or uncommitted reads) (`native` and `js`).
      - Pragma enforcement (`foreign_keys`, `busy_timeout`, `journal_mode=wal` on file-backed `native`), unsupported schema version rejection, and `js` rejection of `SqliteStorage::File` with `UnsupportedTargetStorage`.
      - Deterministic `code 2067` normalization (`DuplicateEventId` vs `ConcurrencyConflict`) and closed-database `StorageError`.
 3. **Unit tests inside `pkgs/eventing-sqlite/`:**
@@ -350,4 +363,5 @@ pub(open) trait SqliteInlineProjection {
 | Importing `moondb/apool` or `moonsqlite` from a `wasm-gc`-enabled package breaks workspace `wasm-gc` builds via `moonbitlang/async@0.22.11`. | Gate every SQLite package (`pkgs/eventing-sqlite/`, `tests/sqlite-conformance/`, `tests/sqlite-acceptance/`) with `supported_targets = "+native+js"`, never import `moondb/apool`, and verify `mise run check` across all four targets in Task Group 1. |
 | `moon info` defaults to `wasm` and skips `+native+js` modules, hiding stale interfaces. | Set `preferred_target = "native"` in `pkgs/eventing-sqlite/moon.mod` so `mise run lint` checks `pkgs/eventing-sqlite/pkg.generated.mbti` automatically. |
 | An inline projection hook could embed raw `COMMIT` or `ROLLBACK` SQL text inside `tx.execute(...)`. | Keep `SqliteTransaction` free of transaction-control methods, document the single-transaction contract clearly, and surface any unexpected transaction-state error on outer `COMMIT`/`ROLLBACK` cleanly as `EventStoreError::StorageError`. |
+| Concurrent async tasks sharing one `SqliteDatabase` can interleave across `await` points (such as async inline projection hooks), causing SQLite nested-transaction failures, cross-caller rollbacks, or dirty reads. | Guard all `SqliteDatabase`, `SqliteEventStore`, `SqliteCheckpointStore`, and `SqliteSnapshotStore` operations with a single FIFO exclusive connection gate held across the entire `BEGIN IMMEDIATE` transaction; run `SqliteTransaction` directly on the already-owned connection with post-transaction invalidation; and verify with a same-database concurrent-call regression test. |
 | Heavy concurrent multi-connection writes on a file-backed database could exceed `busy_timeout`. | Default `BusyTimeout` to `5000` ms, use `BEGIN IMMEDIATE` so SQLite honors `busy_timeout` upfront, enable WAL mode on file-backed DBs, and map exhausted busy waits cleanly to `EventStoreError::StorageError`. |
