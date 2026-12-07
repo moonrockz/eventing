@@ -1,13 +1,213 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "moonrockz/eventing"
 
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
 // Values
 pub fn version() -> String
 
 // Errors
+#derive(Eq, @debug.Debug)
+pub suberror ContentTypeError {
+  Empty(input~ : String)
+  SurroundingWhitespace(input~ : String)
+  ControlCharacter(input~ : String)
+  TooLong(input~ : String, max_length~ : Int32, actual_length~ : Int32)
+  InvalidFormat(input~ : String)
+}
+
+#derive(Eq, @debug.Debug)
+pub suberror EventIdError {
+  Empty(input~ : String)
+  SurroundingWhitespace(input~ : String)
+  ControlCharacter(input~ : String)
+  TooLong(input~ : String, max_length~ : Int32, actual_length~ : Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror EventStoreError {
+  ConcurrencyConflict(stream_id~ : StreamId, expected~ : ExpectedVersion, actual~ : StreamVersion?)
+  DuplicateEventId(stream_id~ : StreamId, event_id~ : EventId)
+  InvalidStream(stream_id~ : StreamId, reason~ : String)
+  StorageError(reason~ : String)
+}
+
+#derive(Eq, @debug.Debug)
+pub suberror EventTypeError {
+  Empty(input~ : String)
+  SurroundingWhitespace(input~ : String)
+  ControlCharacter(input~ : String)
+  TooLong(input~ : String, max_length~ : Int32, actual_length~ : Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub suberror GlobalPositionError {
+  NonPositive(value~ : Int64)
+}
+
+#derive(Eq, @debug.Debug)
+pub suberror OverflowError {
+  MaxValueExceeded(type_name~ : String)
+}
+
+#derive(Eq, @debug.Debug)
+pub suberror StreamIdError {
+  Empty(input~ : String)
+  SurroundingWhitespace(input~ : String)
+  ControlCharacter(input~ : String)
+  TooLong(input~ : String, max_length~ : Int32, actual_length~ : Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub suberror StreamVersionError {
+  NonPositive(value~ : Int64)
+}
+
+#derive(Eq, @debug.Debug)
+pub suberror TimestampError {
+  Negative(epoch_millis~ : Int64)
+  Overflow(base_millis~ : Int64, delta_millis~ : Int64)
+}
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub struct AppendResult {
+  // private fields
+}
+pub fn AppendResult::AppendResult(stream_id~ : StreamId, next_expected_version~ : StreamVersion?, last_global_position~ : GlobalPosition?, recorded_events~ : ReadOnlyArray[StoredEvent[Payload]]) -> Self
+pub fn AppendResult::last_global_position(Self) -> GlobalPosition?
+pub fn AppendResult::next_expected_version(Self) -> StreamVersion?
+pub fn AppendResult::recorded_events(Self) -> ReadOnlyArray[StoredEvent[Payload]]
+pub fn AppendResult::stream_id(Self) -> StreamId
+
+pub struct Clock {
+  // private fields
+}
+pub fn Clock::Clock(() -> Timestamp) -> Self
+pub fn Clock::fixed(Timestamp) -> Self
+pub fn Clock::now(Self) -> Timestamp
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct ContentType {
+  // private fields
+}
+pub fn ContentType::ContentType(String) -> Self raise ContentTypeError
+pub fn ContentType::as_string(Self) -> String
+pub impl Show for ContentType
+
+pub struct Decider[C, S, E, R] {
+  // private fields
+}
+pub fn[C, S, E, R] Decider::Decider(initial~ : S, decide~ : (C, S) -> Result[ReadOnlyArray[E], R], evolve~ : (S, E) -> S, is_terminal? : (S) -> Bool) -> Self[C, S, E, R]
+pub fn[C, S, E, R] Decider::decide(Self[C, S, E, R], C, S) -> Result[ReadOnlyArray[E], R]
+pub fn[C, S, E, R] Decider::decide_from(Self[C, S, E, R], ReadOnlyArray[E], C) -> Result[ReadOnlyArray[E], R]
+pub fn[C, S, E, R] Decider::evolve(Self[C, S, E, R], S, E) -> S
+pub fn[C, S, E, R] Decider::fold(Self[C, S, E, R], ReadOnlyArray[E]) -> S
+pub fn[C, S, E, R] Decider::fold_from(Self[C, S, E, R], S, ReadOnlyArray[E]) -> S
+pub fn[C, S, E, R] Decider::initial(Self[C, S, E, R]) -> S
+pub fn[C, S, E, R] Decider::is_terminal(Self[C, S, E, R], S) -> Bool
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct EventId {
+  // private fields
+}
+pub fn EventId::EventId(String) -> Self raise EventIdError
+pub fn EventId::as_string(Self) -> String
+pub impl Show for EventId
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct EventType {
+  // private fields
+}
+pub fn EventType::EventType(String) -> Self raise EventTypeError
+pub fn EventType::as_string(Self) -> String
+pub impl Show for EventType
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ExpectedVersion {
+  Any
+  NoStream
+  StreamExists
+  Exact(StreamVersion)
+}
+pub fn ExpectedVersion::matches(Self, StreamVersion?) -> Bool
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct GlobalPosition {
+  // private fields
+}
+pub fn GlobalPosition::GlobalPosition(Int64) -> Self raise GlobalPositionError
+pub fn GlobalPosition::first() -> Self
+pub fn GlobalPosition::next(Self) -> Self raise OverflowError
+pub fn GlobalPosition::to_int64(Self) -> Int64
+pub impl Show for GlobalPosition
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Payload {
+  Json(@json.Json)
+  Binary(Bytes, content_type~ : ContentType)
+}
+pub fn Payload::clone(Self) -> Self
+
+#derive(Eq, @debug.Debug)
+pub struct ProposedEvent {
+  // private fields
+}
+pub fn ProposedEvent::ProposedEvent(event_id~ : EventId, event_type~ : EventType, payload~ : Payload) -> Self
+pub fn ProposedEvent::event_id(Self) -> EventId
+pub fn ProposedEvent::event_type(Self) -> EventType
+pub fn ProposedEvent::payload(Self) -> Payload
+
+#derive(Eq, @debug.Debug)
+pub struct StoredEvent[E] {
+  // private fields
+}
+pub fn[E] StoredEvent::StoredEvent(event_id~ : EventId, stream_id~ : StreamId, stream_version~ : StreamVersion, global_position~ : GlobalPosition, event_type~ : EventType, recorded_at~ : Timestamp, data~ : E) -> Self[E]
+pub fn[E] StoredEvent::data(Self[E]) -> E
+pub fn[E] StoredEvent::event_id(Self[E]) -> EventId
+pub fn[E] StoredEvent::event_type(Self[E]) -> EventType
+pub fn[E] StoredEvent::global_position(Self[E]) -> GlobalPosition
+pub fn[E, U] StoredEvent::map_data(Self[E], (E) -> U) -> Self[U]
+pub fn[E] StoredEvent::recorded_at(Self[E]) -> Timestamp
+pub fn[E] StoredEvent::stream_id(Self[E]) -> StreamId
+pub fn[E] StoredEvent::stream_version(Self[E]) -> StreamVersion
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct StreamId {
+  // private fields
+}
+pub fn StreamId::StreamId(String) -> Self raise StreamIdError
+pub fn StreamId::as_string(Self) -> String
+pub impl Show for StreamId
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct StreamVersion {
+  // private fields
+}
+pub fn StreamVersion::StreamVersion(Int64) -> Self raise StreamVersionError
+pub fn StreamVersion::first() -> Self
+pub fn StreamVersion::next(Self) -> Self raise OverflowError
+pub fn StreamVersion::to_int64(Self) -> Int64
+pub impl Show for StreamVersion
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct Timestamp {
+  // private fields
+}
+pub fn Timestamp::Timestamp(Int64) -> Self raise TimestampError
+pub fn Timestamp::add_millis(Self, Int64) -> Self raise TimestampError
+pub fn Timestamp::epoch_millis(Self) -> Int64
+pub fn Timestamp::zero() -> Self
+pub impl Show for Timestamp
 
 // Type aliases
 
 // Traits
+pub(open) trait EventStore {
+  async fn append(Self, StreamId, ExpectedVersion, ReadOnlyArray[ProposedEvent]) -> AppendResult raise EventStoreError
+  async fn read_stream(Self, StreamId) -> ReadOnlyArray[StoredEvent[Payload]] raise EventStoreError
+  async fn stream_version(Self, StreamId) -> StreamVersion? raise EventStoreError
+}

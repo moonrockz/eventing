@@ -1,0 +1,24 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing/memory"
+
+import {
+  "moonrockz/eventing",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+pub struct InMemoryEventStore {
+  // private fields
+}
+pub fn InMemoryEventStore::InMemoryEventStore(clock~ : @eventing.Clock) -> Self
+pub fn InMemoryEventStore::append_sync(Self, @eventing.StreamId, @eventing.ExpectedVersion, ReadOnlyArray[@eventing.ProposedEvent]) -> @eventing.AppendResult raise @eventing.EventStoreError
+pub fn InMemoryEventStore::read_stream_sync(Self, @eventing.StreamId) -> ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]]
+pub fn InMemoryEventStore::stream_version_sync(Self, @eventing.StreamId) -> @eventing.StreamVersion?
+pub impl @eventing.EventStore for InMemoryEventStore
+
+// Type aliases
+
+// Traits

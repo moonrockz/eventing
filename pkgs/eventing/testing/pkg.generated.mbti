@@ -1,0 +1,36 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing/testing"
+
+import {
+  "moonbitlang/core/debug",
+  "moonrockz/eventing",
+}
+
+// Values
+pub fn[T] run_async_now(async () -> T) -> T raise
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub suberror AsyncRunError {
+  Suspended
+  Cancelled
+}
+
+#derive(Eq, @debug.Debug)
+pub suberror FakeClockError {
+  NegativeDelta(millis~ : Int64)
+  Overflow(base_millis~ : Int64, delta_millis~ : Int64)
+}
+
+// Types and methods
+pub struct FakeClock {
+  // private fields
+}
+pub fn FakeClock::FakeClock(initial~ : @eventing.Timestamp) -> Self
+pub fn FakeClock::advance(Self, Int64) -> Unit raise FakeClockError
+pub fn FakeClock::clock(Self) -> @eventing.Clock
+pub fn FakeClock::now(Self) -> @eventing.Timestamp
+
+// Type aliases
+
+// Traits
