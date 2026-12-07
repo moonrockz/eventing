@@ -22,12 +22,16 @@ commands to run it. Update this file and `tests/README.md` whenever a new suite 
 | Suite / Path | Scope | Targets | Notes |
 | --- | --- | --- | --- |
 | `pkgs/eventing` | Pure core module unit tests + `README.mbt.md` doc checks | `wasm`, `wasm-gc`, `js`, `native` | Zero external dependencies |
+| `pkgs/eventing-sqlite` | Embedded SQLite adapter unit tests + `README.mbt.md` doc checks (`moondb` + `moonsqlite`) | `native`, `js` (`+native+js`) | Isolated from `wasm` and `wasm-gc`; `js` uses `MOONSQLITE_ENGINE` |
 | `pkgs/eventing-postgres/sql` | Pure PostgreSQL SQL and config subpackage unit tests | `wasm`, `wasm-gc`, `js`, `native` | Imports `moonrockz/eventing` only |
 | `pkgs/eventing-postgres` | PostgreSQL adapter driver wiring unit tests | `native`, `wasm` (`+native+wasm`) | Isolated from `wasm-gc` and `js` |
 | `tests/smoke` | Workspace import and version wiring check | `wasm`, `wasm-gc`, `js`, `native` | Private test module (`moonrockz/eventing-tests`) |
 | `tests/core-laws` | Property-based parser, monotonicity, immutability, `Decider`/`View`/`Reactor` algebraic, codec, and upcaster laws (`moonrockz/expect` `for_all`) | `wasm`, `wasm-gc`, `js`, `native` | Fixed seeds, case counts, and size limits |
 | `tests/core-acceptance` | Gherkin acceptance scenarios (`moonrockz/moonspec` sync runner + `moonrockz/expect`) | `wasm`, `wasm-gc`, `js`, `native` | Portable embedded Gherkin features running across all four targets |
 | `tests/event-store-conformance` | Shared backend-agnostic `EventStore`, `CheckpointStore`, and `SnapshotStore` conformance suite (`ConformanceHarness` / `run_all_conformance_checks`) executed against `InMemoryEventStore` | `wasm`, `wasm-gc`, `js`, `native` | Reused verbatim by Phase 2 SQLite and Phase 3 PostgreSQL adapters |
+| `tests/sqlite-conformance` | Shared Phase 1 `EventStore` conformance suite wired to `SqliteEventStore`, `SqliteCheckpointStore`, and `SqliteSnapshotStore` (`:memory:` on `native` and `js`, file-backed WAL on `native`) | `native`, `js` (`+native+js`) | Isolated from `wasm` and `wasm-gc`; verifies parity with `InMemoryEventStore` |
+| `tests/sqlite-acceptance` | SQLite Gherkin acceptance scenarios (`moonrockz/moonspec` + `moonrockz/expect`) covering WAL durability, inline projections, concurrent async serialization, pragmas, schema version guard, `code 2067` normalization, and `js` file-path rejection | `native`, `js` (`+native+js`) | Isolated from `wasm` and `wasm-gc` |
+| `tests/postgres-laws` | Four-target property-based QuickCheck laws for PostgreSQL config smart constructors, DDL identifier safety, JSONB `?` escaping, `PgQuery`, and `SQLSTATE` error normalization | `wasm`, `wasm-gc`, `js`, `native` | Fixed seeds, case counts, and size limits |
 | `tests/postgres-conformance` | Real PostgreSQL tracer-bullet smoke and conformance suite (`moonrockz/testcontainers-postgres` + `moonpostgres`) | `native` (`mise run test:docker`) | Marked `// Needs a Docker Engine`; skips explicitly when Docker is unavailable locally, fails under `EVENTING_REQUIRE_DOCKER=true` |
 | `scripts/*.mbtx` | Task script unit and Gherkin feature tests (`toolchain`, `lint-moonbit`, `test`, `test-docker`, `test-scripts`, `versions`, `credentials`, `release`, `publish`) | `wasm` (via `moonx` / `test:scripts`) | Run with `mise run test:scripts` |
 
