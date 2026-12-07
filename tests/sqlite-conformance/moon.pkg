@@ -1,0 +1,24 @@
+import {
+  "moonbitlang/async",
+  "moonbitlang/async/fs",
+  "moonrockz/eventing",
+  "moonrockz/eventing/testing",
+  "moonrockz/eventing-sqlite" @sqlite,
+  "moonrockz/eventing-tests/event-store-conformance",
+  "moonrockz/expect",
+} for "test"
+
+// SQLite conformance tests depend on moonrockz/eventing-sqlite (moonsqlite + moonbitlang/async),
+// which supports native and js only, keeping wasm and wasm-gc workspace targets isolated.
+
+supported_targets = "+native+js"
+
+// Suppress unused_package because moonbitlang/async/fs is imported for native-only file-backed
+// WAL conformance tests (conformance_native_test.mbt), leaving it unreferenced during js checks.
+// Remove once MoonBit supports target-scoped test imports in moon.pkg.
+
+warnings = "-unused_package"
+
+options(
+  targets: { "conformance_native_test.mbt": [ "native" ] },
+)

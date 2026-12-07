@@ -6,11 +6,14 @@ version = "0.0.0"
 
 import {
   "moonrockz/eventing@0.0.0",
+  "moonrockz/eventing-sqlite@0.0.0",
   "moonrockz/eventing-postgres@0.0.0",
   "moonrockz/moonspec@0.13.0",
   "moonrockz/expect@0.8.0",
   "moonrockz/testcontainers@0.1.0",
   "moonrockz/testcontainers-postgres@0.1.0",
+  "moonbitstack/moondb@0.3.3",
+  "moonbitstack/moonsqlite@0.4.3",
   "moonbitstack/moonpostgres@0.7.3",
   "moonbitlang/async@0.22.11",
 }
