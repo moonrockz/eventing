@@ -7,6 +7,8 @@ import {
 }
 
 // Values
+pub fn[C, S, E, R] given(@eventing.Decider[C, S, E, R], ReadOnlyArray[E]) -> GivenContext[C, S, E, R]
+
 pub fn[T] run_async_now(async () -> T) -> T raise
 
 // Errors
@@ -17,9 +19,26 @@ pub suberror AsyncRunError {
 }
 
 #derive(Eq, @debug.Debug)
+pub suberror BddAssertionError {
+  EventsMismatch(expected~ : String, actual~ : String)
+  UnexpectedEvents(actual~ : String)
+  UnexpectedRejection(expected~ : String, actual~ : String)
+  ExpectedRejection(expected~ : String, actual~ : String)
+  RejectionMismatch(expected~ : String, actual~ : String)
+}
+
+#derive(Eq, @debug.Debug)
 pub suberror FakeClockError {
   NegativeDelta(millis~ : Int64)
   Overflow(base_millis~ : Int64, delta_millis~ : Int64)
+}
+
+#derive(Eq, @debug.Debug)
+pub suberror SequentialIdGeneratorError {
+  EmptyPrefix(input~ : String)
+  SurroundingWhitespace(input~ : String)
+  ControlCharacter(input~ : String)
+  PrefixTooLong(input~ : String, max_length~ : Int32, actual_length~ : Int32)
 }
 
 // Types and methods
@@ -30,6 +49,37 @@ pub fn FakeClock::FakeClock(initial~ : @eventing.Timestamp) -> Self
 pub fn FakeClock::advance(Self, Int64) -> Unit raise FakeClockError
 pub fn FakeClock::clock(Self) -> @eventing.Clock
 pub fn FakeClock::now(Self) -> @eventing.Timestamp
+
+pub struct GivenContext[C, S, E, R] {
+  // private fields
+}
+pub fn[C, S, E, R] GivenContext::history(Self[C, S, E, R]) -> ReadOnlyArray[E]
+pub fn[C, S, E, R] GivenContext::state(Self[C, S, E, R]) -> S
+pub fn[C, S, E, R] GivenContext::when(Self[C, S, E, R], C) -> WhenResult[S, E, R]
+
+pub struct SequentialIdGenerator {
+  // private fields
+}
+pub fn SequentialIdGenerator::SequentialIdGenerator(prefix? : String) -> Self raise SequentialIdGeneratorError
+pub fn SequentialIdGenerator::default() -> Self
+pub fn SequentialIdGenerator::generated_count(Self) -> Int64
+pub fn SequentialIdGenerator::id_generator(Self) -> @eventing.IdGenerator
+pub fn SequentialIdGenerator::next(Self) -> @eventing.EventId
+pub fn SequentialIdGenerator::prefix(Self) -> String
+pub impl Default for SequentialIdGenerator
+
+pub struct WhenResult[S, E, R] {
+  // private fields
+}
+pub fn[S, E, R] WhenResult::emitted_events(Self[S, E, R]) -> ReadOnlyArray[E]?
+pub fn[S, E, R] WhenResult::is_terminal(Self[S, E, R]) -> Bool
+pub fn[S, E, R] WhenResult::outcome(Self[S, E, R]) -> Result[ReadOnlyArray[E], R]
+pub fn[S, E, R] WhenResult::rejection(Self[S, E, R]) -> R?
+pub fn[S, E, R] WhenResult::state_after(Self[S, E, R]) -> S
+pub fn[S, E, R] WhenResult::state_before(Self[S, E, R]) -> S
+pub fn[S, E : Eq + @debug.Debug, R : @debug.Debug] WhenResult::then_events(Self[S, E, R], ReadOnlyArray[E]) -> Unit raise BddAssertionError
+pub fn[S, E : @debug.Debug, R : @debug.Debug] WhenResult::then_no_events(Self[S, E, R]) -> Unit raise BddAssertionError
+pub fn[S, E : @debug.Debug, R : Eq + @debug.Debug] WhenResult::then_rejected(Self[S, E, R], R) -> Unit raise BddAssertionError
 
 // Type aliases
 

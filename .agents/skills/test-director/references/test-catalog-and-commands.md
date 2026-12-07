@@ -25,6 +25,7 @@ commands to run it. Update this file and `tests/README.md` whenever a new suite 
 | `tests/smoke` | Workspace import and version wiring check | `wasm`, `wasm-gc`, `js`, `native` | Private test module (`moonrockz/eventing-tests`) |
 | `tests/core-laws` | Property-based parser, monotonicity, immutability, `Decider`/`View`/`Reactor` algebraic, codec, and upcaster laws (`moonrockz/expect` `for_all`) | `wasm`, `wasm-gc`, `js`, `native` | Fixed seeds, case counts, and size limits |
 | `tests/core-acceptance` | Gherkin acceptance scenarios (`moonrockz/moonspec` sync runner + `moonrockz/expect`) | `wasm`, `wasm-gc`, `js`, `native` | Portable embedded Gherkin features running across all four targets |
+| `tests/event-store-conformance` | Shared backend-agnostic `EventStore`, `CheckpointStore`, and `SnapshotStore` conformance suite (`ConformanceHarness` / `run_all_conformance_checks`) executed against `InMemoryEventStore` | `wasm`, `wasm-gc`, `js`, `native` | Reused verbatim by Phase 2 SQLite and Phase 3 PostgreSQL adapters |
 | `scripts/*.mbtx` | Task script unit and Gherkin feature tests (`toolchain`, `lint-moonbit`, `test`, `test-scripts`, `versions`, `credentials`, `release`, `publish`) | `wasm` (via `moonx` / `test:scripts`) | Run with `mise run test:scripts` |
 
 ## Planned suites by roadmap phase

@@ -55,9 +55,9 @@ Bead: `eventing-igf.6`
 
 Bead: `eventing-igf.7`
 
-- [ ] 7.1 Implement `pkgs/eventing/testing/` (`given`, `when`, `then_events`, `then_no_events`, `then_rejected`, `BddAssertionError`, inspectable outcome accessors compatible with `moonrockz/expect`, `FakeClock`, and `SequentialIdGenerator`) with zero external dependencies; verify unit tests cover passing and failing specifications and `mbt check` examples in `pkgs/eventing/testing/README.mbt.md`.
-- [ ] 7.2 Implement the reusable backend-agnostic `EventStore` Conformance Suite in `tests/event-store-conformance/` covering optimistic concurrency, stream ordering and pagination, idempotent append retry and duplicate `EventId` rejection, `read_all` ordering and category filtering, read-time upcasting without mutating stored events, checkpoint persistence and catch-up resumption, and snapshot persistence and reload equivalence; verify `InMemoryEventStore` executes and passes every conformance test on `wasm`, `wasm-gc`, `js`, and `native`.
-- [ ] 7.3 Update `pkgs/eventing/README.mbt.md` with runnable `mbt check` examples across the Phase 1 API, refresh all `pkg.generated.mbti` files, and run full Strict verification (`mise run check` and `mise run test:scripts`) confirming non-zero tests on every target.
+- [x] 7.1 Implement `pkgs/eventing/testing/` (`given`, `when`, `then_events`, `then_no_events`, `then_rejected`, `BddAssertionError`, inspectable outcome accessors compatible with `moonrockz/expect`, `FakeClock`, and `SequentialIdGenerator`) with zero external dependencies; verify unit tests cover passing and failing specifications and `mbt check` examples in `pkgs/eventing/testing/README.mbt.md`.
+- [x] 7.2 Implement the reusable backend-agnostic `EventStore` Conformance Suite in `tests/event-store-conformance/` covering optimistic concurrency, stream ordering and pagination, idempotent append retry and duplicate `EventId` rejection, `read_all` ordering and category filtering, read-time upcasting without mutating stored events, checkpoint persistence and catch-up resumption, and snapshot persistence and reload equivalence; verify `InMemoryEventStore` executes and passes every conformance test on `wasm`, `wasm-gc`, `js`, and `native`.
+- [x] 7.3 Update `pkgs/eventing/README.mbt.md` with runnable `mbt check` examples across the Phase 1 API, refresh all `pkg.generated.mbti` files, and run full Strict verification (`mise run check` and `mise run test:scripts`) confirming non-zero tests on every target.
 
 ## Workflow follow-up
 
