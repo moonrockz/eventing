@@ -86,6 +86,36 @@ async fn verify_idempotent_bootstrap(pool : @eventing_postgres.PgPool) -> Unit {
     _ => false
   }
   @expect.expect(rejected).to_be_true()
+
+  // Simulate a schema previously initialized with the legacy 6-column append_events signature
+  // (missing out_stream_type) and verify ensure_schema migrates cleanly while preserving data.
+  ignore(
+    pool.execute(
+      @eventing_postgres.PgQuery::from_sql(
+        layout.drop_append_events_function_sql(),
+      ),
+    ),
+  )
+  let legacy_fn_sql = "CREATE FUNCTION " +
+    layout.append_events_function() +
+    "(TEXT, TEXT, TEXT, BIGINT, BIGINT, TEXT[], TEXT[], INTEGER[], TEXT[], JSONB[], BYTEA[], TEXT[], TEXT[], TEXT[], JSONB[], BYTEA[], TEXT) " +
+    "RETURNS TABLE (status TEXT, actual_version BIGINT, colliding_event_id TEXT, out_seq_id BIGINT, out_stream_version BIGINT, out_recorded_at_ms BIGINT) " +
+    "LANGUAGE plpgsql AS $legacy$ BEGIN RETURN QUERY SELECT 'ok'::TEXT, NULL::BIGINT, NULL::TEXT, NULL::BIGINT, NULL::BIGINT, NULL::BIGINT; END; $legacy$"
+  ignore(pool.execute(@eventing_postgres.PgQuery::from_sql(legacy_fn_sql)))
+  @eventing_postgres.PgSchemaBootstrap::ensure_schema(pool, config)
+  let post_upgrade = @eventing.EventStore::append(
+    store,
+    stream,
+    @eventing.ExpectedVersion::Exact(@eventing.StreamVersion(1L)),
+    [pg_proposed_json("boot-e2", "account.deposited.v1", 25)],
+    stream_type=None,
+  )
+  @expect.expect_all(s => {
+    s
+    .expect(post_upgrade.next_expected_version())
+    .to_equal(Some(@eventing.StreamVersion(2L)))
+    s.expect(post_upgrade.recorded_events()[0].stream_type()).to_equal(Some(st))
+  })
 }
 
 ///|
@@ -934,6 +964,41 @@ async fn verify_savepoint_23505_recovery(
 }
 
 ///|
+/// Scenario 8: Cancelling a suspended query releases its pool permit and closes the interrupted
+/// connection cleanly without leaking permits or corrupting subsequent queries on a size-1 pool.
+async fn verify_pool_cancellation_no_leak(
+  conn_cfg : @eventing_postgres.PgConnectionConfig,
+) -> Unit {
+  let tiny_pool_cfg = @eventing_postgres.PoolConfig(
+    min_connections=0,
+    max_connections=1,
+    acquire_timeout=@eventing_postgres.DurationMillis(2_000L),
+  )
+  let tiny_pool = @eventing_postgres.PgPool(
+    connection=conn_cfg,
+    pool=tiny_pool_cfg,
+  )
+  defer @async.protect_from_cancel(() => tiny_pool.close())
+  // Suspend on pg_sleep(5) and cancel after 100ms.
+  let cancelled : Bool? = @async.with_timeout_opt(100, () => {
+    ignore(
+      tiny_pool.query(
+        @eventing_postgres.PgQuery::from_sql("SELECT pg_sleep(5)"),
+      ),
+    )
+    true
+  })
+  @expect.expect(cancelled).to_equal(None)
+  @expect.expect(tiny_pool.in_use_count()).to_equal(0)
+  // Immediate follow-up query on the same max_connections=1 pool succeeds cleanly.
+  let rows = tiny_pool.query(
+    @eventing_postgres.PgQuery::from_sql("SELECT 42 AS answer"),
+  )
+  @expect.expect(rows.length()).to_equal(1)
+  @expect.expect(rows[0].int(0)).to_equal(42)
+}
+
+///|
 async test "PgEventStore end-to-end integration against live PostgreSQL" {
   @tc_runtime.with_session(session => {
     @pg_runtime.with_postgres(session, @pg_container.PostgresRequest(), pg => {
@@ -953,6 +1018,7 @@ async test "PgEventStore end-to-end integration against live PostgreSQL" {
       verify_read_all_and_stream_type_filtering(pool)
       verify_stream_archiving(pool)
       verify_savepoint_23505_recovery(info, pool)
+      verify_pool_cancellation_no_leak(conn_cfg)
     })
   })
 }

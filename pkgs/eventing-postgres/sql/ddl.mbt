@@ -571,6 +571,18 @@ pub fn PgSchemaLayout::create_append_events_function_sql(
 }
 
 ///|
+/// Generate the idempotent `DROP FUNCTION IF EXISTS` DDL statement for the `append_events` routine
+/// signature, used during schema bootstrap upgrades when migrating from an older `RETURNS TABLE`
+/// row type (which PostgreSQL `CREATE OR REPLACE FUNCTION` cannot alter in place).
+pub fn PgSchemaLayout::drop_append_events_function_sql(
+  self : PgSchemaLayout,
+) -> String {
+  "DROP FUNCTION IF EXISTS " +
+  self.append_events_function() +
+  "(TEXT, TEXT, TEXT, BIGINT, BIGINT, TEXT[], TEXT[], INTEGER[], TEXT[], JSONB[], BYTEA[], TEXT[], TEXT[], TEXT[], JSONB[], BYTEA[], TEXT)"
+}
+
+///|
 /// Return all idempotent DDL bootstrap statements in dependency order as an immutable
 /// `ReadOnlyArray[String]`:
 /// 1. `CREATE SCHEMA IF NOT EXISTS`

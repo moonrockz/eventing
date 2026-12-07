@@ -231,6 +231,7 @@ pub fn PgSchemaLayout::create_schema_sql(Self) -> String
 pub fn PgSchemaLayout::create_snapshots_table_sql(Self) -> String
 pub fn PgSchemaLayout::create_streams_table_sql(Self) -> String
 pub fn PgSchemaLayout::create_streams_type_index_sql(Self) -> String
+pub fn PgSchemaLayout::drop_append_events_function_sql(Self) -> String
 pub fn PgSchemaLayout::event_progression_table(Self) -> String
 pub fn PgSchemaLayout::event_progression_table_name(Self) -> String
 pub fn PgSchemaLayout::events_table(Self) -> String

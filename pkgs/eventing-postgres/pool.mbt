@@ -100,6 +100,11 @@ pub async fn PgPool::close(self : PgPool) -> Unit noraise {
 ///|
 /// Borrow a connection from the pool, execute `action`, and guarantee connection release even on
 /// error or task cancellation.
+///
+/// Registers cancellation-protected cleanup in a `defer` immediately after acquisition so task
+/// cancellation while `action` is suspended never leaks a checked-out connection or pool permit.
+/// If `action` exits early via cancellation (before finishing its protocol exchange), the
+/// connection is closed before release so half-read wire frames cannot poison subsequent borrowers.
 async fn[R] PgPool::with_conn(
   self : PgPool,
   action : async (@moonpostgres.PgConn) -> R raise @eventing.EventStoreError,
@@ -107,12 +112,19 @@ async fn[R] PgPool::with_conn(
   let conn = self.pool.acquire() catch {
     err => raise db_error_to_storage_error(err)
   }
+  let mut finished = false
+  defer (@async.protect_from_cancel(() => {
+    if !finished {
+      conn.close()
+    }
+    self.pool.release(conn)
+  }) catch {
+    _ => ()
+  })
   let outcome : Result[R, @eventing.EventStoreError] = Ok(action(conn)) catch {
     err => Err(err)
   }
-  @async.protect_from_cancel(() => self.pool.release(conn)) catch {
-    _ => ()
-  }
+  finished = true
   match outcome {
     Ok(value) => value
     Err(err) => raise err

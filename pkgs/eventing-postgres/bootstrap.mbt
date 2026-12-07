@@ -34,6 +34,34 @@ async fn rollback_quietly(conn : @moonpostgres.PgConn) -> Unit noraise {
 }
 
 ///|
+/// Drop a legacy `append_events` routine whose `RETURNS TABLE` row type predates `out_stream_type`
+/// so `CREATE OR REPLACE FUNCTION` can install the current definition cleanly inside the
+/// advisory-locked bootstrap transaction without disturbing existing table data.
+async fn migrate_legacy_append_function_if_needed(
+  conn : @moonpostgres.PgConn,
+  layout : @sql.PgSchemaLayout,
+) -> Unit raise @moondb.DbError {
+  let rows = conn.query(
+    "SELECT pg_get_function_result(p.oid) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = $1::text AND p.proname = $2::text",
+    [
+      @moondb.Value::Text(layout.schema().as_string()),
+      @moondb.Value::Text(layout.append_events_function_name()),
+    ],
+  )
+  let mut needs_drop = false
+  for row in rows {
+    let sig = row.text(0)
+    if !sig.contains("out_stream_type") {
+      needs_drop = true
+      break
+    }
+  }
+  if needs_drop {
+    ignore(conn.execute(layout.drop_append_events_function_sql(), []))
+  }
+}
+
+///|
 /// Run idempotent DDL bootstrap statements for `layout` on a single connection inside a
 /// transaction guarded by `pg_advisory_xact_lock`.
 async fn ensure_layout_on_conn(
@@ -49,8 +77,13 @@ async fn ensure_layout_on_conn(
         @moondb.Value::Int64(layout.bootstrap_lock_key().to_int64()),
       ]),
     )
-    for stmt in layout.bootstrap_statements() {
-      ignore(conn.execute(stmt, []))
+    let stmts = layout.bootstrap_statements()
+    let last_idx = stmts.length() - 1
+    for i in 0..<stmts.length() {
+      if i == last_idx {
+        migrate_legacy_append_function_if_needed(conn, layout)
+      }
+      ignore(conn.execute(stmts[i], []))
     }
     conn.commit()
   } catch {
