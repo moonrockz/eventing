@@ -27,6 +27,8 @@ pub fn escape_jsonb_operators(String) -> String
 
 pub fn find_duplicate_event_id(ReadOnlyArray[@eventing.EventId]) -> @eventing.EventId?
 
+pub fn inline_projection(name~ : @eventing.ProjectionName, apply~ : async (PgTx, ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]]) -> Unit raise @eventing.EventStoreError) -> &PgInlineProjection
+
 pub fn json_contains_nul(@json.Json) -> Bool
 
 pub fn resolve_unique_violation(stream_id~ : @eventing.StreamId, expected~ : @eventing.ExpectedVersion, incoming_event_ids~ : ReadOnlyArray[@eventing.EventId], snapshot~ : @sql.StreamConflictSnapshot) -> @sql.UniqueViolationResolution
@@ -49,14 +51,23 @@ pub impl @eventing.CheckpointStore for PgCheckpointStore
 pub struct PgEventStore {
   // private fields
 }
-pub fn PgEventStore::PgEventStore(pool~ : PgPool, config~ : @sql.PgStoreConfig) -> Self
+pub fn PgEventStore::PgEventStore(pool~ : PgPool, config~ : @sql.PgStoreConfig, inline_projections? : ReadOnlyArray[&PgInlineProjection]) -> Self
 pub async fn PgEventStore::archive_stream(Self, @eventing.StreamId) -> Unit raise @eventing.EventStoreError
 pub fn PgEventStore::config(Self) -> @sql.PgStoreConfig
+pub fn PgEventStore::inline_projection_names(Self) -> ReadOnlyArray[@eventing.ProjectionName]
 pub async fn PgEventStore::is_stream_archived(Self, @eventing.StreamId) -> Bool raise @eventing.EventStoreError
 pub fn PgEventStore::layout(Self) -> @sql.PgSchemaLayout
-pub async fn PgEventStore::open(pool~ : PgPool, config~ : @sql.PgStoreConfig) -> Self raise @eventing.EventStoreError
+pub async fn PgEventStore::open(pool~ : PgPool, config~ : @sql.PgStoreConfig, inline_projections? : ReadOnlyArray[&PgInlineProjection]) -> Self raise @eventing.EventStoreError
 pub fn PgEventStore::pool(Self) -> PgPool
+pub fn PgEventStore::with_inline_projection(Self, &PgInlineProjection) -> Self
+pub async fn[R] PgEventStore::with_transaction(Self, async (PgTx) -> R raise @eventing.EventStoreError) -> R raise @eventing.EventStoreError
 pub impl @eventing.EventStore for PgEventStore
+
+pub struct PgInlineProjectionFn {
+  // private fields
+}
+pub fn PgInlineProjectionFn::PgInlineProjectionFn(name~ : @eventing.ProjectionName, apply~ : async (PgTx, ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]]) -> Unit raise @eventing.EventStoreError) -> Self
+pub impl PgInlineProjection for PgInlineProjectionFn
 
 pub struct PgPool {
   // private fields
@@ -90,6 +101,23 @@ pub fn PgSnapshotStore::layout(Self) -> @sql.PgSchemaLayout
 pub async fn PgSnapshotStore::open(pool~ : PgPool, config~ : @sql.PgStoreConfig) -> Self raise @eventing.EventStoreError
 pub fn PgSnapshotStore::pool(Self) -> PgPool
 pub impl @eventing.SnapshotStore for PgSnapshotStore
+
+pub struct PgTx {
+  // private fields
+}
+pub async fn PgTx::append_in_tx(Self, @eventing.StreamId, @eventing.ExpectedVersion, ReadOnlyArray[@eventing.ProposedEvent], stream_type? : @eventing.StreamType?) -> @eventing.AppendResult raise @eventing.EventStoreError
+pub async fn PgTx::execute(Self, @sql.PgQuery) -> @moondb.ExecResult raise @eventing.EventStoreError
+pub async fn PgTx::execute_prepared(Self, @sql.PgSql, ReadOnlyArray[@sql.PgParam]) -> @moondb.ExecResult raise @eventing.EventStoreError
+pub async fn PgTx::execute_sql(Self, @sql.RawSql, ReadOnlyArray[@sql.PgParam]) -> @moondb.ExecResult raise @eventing.EventStoreError
+pub fn PgTx::layout(Self) -> @sql.PgSchemaLayout
+pub async fn PgTx::load_checkpoint(Self, @eventing.ProjectionName) -> @eventing.GlobalPosition? raise @eventing.EventStoreError
+pub async fn PgTx::query(Self, @sql.PgQuery) -> ReadOnlyArray[@moondb.Row] raise @eventing.EventStoreError
+pub async fn PgTx::query_one(Self, @sql.PgQuery) -> @moondb.Row? raise @eventing.EventStoreError
+pub async fn PgTx::query_one_prepared(Self, @sql.PgSql, ReadOnlyArray[@sql.PgParam]) -> @moondb.Row? raise @eventing.EventStoreError
+pub async fn PgTx::query_one_sql(Self, @sql.RawSql, ReadOnlyArray[@sql.PgParam]) -> @moondb.Row? raise @eventing.EventStoreError
+pub async fn PgTx::query_prepared(Self, @sql.PgSql, ReadOnlyArray[@sql.PgParam]) -> ReadOnlyArray[@moondb.Row] raise @eventing.EventStoreError
+pub async fn PgTx::query_sql(Self, @sql.RawSql, ReadOnlyArray[@sql.PgParam]) -> ReadOnlyArray[@moondb.Row] raise @eventing.EventStoreError
+pub async fn PgTx::save_checkpoint(Self, @eventing.ProjectionName, @eventing.GlobalPosition) -> Unit raise @eventing.EventStoreError
 
 // Type aliases
 pub using @sql {type AdvisoryLockKey}
@@ -153,3 +181,7 @@ pub using @sql {type TablePrefix}
 pub using @sql {type UniqueViolationResolution}
 
 // Traits
+pub(open) trait PgInlineProjection {
+  fn name(Self) -> @eventing.ProjectionName
+  async fn apply(Self, PgTx, ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]]) -> Unit raise @eventing.EventStoreError
+}

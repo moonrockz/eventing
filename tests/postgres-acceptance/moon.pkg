@@ -1,0 +1,19 @@
+// Needs a Docker Engine
+// Native only: starts a PostgreSQL container through moonrockz/testcontainers-postgres/runtime.
+import {
+  "moonbitlang/async",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "moonbitstack/moonpostgres",
+  "moonrockz/eventing",
+  "moonrockz/eventing/testing" @eventing_testing,
+  "moonrockz/eventing-postgres" @eventing_postgres,
+  "moonrockz/expect",
+  "moonrockz/moonspec",
+  "moonrockz/moonspec/format",
+  "moonrockz/testcontainers/runtime" @tc_runtime,
+  "moonrockz/testcontainers-postgres" @pg_container,
+  "moonrockz/testcontainers-postgres/runtime" @pg_runtime,
+} for "test"
+
+supported_targets = "native"
