@@ -64,7 +64,10 @@ Every `moon.pkg` with a `supported_targets` restriction includes a clear top-of-
 - **`PoolConfig`:** Validated `min_connections >= 0`, `max_connections >= 1`, `min_connections <= max_connections`, and `acquire_timeout_ms : DurationMillis` (`>= 1`).
 - **`GapPolicy`:** Validated `stall_warning_threshold : DurationMillis` (`>= 1`, default e.g. 5000 ms, used solely for observability/stall reporting and never to skip active transactions) and `max_gap_span : BatchSize` bounding how many sequence slots a catch-up step inspects.
 - **`PgStoreConfig`:** Immutable configuration bundle holding `schema : PgSchemaName`, `table_prefix : TablePrefix`, `notify_channel : PgChannelName?`, `pool : PoolConfig`, and `clock : Clock`, built through immutable `with_*` methods returning new values.
-- **Pure JSONB operator escaper (`escape_jsonb_operators(sql : String) -> String`):** Lexes SQL respecting single-quoted string literals (including `''` escapes), double-quoted identifiers (`""`), dollar-quoted blocks (`$tag$...$tag$`), `--` line comments, and `/* ... */` block comments. Outside literals and comments, replaces unquoted `?|`, `?&`, and `?` with `??|`, `??&`, and `??` (leaving already-escaped `??` sequences intact or operating on unescaped SQL input via an idempotent typed `RawSql` -> `PgSql` boundary so double-escaping is unrepresentable!).
+- **Pure JSONB operator escaper (`escape_jsonb_operators(sql : String) -> String`) and typed `PgQuery` builder:**
+  - All SQL passed to `PgTx` and `escape_jsonb_operators` uses **PostgreSQL-native `$1`, `$2`, ... positional parameter placeholders** rather than `?` bind placeholders, so unquoted `?`, `?|`, and `?&` in raw SQL unambiguously denote PostgreSQL JSONB existence operators.
+  - `escape_jsonb_operators` lexes SQL respecting single-quoted string literals (including `''` escapes), double-quoted identifiers (`""`), dollar-quoted blocks (`$tag$...$tag$`), `--` line comments, and `/* ... */` block comments. Outside literals and comments, it replaces unquoted `?|`, `?&`, and `?` with `??|`, `??&`, and `??` while leaving `$1`, `$2`, ... positional placeholders untouched (through a `RawSql` -> `PgSql` type boundary preventing double escaping).
+  - For callers constructing dynamic queries, `PgQuery` separates SQL text fragments (`.sql(fragment)`, which escapes JSONB operators) from typed bind values (`.param(value)`, which appends the next positional bind placeholder `$n` outside operator escaping), making confusion between bind placeholders and JSONB operators unrepresentable at compile time.
 
 **Failure and recovery behavior:** Invalid identifiers, over-length names (> 63 bytes), or out-of-range pool/timeout values fail immediately at configuration parse time with `PgConfigError` naming the field and violated rule before any socket opens.
 
@@ -196,7 +199,7 @@ pub(open) trait PgInlineProjection {
 }
 ```
 
-- `PgTx` exposes typed query/execute helpers that automatically apply `escape_jsonb_operators` when callers pass SQL predicates using JSONB `?`, `?|`, or `?&`, plus `PgTx::save_checkpoint(projection, position)` so durable catch-up handlers can also commit read-model rows and `event_progression` atomically in one transaction via `store.with_transaction(...)`.
+- `PgTx` exposes typed query/execute helpers accepting PostgreSQL `$1`/`$2` parameterized SQL (automatically escaping JSONB `?`, `?|`, and `?&` operators via `escape_jsonb_operators` while preserving `$n` bind parameters) or a composable `PgQuery` value, plus `PgTx::save_checkpoint(projection, position)` so durable catch-up handlers can also commit read-model rows and `event_progression` atomically in one transaction via `store.with_transaction(...)`.
 - Inline projections are registered on `PgEventStore` via immutable configuration/builder (`store.with_inline_projection(proj)`).
 - See [Append and inline projection transaction flow](#append-and-inline-projection-transaction-flow) for the exact commit and rollback sequence.
 

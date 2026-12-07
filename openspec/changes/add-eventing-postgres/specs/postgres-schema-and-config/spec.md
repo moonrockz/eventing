@@ -37,11 +37,15 @@ When schema initialization runs against a PostgreSQL database, the system SHALL 
 - **THEN** database check constraints accept either a non-null JSONB `data` column or a non-null `data_binary` and `content_type` pair, and reject rows with neither or both populated
 
 ### Requirement: JSONB operator escaping for moonpostgres query translation
-When SQL text containing PostgreSQL JSONB existence operators (`?`, `?|`, `?&`) is prepared for `moonpostgres`, the system SHALL escape unquoted JSONB operators as `??`, `??|`, and `??&` so parameter translation does not rewrite them into positional placeholders, while preserving string literals and dollar-quoted blocks verbatim.
+When SQL text using PostgreSQL positional parameters (`$1`, `$2`, ...) and JSONB existence operators (`?`, `?|`, `?&`) is prepared for `moonpostgres`, the system SHALL escape unquoted JSONB operators as `??`, `??|`, and `??&` while preserving positional parameter placeholders, string literals, and dollar-quoted blocks verbatim, and SHALL provide a typed query builder separating SQL fragments from bind parameters.
 
 #### Scenario: Unquoted JSONB existence operators are escaped
 - **WHEN** a SQL predicate contains `metadata ? 'tenant'` or `data ?| array['a','b']` or `data ?& array['a','b']`
 - **THEN** the prepared SQL emits `metadata ?? 'tenant'`, `data ??| array['a','b']`, and `data ??& array['a','b']`
+
+#### Scenario: Positional parameter placeholders and JSONB operators coexist safely
+- **WHEN** a parameterized SQL statement such as `UPDATE account_balances SET balance = $1 WHERE metadata ? $2` is prepared
+- **THEN** `$1` and `$2` remain intact as bind parameter placeholders while only the JSONB `?` operator is escaped to `??`
 
 #### Scenario: Question marks inside quoted literals remain unchanged
 - **WHEN** a SQL statement contains `'is valid?'` or `$$why?$$`

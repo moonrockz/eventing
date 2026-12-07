@@ -32,8 +32,12 @@ When `append` resolves as an idempotent retry of already-committed `EventId` val
 - **THEN** the retry returns the original `AppendResult` without invoking the inline projection a second time
 
 ### Requirement: Typed PostgreSQL transaction handle for atomic projection writes
-The store SHALL expose a typed `PgTx` transaction handle for inline projections and transactional catch-up handlers that supports parameterized SQL execution with JSONB operator escaping (`??`, `??|`, `??&`) and atomic `CheckpointStore` updates inside one PostgreSQL transaction.
+The store SHALL expose a typed `PgTx` transaction handle for inline projections and transactional catch-up handlers that supports PostgreSQL `$1`/`$2` parameterized SQL and typed `PgQuery` execution with JSONB operator escaping (`??`, `??|`, `??&`) preserving bind parameters, plus atomic `CheckpointStore` updates inside one PostgreSQL transaction.
 
 #### Scenario: Durable catch-up handler commits read model and checkpoint atomically
 - **WHEN** a catch-up projection handler executes read-model SQL and updates `event_progression` through the same `PgTx`
 - **THEN** both updates commit together or roll back together if an error occurs before commit
+
+#### Scenario: Inline projection executes mixed positional parameters and JSONB operators
+- **WHEN** an inline projection runs `UPDATE account_balances SET balance = $1 WHERE metadata ? $2` through `PgTx`
+- **THEN** PostgreSQL binds `$1` and `$2` as parameters and evaluates `?` as the JSONB key-existence operator without placeholder corruption
