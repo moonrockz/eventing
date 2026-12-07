@@ -2,6 +2,7 @@
 priv struct FakeLeaderState {
   mut closed : Bool
   mut close_count : Int32
+  mut last_close_raw_only : Bool?
   lock_granted : Bool
   mut alive : Bool
   unlock_result : Bool
@@ -11,7 +12,7 @@ priv struct FakeLeaderState {
   mut fail_unlock : PgCoordinatorError?
   mut stall_try_lock : Bool
   mut stall_probe : Bool
-  mut stall_unlock : Bool
+  mut stall_unlock_ms : Int32
 }
 
 ///|
@@ -24,6 +25,7 @@ fn make_fake_leader_session(
   let state = FakeLeaderState::{
     closed: false,
     close_count: 0,
+    last_close_raw_only: None,
     lock_granted,
     alive,
     unlock_result,
@@ -33,7 +35,7 @@ fn make_fake_leader_session(
     fail_unlock: None,
     stall_try_lock: false,
     stall_probe: false,
-    stall_unlock: false,
+    stall_unlock_ms: 0,
   }
   let session = LeaderSession::{
     backend_pid: pid,
@@ -56,8 +58,8 @@ fn make_fake_leader_session(
     },
     unlock: _key => {
       state.unlock_calls += 1
-      if state.stall_unlock {
-        @async.sleep(50)
+      if state.stall_unlock_ms > 0 {
+        @async.sleep(state.stall_unlock_ms)
         if state.closed {
           raise PgCoordinatorError::ConnectionError(
             reason="transport closed during active unlock",
@@ -69,9 +71,10 @@ fn make_fake_leader_session(
         None => state.unlock_result
       }
     },
-    close: () => {
+    close: raw_only => {
       state.closed = true
       state.close_count += 1
+      state.last_close_raw_only = Some(raw_only)
     },
   }
   (session, state)
@@ -267,7 +270,7 @@ async test "PgLeaderCoordinator and PgLeaderLease clean up sessions on task canc
 
   // 3. Concurrent verify_held during in-flight release returns false without closing transport early.
   let (s3, st3) = make_fake_leader_session(pid=3003, lock_granted=true)
-  st3.stall_unlock = true
+  st3.stall_unlock_ms = 50
   guard acquire_leader_from_session(s3, key)
     is LeaseAcquisition::Acquired(lease3) else {
     fail("expected Acquired")
@@ -287,6 +290,62 @@ async test "PgLeaderCoordinator and PgLeaderLease clean up sessions on task canc
   assert_eq(st3.unlock_calls, 1)
   assert_true(st3.closed)
   assert_eq(st3.close_count, 1)
+  assert_eq(st3.last_close_raw_only, Some(false))
+
+  // 4. close() promptly interrupts a stalled verify_held without hanging shutdown.
+  let (s4, st4) = make_fake_leader_session(pid=3004, lock_granted=true)
+  st4.stall_probe = true
+  guard acquire_leader_from_session(s4, key)
+    is LeaseAcquisition::Acquired(lease4) else {
+    fail("expected Acquired")
+  }
+  let mut probe_result = true
+  let closed_promptly_probe = @async.with_timeout_opt(500, () => {
+    @async.with_task_group(group => {
+      let probe_task = group.spawn(() => probe_result = lease4.verify_held())
+      @async.sleep(15)
+      lease4.close()
+      probe_task.wait()
+    })
+  })
+  assert_true(closed_promptly_probe is Some(_))
+  assert_false(probe_result)
+  assert_true(lease4.is_released())
+  assert_true(st4.closed)
+  assert_eq(st4.close_count, 1)
+  assert_eq(st4.last_close_raw_only, Some(true))
+
+  // 5. close() promptly interrupts a stalled release without hanging shutdown.
+  let (s5, st5) = make_fake_leader_session(pid=3005, lock_granted=true)
+  st5.stall_unlock_ms = 5_000
+  guard acquire_leader_from_session(s5, key)
+    is LeaseAcquisition::Acquired(lease5) else {
+    fail("expected Acquired")
+  }
+  let mut stalled_release_err : PgCoordinatorError? = None
+  let closed_promptly_release = @async.with_timeout_opt(500, () => {
+    @async.with_task_group(group => {
+      let release_task = group.spawn(() => {
+        stalled_release_err = try {
+          lease5.release()
+          None
+        } catch {
+          err => Some(err)
+        }
+      })
+      @async.sleep(15)
+      lease5.close()
+      release_task.wait()
+    })
+  })
+  assert_true(closed_promptly_release is Some(_))
+  assert_true(
+    stalled_release_err is Some(PgCoordinatorError::ConnectionError(_)),
+  )
+  assert_true(lease5.is_released())
+  assert_true(st5.closed)
+  assert_eq(st5.close_count, 1)
+  assert_eq(st5.last_close_raw_only, Some(true))
 }
 
 ///|

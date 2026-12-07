@@ -32,7 +32,7 @@ priv struct LeaderSession {
   try_lock : async (@sql.AdvisoryLockKey) -> Bool raise PgCoordinatorError
   probe_alive : async () -> Bool noraise
   unlock : async (@sql.AdvisoryLockKey) -> Bool raise PgCoordinatorError
-  close : async () -> Unit noraise
+  close : async (Bool) -> Unit noraise
 }
 
 ///|
@@ -103,8 +103,14 @@ fn LeaderSession::from_pg_conn(conn : @moonpostgres.PgConn) -> LeaderSession {
         err => raise db_error_to_coordinator_error(err)
       }
     },
-    close: () => {
-      @async.protect_from_cancel(() => conn.close()) catch {
+    close: raw_only => {
+      @async.protect_from_cancel(() => {
+        if raw_only {
+          conn.stream.close()
+        } else {
+          conn.close()
+        }
+      }) catch {
         _ => ()
       }
     },
@@ -127,8 +133,10 @@ pub struct PgLeaderLease {
   priv session : LeaderSession
   priv lock_key : @sql.AdvisoryLockKey
   priv mut released : Bool
+  priv mut close_requested : Bool
   priv mut transport_closed : Bool
   priv mut busy : Bool
+  priv close_cond : @cond_var.Cond
   priv op_done_cond : @cond_var.Cond
 }
 
@@ -141,19 +149,24 @@ fn PgLeaderLease::from_session(
     session,
     lock_key,
     released: false,
+    close_requested: false,
     transport_closed: false,
     busy: false,
+    close_cond: @cond_var.Cond(),
     op_done_cond: @cond_var.Cond(),
   }
 }
 
 ///|
-async fn PgLeaderLease::close_transport(self : PgLeaderLease) -> Unit noraise {
+async fn PgLeaderLease::close_transport(
+  self : PgLeaderLease,
+  raw_only~ : Bool,
+) -> Unit noraise {
   if self.transport_closed {
     return
   }
   self.transport_closed = true
-  @async.protect_from_cancel(() => (self.session.close)()) catch {
+  @async.protect_from_cancel(() => (self.session.close)(raw_only)) catch {
     _ => ()
   }
 }
@@ -188,7 +201,7 @@ pub fn PgLeaderLease::is_released(self : PgLeaderLease) -> Bool {
 pub async fn PgLeaderLease::verify_held(self : PgLeaderLease) -> Bool noraise {
   if self.released {
     if !self.busy {
-      self.close_transport()
+      self.close_transport(raw_only=false)
     }
     return false
   }
@@ -197,25 +210,43 @@ pub async fn PgLeaderLease::verify_held(self : PgLeaderLease) -> Bool noraise {
   }
   if self.is_released() {
     self.released = true
-    self.close_transport()
+    self.close_transport(raw_only=false)
     return false
   }
   self.busy = true
   let mut completed = false
+  let mut interrupted_by_close = false
   defer {
     self.busy = false
-    if !completed {
+    if !completed || interrupted_by_close {
       self.released = true
-      @async.protect_from_cancel(() => self.close_transport()) catch {
+      @async.protect_from_cancel(() => self.close_transport(raw_only=true)) catch {
         _ => ()
       }
     }
     self.op_done_cond.broadcast()
   }
-  let alive = (self.session.probe_alive)()
-  if !alive || self.released || (self.session.is_closed)() {
+  let alive : Bool = @async.with_task_group(group => {
+    group.spawn_bg(no_wait=true, () => {
+      while !self.close_requested {
+        self.close_cond.wait()
+      }
+      interrupted_by_close = true
+      group.return_immediately(false)
+    })
+    (self.session.probe_alive)()
+  }) catch {
+    _ => {
+      interrupted_by_close = true
+      false
+    }
+  }
+  if !alive ||
+    self.released ||
+    self.close_requested ||
+    (self.session.is_closed)() {
     self.released = true
-    self.close_transport()
+    self.close_transport(raw_only=interrupted_by_close)
     completed = true
     return false
   }
@@ -230,7 +261,8 @@ pub async fn PgLeaderLease::verify_held(self : PgLeaderLease) -> Bool noraise {
 /// Permanently invalidates this lease before issuing the unlock query so concurrent or repeated
 /// `release()` calls raise `PgCoordinatorError::LeaseAlreadyReleased` and cannot reuse a released
 /// lease. Always closes the dedicated connection in a cancel-safe `defer`, even if the unlock
-/// query fails or the task is cancelled, guaranteeing PostgreSQL releases the session lock.
+/// query fails, `close()` interrupts a stalled unlock, or the task is cancelled, guaranteeing
+/// PostgreSQL releases the session lock.
 pub async fn PgLeaderLease::release(
   self : PgLeaderLease,
 ) -> Unit raise PgCoordinatorError {
@@ -245,19 +277,56 @@ pub async fn PgLeaderLease::release(
   }
   self.released = true
   self.busy = true
+  let mut completed_normally = false
+  let mut interrupted_by_close = false
   defer {
     self.busy = false
-    @async.protect_from_cancel(() => self.close_transport()) catch {
+    @async.protect_from_cancel(() => {
+      self.close_transport(raw_only=!completed_normally || interrupted_by_close)
+    }) catch {
       _ => ()
     }
     self.op_done_cond.broadcast()
   }
-  if self.transport_closed || (self.session.is_closed)() {
+  if self.transport_closed || self.close_requested || (self.session.is_closed)() {
+    completed_normally = true
     raise PgCoordinatorError::ConnectionError(
       reason="PostgreSQL advisory-lock session is closed",
     )
   }
-  let unlocked = (self.session.unlock)(self.lock_key)
+  let unlock_result : Result[Bool, PgCoordinatorError] = @async.with_task_group(group => {
+      group.spawn_bg(no_wait=true, () => {
+        while !self.close_requested {
+          self.close_cond.wait()
+        }
+        interrupted_by_close = true
+        group.return_immediately(
+          Err(
+            PgCoordinatorError::ConnectionError(
+              reason="PostgreSQL advisory-lock session closed while releasing lock",
+            ),
+          ),
+        )
+      })
+      Ok((self.session.unlock)(self.lock_key)) catch {
+        err => Err(err)
+      }
+    },
+  ) catch {
+    _ => {
+      interrupted_by_close = true
+      Err(
+        PgCoordinatorError::ConnectionError(
+          reason="PostgreSQL advisory-lock release interrupted",
+        ),
+      )
+    }
+  }
+  completed_normally = true
+  let unlocked = match unlock_result {
+    Ok(v) => v
+    Err(err) => raise err
+  }
   if !unlocked {
     raise PgCoordinatorError::ProtocolError(
       reason="pg_advisory_unlock returned false for held advisory lock",
@@ -266,19 +335,21 @@ pub async fn PgLeaderLease::release(
 }
 
 ///|
-/// Idempotently invalidate this lease and close its dedicated PostgreSQL session without running
-/// `pg_advisory_unlock`.
+/// Idempotently invalidate this lease, interrupt any stalled `verify_held` or `release` operation,
+/// and close its dedicated PostgreSQL session without running `pg_advisory_unlock`.
 ///
 /// Protected against task cancellation so `defer lease.close()` always cleans up the dedicated
-/// socket and lets PostgreSQL release the session advisory lock automatically if the scope exits
-/// early before `release()`. Safe to call after `release()` as a no-op.
+/// socket promptly and lets PostgreSQL release the session advisory lock automatically if the
+/// scope exits early before `release()`. Safe to call after `release()` as a no-op.
 pub async fn PgLeaderLease::close(self : PgLeaderLease) -> Unit noraise {
   @async.protect_from_cancel(() => {
     self.released = true
+    self.close_requested = true
+    self.close_cond.broadcast()
     while self.busy {
       self.op_done_cond.wait()
     }
-    self.close_transport()
+    self.close_transport(raw_only=false)
   }) catch {
     _ => ()
   }
@@ -317,13 +388,15 @@ async fn acquire_leader_from_session(
   session : LeaderSession,
   lock_key : @sql.AdvisoryLockKey,
 ) -> LeaseAcquisition raise PgCoordinatorError {
+  let mut completed_normally = false
   let mut transferred = false
   defer (if !transferred {
-    @async.protect_from_cancel(() => (session.close)()) catch {
+    @async.protect_from_cancel(() => (session.close)(!completed_normally)) catch {
       _ => ()
     }
   })
   let acquired = (session.try_lock)(lock_key)
+  completed_normally = true
   if acquired {
     transferred = true
     LeaseAcquisition::Acquired(PgLeaderLease::from_session(session, lock_key))
