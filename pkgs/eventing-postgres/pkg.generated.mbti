@@ -1,13 +1,69 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "moonrockz/eventing-postgres"
 
+import {
+  "moonrockz/eventing",
+  "moonrockz/eventing-postgres/sql",
+}
+
 // Values
+pub fn classify_server_error(@sql.PgServerErrorInfo) -> @sql.PgErrorClass
+
 pub fn core_version() -> String
+
+pub fn escape_jsonb_operators(String) -> String
+
+pub fn find_duplicate_event_id(ReadOnlyArray[@eventing.EventId]) -> @eventing.EventId?
+
+pub fn resolve_unique_violation(stream_id~ : @eventing.StreamId, expected~ : @eventing.ExpectedVersion, incoming_event_ids~ : ReadOnlyArray[@eventing.EventId], snapshot~ : @sql.StreamConflictSnapshot) -> @sql.UniqueViolationResolution
 
 // Errors
 
 // Types and methods
 
 // Type aliases
+pub using @sql {type AdvisoryLockKey}
+
+pub using @sql {type DurationMillis}
+
+pub using @sql {type GapPolicy}
+
+pub using @sql {type PgChannelName}
+
+pub using @sql {type PgConfigError}
+
+pub using @sql {type PgErrorClass}
+
+pub using @sql {type PgErrorKind}
+
+pub using @sql {type PgIdentifierField}
+
+pub using @sql {type PgParam}
+
+pub using @sql {type PgQuery}
+
+pub using @sql {type PgSchemaLayout}
+
+pub using @sql {type PgSchemaName}
+
+pub using @sql {type PgServerErrorInfo}
+
+pub using @sql {type PgSql}
+
+pub using @sql {type PgStoreConfig}
+
+pub using @sql {type PoolConfig}
+
+pub using @sql {type RawSql}
+
+pub using @sql {type SqlState}
+
+pub using @sql {type SqlStateError}
+
+pub using @sql {type StreamConflictSnapshot}
+
+pub using @sql {type TablePrefix}
+
+pub using @sql {type UniqueViolationResolution}
 
 // Traits

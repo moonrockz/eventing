@@ -1,12 +1,271 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "moonrockz/eventing-postgres/sql"
 
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "moonrockz/eventing",
+}
+
 // Values
+pub fn classify_server_error(PgServerErrorInfo) -> PgErrorClass
+
 pub fn core_version() -> String
 
+pub fn escape_jsonb_operators(String) -> String
+
+pub fn find_duplicate_event_id(ReadOnlyArray[@eventing.EventId]) -> @eventing.EventId?
+
+pub fn resolve_unique_violation(stream_id~ : @eventing.StreamId, expected~ : @eventing.ExpectedVersion, incoming_event_ids~ : ReadOnlyArray[@eventing.EventId], snapshot~ : StreamConflictSnapshot) -> UniqueViolationResolution
+
 // Errors
+#derive(Eq, @debug.Debug)
+pub suberror PgConfigError {
+  EmptyIdentifier(field~ : PgIdentifierField, input~ : String)
+  IdentifierTooLong(field~ : PgIdentifierField, input~ : String, max_bytes~ : Int32, actual_bytes~ : Int32)
+  InvalidIdentifierStart(field~ : PgIdentifierField, input~ : String)
+  InvalidIdentifierCharacter(field~ : PgIdentifierField, input~ : String, ch~ : Char)
+  NonPositiveDuration(millis~ : Int64)
+  NegativeMinConnections(min_connections~ : Int32)
+  NonPositiveMaxConnections(max_connections~ : Int32)
+  MinExceedsMaxConnections(min_connections~ : Int32, max_connections~ : Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub suberror SqlStateError {
+  InvalidLength(input~ : String, actual_length~ : Int32)
+  InvalidCharacter(input~ : String, ch~ : Char)
+}
 
 // Types and methods
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct AdvisoryLockKey {
+  // private fields
+}
+pub fn AdvisoryLockKey::AdvisoryLockKey(Int64) -> Self
+pub fn AdvisoryLockKey::for_projection(PgSchemaName, @eventing.ProjectionName) -> Self
+pub fn AdvisoryLockKey::for_schema_bootstrap(PgSchemaName, TablePrefix) -> Self
+pub fn AdvisoryLockKey::from_int64(Int64) -> Self
+pub fn AdvisoryLockKey::to_int64(Self) -> Int64
+pub impl Show for AdvisoryLockKey
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct DurationMillis {
+  // private fields
+}
+pub fn DurationMillis::DurationMillis(Int64) -> Self raise PgConfigError
+pub fn DurationMillis::millis(Self) -> Int64
+pub impl Show for DurationMillis
+
+#derive(Eq, @debug.Debug)
+pub struct GapPolicy {
+  // private fields
+}
+pub fn GapPolicy::GapPolicy(stall_warning_threshold? : DurationMillis, max_gap_span? : @eventing.BatchSize) -> Self
+pub fn GapPolicy::default() -> Self
+pub fn GapPolicy::max_gap_span(Self) -> @eventing.BatchSize
+pub fn GapPolicy::stall_warning_threshold(Self) -> DurationMillis
+pub fn GapPolicy::with_max_gap_span(Self, @eventing.BatchSize) -> Self
+pub fn GapPolicy::with_stall_warning_threshold(Self, DurationMillis) -> Self
+pub impl Default for GapPolicy
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct PgChannelName {
+  // private fields
+}
+pub fn PgChannelName::PgChannelName(String) -> Self raise PgConfigError
+pub fn PgChannelName::as_string(Self) -> String
+pub fn PgChannelName::quoted(Self) -> String
+pub impl Show for PgChannelName
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PgErrorClass {
+  UniqueViolation
+  AbortedTransaction
+  TransientConcurrency
+  Other(kind~ : PgErrorKind, sqlstate~ : SqlState?)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PgErrorKind {
+  Interface
+  Database
+  Data
+  Operational
+  Integrity
+  Programming
+  Internal
+  NotSupported
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PgIdentifierField {
+  Schema
+  Prefix
+  Channel
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PgParam {
+  Null
+  Bool(Bool)
+  Int(Int32)
+  Int64(Int64)
+  Double(Double)
+  Text(String)
+  Bytes(Bytes)
+  Json(@json.Json)
+  Array(ReadOnlyArray[PgParam])
+}
+pub fn PgParam::clone(Self) -> Self
+
+#derive(Eq, @debug.Debug)
+pub struct PgQuery {
+  // private fields
+}
+pub fn PgQuery::PgQuery() -> Self
+pub fn PgQuery::append(Self, Self) -> Self
+pub fn PgQuery::empty() -> Self
+pub fn PgQuery::from_sql(String) -> Self
+pub fn PgQuery::param(Self, PgParam) -> Self
+pub fn PgQuery::param_count(Self) -> Int32
+pub fn PgQuery::params(Self) -> ReadOnlyArray[PgParam]
+pub fn PgQuery::sql(Self, String) -> Self
+pub fn PgQuery::to_pg_sql(Self) -> PgSql
+
+#derive(Eq, @debug.Debug)
+pub struct PgSchemaLayout {
+  // private fields
+}
+pub fn PgSchemaLayout::PgSchemaLayout(schema? : PgSchemaName, table_prefix? : TablePrefix) -> Self
+pub fn PgSchemaLayout::append_events_function(Self) -> String
+pub fn PgSchemaLayout::append_events_function_name(Self) -> String
+pub fn PgSchemaLayout::bootstrap_lock_key(Self) -> AdvisoryLockKey
+pub fn PgSchemaLayout::bootstrap_statements(Self) -> ReadOnlyArray[String]
+pub fn PgSchemaLayout::create_append_events_function_sql(Self) -> String
+pub fn PgSchemaLayout::create_event_progression_table_sql(Self) -> String
+pub fn PgSchemaLayout::create_events_table_sql(Self) -> String
+pub fn PgSchemaLayout::create_schema_sql(Self) -> String
+pub fn PgSchemaLayout::create_snapshots_table_sql(Self) -> String
+pub fn PgSchemaLayout::create_streams_table_sql(Self) -> String
+pub fn PgSchemaLayout::create_streams_type_index_sql(Self) -> String
+pub fn PgSchemaLayout::event_progression_table(Self) -> String
+pub fn PgSchemaLayout::event_progression_table_name(Self) -> String
+pub fn PgSchemaLayout::events_table(Self) -> String
+pub fn PgSchemaLayout::events_table_name(Self) -> String
+pub fn PgSchemaLayout::from_config(PgStoreConfig) -> Self
+pub fn PgSchemaLayout::schema(Self) -> PgSchemaName
+pub fn PgSchemaLayout::snapshots_table(Self) -> String
+pub fn PgSchemaLayout::snapshots_table_name(Self) -> String
+pub fn PgSchemaLayout::streams_table(Self) -> String
+pub fn PgSchemaLayout::streams_table_name(Self) -> String
+pub fn PgSchemaLayout::streams_type_index_name(Self) -> String
+pub fn PgSchemaLayout::table_prefix(Self) -> TablePrefix
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct PgSchemaName {
+  // private fields
+}
+pub fn PgSchemaName::PgSchemaName(String) -> Self raise PgConfigError
+pub fn PgSchemaName::as_string(Self) -> String
+pub fn PgSchemaName::default() -> Self
+pub fn PgSchemaName::public_schema() -> Self
+pub fn PgSchemaName::quoted(Self) -> String
+pub impl Default for PgSchemaName
+pub impl Show for PgSchemaName
+
+#derive(Eq, @debug.Debug)
+pub struct PgServerErrorInfo {
+  // private fields
+}
+pub fn PgServerErrorInfo::PgServerErrorInfo(kind~ : PgErrorKind, sqlstate? : SqlState?, vendor_code? : Int32?) -> Self
+pub fn PgServerErrorInfo::from_raw(kind~ : PgErrorKind, sqlstate? : String?, vendor_code? : Int32?) -> Self
+pub fn PgServerErrorInfo::kind(Self) -> PgErrorKind
+pub fn PgServerErrorInfo::sqlstate(Self) -> SqlState?
+pub fn PgServerErrorInfo::vendor_code(Self) -> Int32?
+
+#derive(Eq, @debug.Debug)
+pub struct PgSql {
+  // private fields
+}
+pub fn PgSql::as_string(Self) -> String
+pub impl Show for PgSql
+
+pub struct PgStoreConfig {
+  // private fields
+}
+pub fn PgStoreConfig::PgStoreConfig(clock~ : @eventing.Clock, schema? : PgSchemaName, table_prefix? : TablePrefix, notify_channel? : PgChannelName?, pool? : PoolConfig) -> Self
+pub fn PgStoreConfig::clock(Self) -> @eventing.Clock
+pub fn PgStoreConfig::notify_channel(Self) -> PgChannelName?
+pub fn PgStoreConfig::pool(Self) -> PoolConfig
+pub fn PgStoreConfig::schema(Self) -> PgSchemaName
+pub fn PgStoreConfig::table_prefix(Self) -> TablePrefix
+pub fn PgStoreConfig::with_clock(Self, @eventing.Clock) -> Self
+pub fn PgStoreConfig::with_notify_channel(Self, PgChannelName?) -> Self
+pub fn PgStoreConfig::with_pool(Self, PoolConfig) -> Self
+pub fn PgStoreConfig::with_schema(Self, PgSchemaName) -> Self
+pub fn PgStoreConfig::with_table_prefix(Self, TablePrefix) -> Self
+
+#derive(Eq, @debug.Debug)
+pub struct PoolConfig {
+  // private fields
+}
+pub fn PoolConfig::PoolConfig(min_connections? : Int32, max_connections? : Int32, acquire_timeout? : DurationMillis) -> Self raise PgConfigError
+pub fn PoolConfig::acquire_timeout(Self) -> DurationMillis
+pub fn PoolConfig::default() -> Self
+pub fn PoolConfig::max_connections(Self) -> Int32
+pub fn PoolConfig::min_connections(Self) -> Int32
+pub impl Default for PoolConfig
+
+#derive(Eq, @debug.Debug)
+pub struct RawSql {
+  // private fields
+}
+pub fn RawSql::RawSql(String) -> Self
+pub fn RawSql::as_string(Self) -> String
+pub fn RawSql::prepare(Self) -> PgSql
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct SqlState {
+  // private fields
+}
+pub fn SqlState::SqlState(String) -> Self raise SqlStateError
+pub fn SqlState::as_string(Self) -> String
+pub fn SqlState::deadlock_detected() -> Self
+pub fn SqlState::in_failed_sql_transaction() -> Self
+pub fn SqlState::parse_optional(String?) -> Self?
+pub fn SqlState::serialization_failure() -> Self
+pub fn SqlState::unique_violation() -> Self
+pub impl Show for SqlState
+
+#derive(Eq, @debug.Debug)
+pub struct StreamConflictSnapshot {
+  // private fields
+}
+pub fn StreamConflictSnapshot::StreamConflictSnapshot(actual_version? : @eventing.StreamVersion?, committed_prefix_event_ids? : ReadOnlyArray[@eventing.EventId], colliding_event_id? : @eventing.EventId?) -> Self
+pub fn StreamConflictSnapshot::actual_version(Self) -> @eventing.StreamVersion?
+pub fn StreamConflictSnapshot::colliding_event_id(Self) -> @eventing.EventId?
+pub fn StreamConflictSnapshot::committed_prefix_event_ids(Self) -> ReadOnlyArray[@eventing.EventId]
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct TablePrefix {
+  // private fields
+}
+pub fn TablePrefix::TablePrefix(String) -> Self raise PgConfigError
+pub fn TablePrefix::as_string(Self) -> String
+pub fn TablePrefix::default() -> Self
+pub fn TablePrefix::default_prefix() -> Self
+pub fn TablePrefix::is_empty(Self) -> Bool
+pub fn TablePrefix::none() -> Self
+pub impl Default for TablePrefix
+pub impl Show for TablePrefix
+
+#derive(Eq, @debug.Debug)
+pub(all) enum UniqueViolationResolution {
+  RetryAppend
+  IdempotentRetry
+  Fail(@eventing.EventStoreError)
+}
 
 // Type aliases
 
