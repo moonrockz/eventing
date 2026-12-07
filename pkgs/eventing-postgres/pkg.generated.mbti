@@ -2,6 +2,7 @@
 package "moonrockz/eventing-postgres"
 
 import {
+  "moonbitlang/core/debug",
   "moonbitlang/core/json",
   "moonbitstack/moondb",
   "moonbitstack/moondb/apool",
@@ -36,8 +37,44 @@ pub fn resolve_unique_violation(stream_id~ : @eventing.StreamId, expected~ : @ev
 pub fn string_contains_nul(String) -> Bool
 
 // Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror PgListenerError {
+  ConnectionError(reason~ : String)
+  ServerError(sqlstate~ : @sql.SqlState?, reason~ : String)
+  ProtocolError(reason~ : String)
+  InvalidPayload(channel~ : @sql.PgChannelName, payload~ : String, error~ : @sql.EventNotificationError)
+  ConcurrentWait
+}
 
 // Types and methods
+pub struct GapAwareCatchUp[E] {
+  // private fields
+}
+pub fn[E, CS : @eventing.CheckpointStore] GapAwareCatchUp::GapAwareCatchUp(store~ : PgEventStore, checkpoints~ : CS, projection_name~ : @eventing.ProjectionName, batch_size~ : @eventing.BatchSize, codec~ : @eventing.EventCodec[E], handler~ : @eventing.ProjectionHandler[E], policy? : @sql.GapPolicy, clock? : @eventing.Clock, upcaster? : @eventing.Upcaster, stream_type? : @eventing.StreamType) -> Self[E]
+pub fn[E] GapAwareCatchUp::batch_size(Self[E]) -> @eventing.BatchSize
+pub async fn[E] GapAwareCatchUp::catch_up_all(Self[E]) -> GapCatchUpSummary raise @eventing.EventStoreError
+pub async fn[E] GapAwareCatchUp::catch_up_once(Self[E]) -> GapCatchUpSummary raise @eventing.EventStoreError
+pub fn[E] GapAwareCatchUp::last_checkpoint(Self[E]) -> @eventing.GlobalPosition?
+pub fn[E] GapAwareCatchUp::pending_gap(Self[E]) -> @sql.PendingGap?
+pub fn[E] GapAwareCatchUp::policy(Self[E]) -> @sql.GapPolicy
+pub fn[E] GapAwareCatchUp::projection_name(Self[E]) -> @eventing.ProjectionName
+pub fn[E] GapAwareCatchUp::stream_type(Self[E]) -> @eventing.StreamType?
+
+#derive(Eq, @debug.Debug)
+pub struct GapCatchUpSummary {
+  // private fields
+}
+pub fn GapCatchUpSummary::events_processed(Self) -> Int32
+pub fn GapCatchUpSummary::last_position(Self) -> @eventing.GlobalPosition?
+pub fn GapCatchUpSummary::status(Self) -> @sql.CatchUpStatus
+
+#derive(Eq, @debug.Debug)
+pub(all) enum NotificationPollResult {
+  Received(@sql.EventNotification)
+  TimedOut
+  Closed
+}
+
 pub struct PgCheckpointStore {
   // private fields
 }
@@ -68,6 +105,16 @@ pub struct PgInlineProjectionFn {
 }
 pub fn PgInlineProjectionFn::PgInlineProjectionFn(name~ : @eventing.ProjectionName, apply~ : async (PgTx, ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]]) -> Unit raise @eventing.EventStoreError) -> Self
 pub impl PgInlineProjection for PgInlineProjectionFn
+
+pub struct PgNotificationListener {
+  // private fields
+}
+pub fn PgNotificationListener::backend_pid(Self) -> Int32
+pub fn PgNotificationListener::channel(Self) -> @sql.PgChannelName
+pub async fn PgNotificationListener::close(Self) -> Unit noraise
+pub async fn PgNotificationListener::connect(connection~ : @sql.PgConnectionConfig, channel~ : @sql.PgChannelName) -> Self raise PgListenerError
+pub fn PgNotificationListener::is_closed(Self) -> Bool
+pub async fn PgNotificationListener::next_notification(Self, timeout? : @sql.DurationMillis?) -> NotificationPollResult raise PgListenerError
 
 pub struct PgPool {
   // private fields
@@ -122,9 +169,19 @@ pub async fn PgTx::save_checkpoint(Self, @eventing.ProjectionName, @eventing.Glo
 // Type aliases
 pub using @sql {type AdvisoryLockKey}
 
+pub using @sql {type CatchUpStatus}
+
 pub using @sql {type DurationMillis}
 
+pub using @sql {type EventNotification}
+
+pub using @sql {type EventNotificationError}
+
 pub using @sql {type GapPolicy}
+
+pub using @sql {type GapStepResult}
+
+pub using @sql {type PendingGap}
 
 pub using @sql {type PgAppendStatus}
 
@@ -160,15 +217,25 @@ pub using @sql {type PgSchemaName}
 
 pub using @sql {type PgServerErrorInfo}
 
+pub using @sql {type PgSnapshotError}
+
 pub using @sql {type PgSql}
 
 pub using @sql {type PgStoreConfig}
 
 pub using @sql {type PgTxContext}
 
+pub using @sql {type PgTxSnapshot}
+
+pub using @sql {type PgXid8}
+
 pub using @sql {type PoolConfig}
 
 pub using @sql {type RawSql}
+
+pub using @sql {type SequenceGapTracker}
+
+pub using @sql {type SkippedGap}
 
 pub using @sql {type SqlState}
 

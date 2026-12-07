@@ -3,6 +3,7 @@
 // wasm-gc and js clean.
 import {
   "moonbitlang/async",
+  "moonbitlang/async/cond_var",
   "moonbitlang/core/debug",
   "moonbitstack/moondb",
   "moonbitstack/moondb/apool",
@@ -14,5 +15,10 @@ import {
 import {
   "moonrockz/eventing-postgres" @eventing_postgres,
 } for "test"
+
+import {
+  "moonbitlang/async/io",
+  "moonbitlang/core/encoding/utf8",
+} for "wbtest"
 
 supported_targets = "+native+wasm"
