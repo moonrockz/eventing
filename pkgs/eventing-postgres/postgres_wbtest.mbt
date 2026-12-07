@@ -240,3 +240,224 @@ async test "PgPool lifecycle and PgEventStore pre-flight duplicate EventId check
   }
   assert_true(caught_closed)
 }
+
+///|
+test "PgCheckpointStore parameter encoding, upsert SQL, and row decoding preserve GlobalPosition and Clock timestamps" {
+  let layout = @sql.PgSchemaLayout(
+    schema=@sql.PgSchemaName("banking"),
+    table_prefix=@sql.TablePrefix("evt_"),
+  )
+  let sql = checkpoint_upsert_sql(layout)
+  assert_true(sql.contains("\"banking\".\"evt_event_progression\""))
+  assert_true(sql.contains("ON CONFLICT (projection_name) DO UPDATE"))
+  let proj = @eventing.ProjectionName("audit-summary")
+  let pos = @eventing.GlobalPosition(42L)
+  let ts = @eventing.Timestamp(1_700_000_012_345L)
+  let params = build_checkpoint_save_params(proj, pos, ts)
+  assert_eq(params.length(), 3)
+  assert_eq(params[0], @moondb.Value::Text("audit-summary"))
+  assert_eq(params[1], @moondb.Value::Int64(42L))
+  assert_eq(params[2], @moondb.Value::Int64(1_700_000_012_345L))
+  let ok_row = @moondb.Row::{
+    columns: ["last_seq_id"],
+    values: [@moondb.Value::Int64(99L)],
+  }
+  assert_eq(decode_checkpoint_row(ok_row), @eventing.GlobalPosition(99L))
+  let corrupt_row = @moondb.Row::{
+    columns: ["last_seq_id"],
+    values: [@moondb.Value::Int64(0L)],
+  }
+  let caught_corrupt = try {
+    ignore(decode_checkpoint_row(corrupt_row))
+    false
+  } catch {
+    @eventing.EventStoreError::StorageError(_) => true
+    _ => false
+  }
+  assert_true(caught_corrupt)
+}
+
+///|
+test "PgSnapshotStore encodes and decodes jsonb, json_raw (NUL), and binary snapshots losslessly" {
+  let layout = @sql.PgSchemaLayout(
+    schema=@sql.PgSchemaName("banking"),
+    table_prefix=@sql.TablePrefix("evt_"),
+  )
+  let upsert = snapshot_upsert_sql(layout)
+  assert_true(upsert.contains("\"banking\".\"evt_snapshots\""))
+  assert_true(upsert.contains("ON CONFLICT (stream_id) DO UPDATE"))
+  assert_true(upsert.contains("payload_kind = EXCLUDED.payload_kind"))
+  let select_sql = snapshot_select_sql(layout)
+  assert_true(select_sql.contains("\"banking\".\"evt_snapshots\""))
+
+  let stream = @eventing.StreamId("account-42")
+  let ts = @eventing.Timestamp(1_700_000_055_789L)
+  // 1. Standard JSON snapshot -> payload_kind = 'jsonb'
+  let snap_json = @eventing.Snapshot(
+    stream_id=stream,
+    stream_version=@eventing.StreamVersion(5L),
+    schema_version=@eventing.SchemaVersion(1),
+    payload=@eventing.Payload::Json({ "balance": 250, "status": "open" }),
+    recorded_at=ts,
+  )
+  let p_json = build_snapshot_save_params(snap_json)
+  assert_eq(p_json.length(), 8)
+  assert_eq(p_json[3], @moondb.Value::Text("jsonb"))
+  assert_true(p_json[4] is @moondb.Value::Json(_))
+  assert_eq(p_json[5], @moondb.Value::Null)
+  assert_eq(p_json[6], @moondb.Value::Null)
+  assert_eq(p_json[7], @moondb.Value::Int64(1_700_000_055_789L))
+
+  // 2. JSON snapshot containing U+0000 -> payload_kind = 'json_raw'
+  let snap_nul = @eventing.Snapshot(
+    stream_id=stream,
+    stream_version=@eventing.StreamVersion(6L),
+    schema_version=@eventing.SchemaVersion(2),
+    payload=@eventing.Payload::Json({ "note": "before\u{00}after" }),
+    recorded_at=ts,
+  )
+  let p_nul = build_snapshot_save_params(snap_nul)
+  assert_eq(p_nul[3], @moondb.Value::Text("json_raw"))
+  assert_eq(p_nul[4], @moondb.Value::Null)
+  assert_true(p_nul[5] is @moondb.Value::Blob(_))
+  assert_eq(p_nul[6], @moondb.Value::Null)
+
+  // 3. Binary snapshot -> payload_kind = 'binary'
+  let bin = Bytes::from_array([b'\x00', b'\x10', b'\xFF'])
+  let ct = @eventing.ContentType("application/octet-stream")
+  let snap_bin = @eventing.Snapshot(
+    stream_id=stream,
+    stream_version=@eventing.StreamVersion(7L),
+    schema_version=@eventing.SchemaVersion(3),
+    payload=@eventing.Payload::Binary(bin, content_type=ct),
+    recorded_at=ts,
+  )
+  let p_bin = build_snapshot_save_params(snap_bin)
+  assert_eq(p_bin[3], @moondb.Value::Text("binary"))
+  assert_eq(p_bin[4], @moondb.Value::Null)
+  assert_eq(p_bin[5], @moondb.Value::Blob(bin))
+  assert_eq(p_bin[6], @moondb.Value::Text("application/octet-stream"))
+
+  // Round-trip decode_snapshot_row for all 3 payload_kind variants.
+  let cols : Array[String] = [
+    "stream_id", "stream_version", "schema_version", "payload_kind", "data", "data_binary",
+    "content_type", "recorded_at_ms",
+  ]
+  assert_eq(
+    decode_snapshot_row(@moondb.Row::{ columns: cols, values: p_json, }),
+    snap_json,
+  )
+  assert_eq(
+    decode_snapshot_row(@moondb.Row::{ columns: cols, values: p_nul, }),
+    snap_nul,
+  )
+  assert_eq(
+    decode_snapshot_row(@moondb.Row::{ columns: cols, values: p_bin, }),
+    snap_bin,
+  )
+
+  // Corrupt payload columns raise EventStoreError::StorageError.
+  let bad_row = @moondb.Row::{
+    columns: cols,
+    values: [
+      @moondb.Value::Text("account-42"),
+      @moondb.Value::Int64(1L),
+      @moondb.Value::Int(1),
+      @moondb.Value::Text("jsonb"),
+      @moondb.Value::Null,
+      @moondb.Value::Blob(bin),
+      @moondb.Value::Null,
+      @moondb.Value::Int64(1_700_000_055_789L),
+    ],
+  }
+  let caught_bad = try {
+    ignore(decode_snapshot_row(bad_row))
+    false
+  } catch {
+    @eventing.EventStoreError::StorageError(_) => true
+    _ => false
+  }
+  assert_true(caught_bad)
+}
+
+///|
+async test "PgCheckpointStore and PgSnapshotStore expose accessors and map closed-pool errors to StorageError" {
+  let conn_cfg = @sql.PgConnectionConfig(
+    host="127.0.0.1",
+    port=5432,
+    user="postgres",
+    database="postgres",
+  )
+  let pool = PgPool(
+    connection=conn_cfg,
+    pool=@sql.PoolConfig(
+      min_connections=0,
+      max_connections=2,
+      acquire_timeout=@sql.DurationMillis(250L),
+    ),
+  )
+  let store_cfg = @sql.PgStoreConfig(
+    clock=@eventing.Clock::fixed(@eventing.Timestamp(2_000L)),
+    schema=@sql.PgSchemaName("banking"),
+  )
+  let cp_store = PgCheckpointStore(pool~, config=store_cfg)
+  let snap_store = PgSnapshotStore(pool~, config=store_cfg)
+  assert_eq(
+    cp_store.layout().event_progression_table(),
+    "\"banking\".\"eventing_event_progression\"",
+  )
+  assert_eq(
+    snap_store.layout().snapshots_table(),
+    "\"banking\".\"eventing_snapshots\"",
+  )
+  assert_eq(cp_store.config().schema(), @sql.PgSchemaName("banking"))
+  assert_eq(snap_store.config().schema(), @sql.PgSchemaName("banking"))
+  assert_false(cp_store.pool().is_closed())
+  assert_false(snap_store.pool().is_closed())
+  pool.close()
+
+  let proj = @eventing.ProjectionName("audit-summary")
+  let stream = @eventing.StreamId("account-42")
+  let snap = @eventing.Snapshot(
+    stream_id=stream,
+    stream_version=@eventing.StreamVersion::first(),
+    payload=@eventing.Payload::Json({ "balance": 10 }),
+    recorded_at=@eventing.Timestamp(2_000L),
+  )
+  let cp_load_err = try {
+    ignore(@eventing.CheckpointStore::load(cp_store, proj))
+    false
+  } catch {
+    @eventing.EventStoreError::StorageError(_) => true
+    _ => false
+  }
+  let cp_save_err = try {
+    @eventing.CheckpointStore::save(
+      cp_store,
+      proj,
+      @eventing.GlobalPosition::first(),
+    )
+    false
+  } catch {
+    @eventing.EventStoreError::StorageError(_) => true
+    _ => false
+  }
+  let snap_load_err = try {
+    ignore(@eventing.SnapshotStore::load(snap_store, stream))
+    false
+  } catch {
+    @eventing.EventStoreError::StorageError(_) => true
+    _ => false
+  }
+  let snap_save_err = try {
+    @eventing.SnapshotStore::save(snap_store, snap)
+    false
+  } catch {
+    @eventing.EventStoreError::StorageError(_) => true
+    _ => false
+  }
+  assert_true(cp_load_err)
+  assert_true(cp_save_err)
+  assert_true(snap_load_err)
+  assert_true(snap_save_err)
+}

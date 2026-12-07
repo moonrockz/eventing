@@ -36,6 +36,16 @@ pub fn string_contains_nul(String) -> Bool
 // Errors
 
 // Types and methods
+pub struct PgCheckpointStore {
+  // private fields
+}
+pub fn PgCheckpointStore::PgCheckpointStore(pool~ : PgPool, config~ : @sql.PgStoreConfig) -> Self
+pub fn PgCheckpointStore::config(Self) -> @sql.PgStoreConfig
+pub fn PgCheckpointStore::layout(Self) -> @sql.PgSchemaLayout
+pub async fn PgCheckpointStore::open(pool~ : PgPool, config~ : @sql.PgStoreConfig) -> Self raise @eventing.EventStoreError
+pub fn PgCheckpointStore::pool(Self) -> PgPool
+pub impl @eventing.CheckpointStore for PgCheckpointStore
+
 pub struct PgEventStore {
   // private fields
 }
@@ -70,6 +80,16 @@ pub async fn PgSchemaBootstrap::ensure_layout(PgPool, @sql.PgSchemaLayout) -> Un
 pub async fn PgSchemaBootstrap::ensure_schema(PgPool, @sql.PgStoreConfig) -> Unit raise @eventing.EventStoreError
 pub fn PgSchemaBootstrap::layout(Self) -> @sql.PgSchemaLayout
 pub async fn PgSchemaBootstrap::run(Self, PgPool) -> Unit raise @eventing.EventStoreError
+
+pub struct PgSnapshotStore {
+  // private fields
+}
+pub fn PgSnapshotStore::PgSnapshotStore(pool~ : PgPool, config~ : @sql.PgStoreConfig) -> Self
+pub fn PgSnapshotStore::config(Self) -> @sql.PgStoreConfig
+pub fn PgSnapshotStore::layout(Self) -> @sql.PgSchemaLayout
+pub async fn PgSnapshotStore::open(pool~ : PgPool, config~ : @sql.PgStoreConfig) -> Self raise @eventing.EventStoreError
+pub fn PgSnapshotStore::pool(Self) -> PgPool
+pub impl @eventing.SnapshotStore for PgSnapshotStore
 
 // Type aliases
 pub using @sql {type AdvisoryLockKey}

@@ -2,11 +2,13 @@
 // Native only: starts a PostgreSQL container through moonrockz/testcontainers-postgres/runtime.
 import {
   "moonbitlang/async",
+  "moonbitlang/core/debug",
   "moonbitlang/core/json",
   "moonbitstack/moonpostgres",
   "moonrockz/eventing",
   "moonrockz/eventing/testing" @eventing_testing,
   "moonrockz/eventing-postgres" @eventing_postgres,
+  "moonrockz/eventing-tests/event-store-conformance" @conformance,
   "moonrockz/expect",
   "moonrockz/testcontainers/runtime" @tc_runtime,
   "moonrockz/testcontainers-postgres" @pg_container,
