@@ -51,8 +51,8 @@ Bead: `eventing-z3y.6`
 
 Bead: `eventing-z3y.7`
 
-- [ ] 7.1 Implement `PgLeaderCoordinator` and typestate `PgLeaderLease` (`LeaseAcquisition`, dedicated session `PgConn` executing `pg_try_advisory_lock`, `verify_held`, and `pg_advisory_unlock` + close) in `pkgs/eventing-postgres/`, and add real-PostgreSQL acceptance scenarios in `tests/postgres-acceptance/` verifying single-leader exclusivity, clean release handoff, and automatic failover after leader session disconnect; verify `mise run test:docker` passes.
-- [ ] 7.2 Add runnable `mbt check` examples in `pkgs/eventing-postgres/sql/README.mbt.md` and `pkgs/eventing-postgres/README.mbt.md`, wire the `test-docker` job (`EVENTING_REQUIRE_DOCKER=true`, running `mise run test:docker`) into `.github/workflows/ci.yml` and add `test-docker` to `needs` of `ci-ok`, refresh all `pkg.generated.mbti` files, and verify full Strict checks (`mise run check`, `mise run test:scripts`, and `mise run test:docker`) pass with non-zero tests on every target.
+- [x] 7.1 Implement `PgLeaderCoordinator` and typestate `PgLeaderLease` (`LeaseAcquisition`, dedicated session `PgConn` executing `pg_try_advisory_lock`, `verify_held`, and `pg_advisory_unlock` + close) in `pkgs/eventing-postgres/`, and add real-PostgreSQL acceptance scenarios in `tests/postgres-acceptance/` verifying single-leader exclusivity, clean release handoff, and automatic failover after leader session disconnect; verify `mise run test:docker` passes.
+- [x] 7.2 Add runnable `mbt check` examples in `pkgs/eventing-postgres/sql/README.mbt.md` and `pkgs/eventing-postgres/README.mbt.md`, wire the `test-docker` job (`EVENTING_REQUIRE_DOCKER=true`, running `mise run test:docker`) into `.github/workflows/ci.yml` and add `test-docker` to `needs` of `ci-ok`, refresh all `pkg.generated.mbti` files, and verify full Strict checks (`mise run check`, `mise run test:scripts`, and `mise run test:docker`) pass with non-zero tests on every target.
 
 ## Workflow follow-up
 

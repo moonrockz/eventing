@@ -38,6 +38,14 @@ pub fn string_contains_nul(String) -> Bool
 
 // Errors
 #derive(Eq, @debug.Debug)
+pub(all) suberror PgCoordinatorError {
+  ConnectionError(reason~ : String)
+  ServerError(sqlstate~ : @sql.SqlState?, reason~ : String)
+  ProtocolError(reason~ : String)
+  LeaseAlreadyReleased(lock_key~ : @sql.AdvisoryLockKey)
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) suberror PgListenerError {
   ConnectionError(reason~ : String)
   ServerError(sqlstate~ : @sql.SqlState?, reason~ : String)
@@ -67,6 +75,11 @@ pub struct GapCatchUpSummary {
 pub fn GapCatchUpSummary::events_processed(Self) -> Int32
 pub fn GapCatchUpSummary::last_position(Self) -> @eventing.GlobalPosition?
 pub fn GapCatchUpSummary::status(Self) -> @sql.CatchUpStatus
+
+pub(all) enum LeaseAcquisition {
+  Acquired(PgLeaderLease)
+  AlreadyHeld
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum NotificationPollResult {
@@ -105,6 +118,24 @@ pub struct PgInlineProjectionFn {
 }
 pub fn PgInlineProjectionFn::PgInlineProjectionFn(name~ : @eventing.ProjectionName, apply~ : async (PgTx, ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]]) -> Unit raise @eventing.EventStoreError) -> Self
 pub impl PgInlineProjection for PgInlineProjectionFn
+
+pub struct PgLeaderCoordinator {
+  // private fields
+}
+pub fn PgLeaderCoordinator::PgLeaderCoordinator(connection~ : @sql.PgConnectionConfig) -> Self
+pub fn PgLeaderCoordinator::connection(Self) -> @sql.PgConnectionConfig
+pub async fn PgLeaderCoordinator::try_acquire(Self, @sql.AdvisoryLockKey) -> LeaseAcquisition raise PgCoordinatorError
+pub async fn PgLeaderCoordinator::try_acquire_for_projection(Self, schema~ : @sql.PgSchemaName, projection~ : @eventing.ProjectionName) -> LeaseAcquisition raise PgCoordinatorError
+
+pub struct PgLeaderLease {
+  // private fields
+}
+pub fn PgLeaderLease::backend_pid(Self) -> Int32
+pub async fn PgLeaderLease::close(Self) -> Unit noraise
+pub fn PgLeaderLease::is_released(Self) -> Bool
+pub fn PgLeaderLease::lock_key(Self) -> @sql.AdvisoryLockKey
+pub async fn PgLeaderLease::release(Self) -> Unit raise PgCoordinatorError
+pub async fn PgLeaderLease::verify_held(Self) -> Bool noraise
 
 pub struct PgNotificationListener {
   // private fields
