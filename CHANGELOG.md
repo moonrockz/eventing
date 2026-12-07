@@ -5,3 +5,48 @@ Versions follow [Semantic Versioning](https://semver.org); while the version
 is 0.x, a minor release can contain breaking changes.
 
 <!-- git-cliff: end of header -->
+
+## [0.1.0] - 2026-12-07
+
+Initial release of Eventing for MoonBit, shipping the pure four-target Event Sourcing core alongside opt-in embedded SQLite and Marten-inspired PostgreSQL storage adapters:
+
+- **`moonrockz/eventing@0.1.0`** — Zero-dependency pure functional Event Sourcing core targeting `wasm`, `wasm-gc`, `js`, and `native`. Includes validated domain primitives (`StreamId`, `StreamType`, `StreamVersion`, `GlobalPosition`, `SchemaVersion`, `SnapshotVersion`, `BatchSize`, `ExpectedVersion`, `ReadDirection`, `EventId`, `EventType`, `CorrelationId`, `CausationId`, `ProjectionName`, `ContentType`, `Timestamp`, `Clock`, `IdGenerator`, `EventMetadata`, `Payload`, `ProposedEvent`, `StoredEvent`), pure `Decider`, `View`, `Reactor`, and `Either` combinators, bidirectional `EventCodec` and ordered read-time `Upcaster` pipelines, async `EventStore`, `CheckpointStore`, and `SnapshotStore` traits, deterministic `InMemoryEventStore` / `InMemoryCheckpointStore` / `InMemorySnapshotStore` (`moonrockz/eventing/memory`), `DeciderRunner` with optional snapshotting, Live (`project_stream`) and Checkpointed (`CatchUpRunner`) projection runners, a pure Given-When-Then BDD specification kit (`moonrockz/eventing/testing`), and a shared `EventStore` conformance suite.
+- **`moonrockz/eventing-sqlite@0.1.0`** — Embedded SQLite storage adapter targeting `native` and `js` (`+native+js`), passing the shared Phase 1 `EventStore` conformance suite. Features `STRICT` schema bootstrap, WAL/file-backed and `:memory:` database configuration, FIFO connection serialization, `BEGIN IMMEDIATE` write transactions, SQLite extended error `code 2067` conflict/idempotency normalization, `SqliteCheckpointStore`, `SqliteSnapshotStore`, and scoped `SqliteTransaction` / `SqliteInlineProjection` hooks committed atomically with appends.
+- **`moonrockz/eventing-postgres@0.1.0`** — Marten-inspired PostgreSQL storage and async coordination adapter (`+native+wasm` driver plus the pure four-target `moonrockz/eventing-postgres/sql` subpackage), verified against real PostgreSQL with `moonrockz/testcontainers-postgres` and passing the shared Phase 1 `EventStore` conformance suite. Includes validated configuration and DDL generation, JSONB `?` operator escaping (`??`, `??|`, `??&`), `PgSchemaBootstrap` with `pg_advisory_xact_lock`, single-roundtrip `PgEventStore` with `SQLSTATE 23505` / `ExpectedVersion::Any` race safety and lossless `\u0000` `'json_raw'` payload storage, `PgCheckpointStore`, `PgSnapshotStore`, transactional `PgTx` & `PgInlineProjection`, `SequenceGapTracker` using `pg_current_snapshot()`, dedicated-connection `PgNotificationListener` & `GapAwareCatchUp`, and dedicated-session `PgLeaderCoordinator` / typestate `PgLeaderLease`.
+
+### 🚀 Features
+
+- *(core)* Implement tracer bullet primitives, decider, and event store ([#4](https://github.com/moonrockz/eventing/pull/4)) by @DamianReeves
+- *(core)* Add domain primitives, event envelopes, and explicit IdGenerator ([#5](https://github.com/moonrockz/eventing/pull/5)) by @DamianReeves
+- *(core)* Add EventCodec and ordered Upcaster pipeline ([#7](https://github.com/moonrockz/eventing/pull/7)) by @DamianReeves
+- *(store)* Complete EventStore, CheckpointStore, SnapshotStore contracts and in-memory stores ([#8](https://github.com/moonrockz/eventing/pull/8)) by @DamianReeves
+- *(core)* Add Decider combinators, View, Reactor, and laws ([#6](https://github.com/moonrockz/eventing/pull/6)) by @DamianReeves
+- *(core)* Add DeciderRunner and Live and Checkpointed projection runners ([#9](https://github.com/moonrockz/eventing/pull/9)) by @DamianReeves
+- *(testing)* Add BDD specification kit, EventStore conformance suite, and archive add-eventing-core ([#10](https://github.com/moonrockz/eventing/pull/10)) by @DamianReeves
+- *(sqlite)* Add eventing-sqlite tracer bullet and JS CI setup ([#12](https://github.com/moonrockz/eventing/pull/12)) by @DamianReeves
+- *(postgres)* Scaffold eventing-postgres tracer bullet and test:docker CI ([#11](https://github.com/moonrockz/eventing/pull/11)) by @DamianReeves
+- *(sqlite)* Add typed config, pragma setup, STRICT schema bootstrap, and FIFO close lifecycle ([#13](https://github.com/moonrockz/eventing/pull/13)) by @DamianReeves
+- *(sqlite)* Complete durable SqliteEventStore appends, code 2067 normalization, idempotent retry, and reads ([#15](https://github.com/moonrockz/eventing/pull/15)) by @DamianReeves
+- *(postgres)* Add pure config primitives, Marten DDL builder, JSONB escaper, and four-target laws ([#14](https://github.com/moonrockz/eventing/pull/14)) by @DamianReeves
+- *(sqlite)* Add SqliteCheckpointStore, SqliteSnapshotStore, and inline projections ([#16](https://github.com/moonrockz/eventing/pull/16)) by @DamianReeves
+- *(postgres)* Add idempotent schema bootstrap and durable PgEventStore ([#17](https://github.com/moonrockz/eventing/pull/17)) by @DamianReeves
+- *(postgres)* Add PgCheckpointStore, PgSnapshotStore, and Phase 1 conformance wiring ([#19](https://github.com/moonrockz/eventing/pull/19)) by @DamianReeves
+- *(postgres)* Add PgTx and inline transactional projections ([#20](https://github.com/moonrockz/eventing/pull/20)) by @DamianReeves
+- *(postgres)* Add dedicated LISTEN/NOTIFY listener and gap-aware catch-up ([#21](https://github.com/moonrockz/eventing/pull/21)) by @DamianReeves
+- *(postgres)* Add advisory lock leader coordination, docs, and archive change ([#22](https://github.com/moonrockz/eventing/pull/22)) by @DamianReeves
+
+### 📚 Documentation
+
+- *(openspec)* Propose add-eventing-core (Phase 1) ([#1](https://github.com/moonrockz/eventing/pull/1)) by @DamianReeves
+- *(openspec)* Propose add-eventing-sqlite (Phase 2) ([#3](https://github.com/moonrockz/eventing/pull/3)) by @DamianReeves
+- *(openspec)* Propose add-eventing-postgres (Phase 3) ([#2](https://github.com/moonrockz/eventing/pull/2)) by @DamianReeves
+
+### 🧪 Testing
+
+- *(sqlite)* Wire shared conformance suite, add acceptance suite, and archive add-eventing-sqlite ([#18](https://github.com/moonrockz/eventing/pull/18)) by @DamianReeves
+
+### 🏗️ Build and CI
+
+- Scaffold the moonrockz/eventing workspace by @DamianReeves
+
+

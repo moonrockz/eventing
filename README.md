@@ -4,8 +4,17 @@ Pure functional Event Sourcing, Decider, View, Reactor, and EventStore primitive
 [MoonBit](https://docs.moonbitlang.com), designed for strict domain modeling, deterministic testing,
 and multi-target portability.
 
-> **Status:** `0.0.0` unpublished workspace scaffold. Implementation is tracked through OpenSpec
-> (`openspec/`) and Beads (`bd`).
+> **Status:** `v0.1.0` — Phases 1, 2, and 3 are implemented and verified across the workspace
+> (`moonrockz/eventing`, `moonrockz/eventing-sqlite`, and `moonrockz/eventing-postgres`). Work is
+> tracked through OpenSpec (`openspec/`) and Beads (`bd`).
+
+## Installation
+
+```shell
+moon add moonrockz/eventing@0.1.0           # Zero-dependency 4-target functional core
+moon add moonrockz/eventing-sqlite@0.1.0    # Optional embedded SQLite adapter (+native+js)
+moon add moonrockz/eventing-postgres@0.1.0  # Optional PostgreSQL adapter (+native+wasm; pure 4-target sql/)
+```
 
 ## Vision
 
@@ -23,12 +32,12 @@ Eventing separates pure domain logic from storage and infrastructure:
 
 ## Roadmap
 
-| Phase | Scope | Target modules |
-| --- | --- | --- |
-| **Phase 1** | Pure core (`Decider`, `View`, `Reactor`, stream and version domain types, optimistic concurrency, `EventEnvelope`, `EventCodec`, `Upcaster`, `Projection`, `Checkpoint`, `Snapshot`), in-memory `EventStore`, Given-When-Then BDD kit, and the shared `EventStore` conformance suite | `moonrockz/eventing` (all four targets, zero external dependencies) |
-| **Phase 2** | Durable embedded SQLite event store and projection checkpoint storage passing the shared `EventStore` conformance suite | `moonrockz/eventing-sqlite` (opt-in, target-gated) |
-| **Phase 3** | Marten-inspired PostgreSQL event store, document/projection storage, and async daemon primitives verified against real PostgreSQL with `moonrockz/testcontainers-postgres` | `moonrockz/eventing-postgres` (opt-in, target-gated) |
-| **Phase 4** | Optional hosting, actor, mediator, and configuration bridge module developed in `moonrockz/moon-lander` | `moonrockz/moon-lander-eventing` (in `moon-lander`) |
+| Phase | Scope | Target modules | Status |
+| --- | --- | --- | --- |
+| **Phase 1** | Pure core (`Decider`, `View`, `Reactor`, stream and version domain types, optimistic concurrency, `EventEnvelope`, `EventCodec`, `Upcaster`, `Projection`, `Checkpoint`, `Snapshot`), in-memory `EventStore`, Given-When-Then BDD kit, and the shared `EventStore` conformance suite | `moonrockz/eventing` (all four targets, zero external dependencies) | Shipped (`v0.1.0`) |
+| **Phase 2** | Durable embedded SQLite event store, checkpoint/snapshot storage, and inline transactional projections passing the shared `EventStore` conformance suite | `moonrockz/eventing-sqlite` (opt-in, `+native+js`) | Shipped (`v0.1.0`) |
+| **Phase 3** | Marten-inspired PostgreSQL event store, checkpoint/snapshot storage, inline projections, `LISTEN`/`NOTIFY` gap-aware catch-up, and advisory-lock leader coordination verified against real PostgreSQL with `moonrockz/testcontainers-postgres` | `moonrockz/eventing-postgres` (opt-in, `+native+wasm` driver + four-target `sql/`) | Shipped (`v0.1.0`) |
+| **Phase 4** | Optional hosting, actor, mediator, and configuration bridge module developed in `moonrockz/moon-lander` | `moonrockz/moon-lander-eventing` (in `moon-lander`) | Planned |
 
 ## Workspace layout
 
@@ -36,6 +45,8 @@ Eventing separates pure domain logic from storage and infrastructure:
 | --- | --- | --- |
 | `.` | `moonrockz/eventing-workspace` | Private workspace root (`moon.work`) |
 | `pkgs/eventing` | `moonrockz/eventing` | Pure four-target core library (zero external dependencies) |
+| `pkgs/eventing-sqlite` | `moonrockz/eventing-sqlite` | Embedded SQLite `EventStore`, `CheckpointStore`, `SnapshotStore`, and inline projections (`+native+js`) |
+| `pkgs/eventing-postgres` | `moonrockz/eventing-postgres` | Marten-inspired PostgreSQL `EventStore`, checkpoints, snapshots, inline projections, and async coordination (`+native+wasm`, plus pure four-target `sql/`) |
 | `tests` | `moonrockz/eventing-tests` | Private acceptance, property-law, and conformance suites |
 | `openspec/` | — | Committed specifications (`openspec/specs/`), change proposals (`openspec/changes/`), and the `moonrockz-design` schema |
 | `scripts/` | — | Cross-platform MoonBit `.mbtx` task scripts |
@@ -67,6 +78,7 @@ mise run format              # Format MoonBit packages and task scripts
 mise run lint                # Lint YAML, formatting, moon check --deny-warn --target all, and pkg.generated.mbti
 mise run validate            # Validate packages, shared versions, and OpenSpec
 mise run test                # Run tests across wasm, wasm-gc, js, and native
+mise run test:docker         # Run real PostgreSQL integration and conformance tests via Docker
 mise run test:scripts        # Run task script unit and feature tests
 mise run build               # Build all workspace members across all four targets
 mise run check               # Run the full local gate: lint, validate, test, build
