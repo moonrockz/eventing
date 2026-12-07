@@ -23,9 +23,9 @@ Bead: `eventing-igf.2`
 
 Bead: `eventing-igf.3`
 
-- [ ] 3.1 Implement `Decider[C, S, E, R]` (`initial`, `decide`, `evolve`, `is_terminal`, `fold`, `fold_from`, `decide_from`), `Either[L, R]`, and combinators (`combine`, `map_command`, `map_event`, `map_rejection`) treating `Ok([])` as an accepted idempotent no-op; verify unit tests cover emits, no-ops, rejections, terminal checks, and combined state routing.
-- [ ] 3.2 Implement `View[S, E]` (`initial`, `evolve`, `fold`, `fold_from`, `map_event`, `combine`) and `Reactor[E, C]` (`react`, `combine`, `map_event`, `map_command`) with doc comments; verify unit tests cover empty histories, ordered folds, and combined projections and reactions.
-- [ ] 3.3 Add property-based algebraic laws for `Decider`, `View`, and `Reactor` (fold associativity, empty identity, functor identity/composition, combined product equivalence) in `tests/core-laws/`, and Gherkin acceptance scenarios in `tests/core-acceptance/` (`moonrockz/moonspec`); update `pkg.generated.mbti` and verify `mise run check` passes.
+- [x] 3.1 Implement `Decider[C, S, E, R]` (`initial`, `decide`, `evolve`, `is_terminal`, `fold`, `fold_from`, `decide_from`), `Either[L, R]`, and combinators (`combine`, `map_command`, `map_event`, `map_rejection`) treating `Ok([])` as an accepted idempotent no-op; verify unit tests cover emits, no-ops, rejections, terminal checks, and combined state routing.
+- [x] 3.2 Implement `View[S, E]` (`initial`, `evolve`, `fold`, `fold_from`, `map_event`, `combine`) and `Reactor[E, C]` (`react`, `combine`, `map_event`, `map_command`) with doc comments; verify unit tests cover empty histories, ordered folds, and combined projections and reactions.
+- [x] 3.3 Add property-based algebraic laws for `Decider`, `View`, and `Reactor` (fold associativity, empty identity, functor identity/composition, combined product equivalence) in `tests/core-laws/`, and Gherkin acceptance scenarios in `tests/core-acceptance/` (`moonrockz/moonspec`); update `pkg.generated.mbti` and verify `mise run check` passes.
 
 ## 4. EventCodec and ordered Upcaster schema evolution pipeline
 

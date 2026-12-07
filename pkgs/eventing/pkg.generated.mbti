@@ -184,6 +184,7 @@ pub struct Decider[C, S, E, R] {
   // private fields
 }
 pub fn[C, S, E, R] Decider::Decider(initial~ : S, decide~ : (C, S) -> Result[ReadOnlyArray[E], R], evolve~ : (S, E) -> S, is_terminal? : (S) -> Bool) -> Self[C, S, E, R]
+pub fn[C, S, E, R, C2, S2, E2, R2] Decider::combine(Self[C, S, E, R], Self[C2, S2, E2, R2]) -> Self[Either[C, C2], (S, S2), Either[E, E2], Either[R, R2]]
 pub fn[C, S, E, R] Decider::decide(Self[C, S, E, R], C, S) -> Result[ReadOnlyArray[E], R]
 pub fn[C, S, E, R] Decider::decide_from(Self[C, S, E, R], ReadOnlyArray[E], C) -> Result[ReadOnlyArray[E], R]
 pub fn[C, S, E, R] Decider::evolve(Self[C, S, E, R], S, E) -> S
@@ -191,6 +192,24 @@ pub fn[C, S, E, R] Decider::fold(Self[C, S, E, R], ReadOnlyArray[E]) -> S
 pub fn[C, S, E, R] Decider::fold_from(Self[C, S, E, R], S, ReadOnlyArray[E]) -> S
 pub fn[C, S, E, R] Decider::initial(Self[C, S, E, R]) -> S
 pub fn[C, S, E, R] Decider::is_terminal(Self[C, S, E, R], S) -> Bool
+pub fn[C, S, E, R, C2] Decider::map_command(Self[C, S, E, R], (C2) -> C) -> Self[C2, S, E, R]
+pub fn[C, S, E, R, E2] Decider::map_event(Self[C, S, E, R], (E) -> E2, (E2) -> E?) -> Self[C, S, E2, R]
+pub fn[C, S, E, R, R2] Decider::map_rejection(Self[C, S, E, R], (R) -> R2) -> Self[C, S, E, R2]
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Either[L, R] {
+  Left(L)
+  Right(R)
+}
+pub fn[L, R, L2, R2] Either::bimap(Self[L, R], (L) -> L2, (R) -> R2) -> Self[L2, R2]
+pub fn[L, R, T] Either::fold(Self[L, R], (L) -> T, (R) -> T) -> T
+pub fn[L, R] Either::is_left(Self[L, R]) -> Bool
+pub fn[L, R] Either::is_right(Self[L, R]) -> Bool
+pub fn[L, R] Either::left(Self[L, R]) -> L?
+pub fn[L, R, L2] Either::map_left(Self[L, R], (L) -> L2) -> Self[L2, R]
+pub fn[L, R, R2] Either::map_right(Self[L, R], (R) -> R2) -> Self[L, R2]
+pub fn[L, R] Either::right(Self[L, R]) -> R?
+pub fn[L, R] Either::swap(Self[L, R]) -> Self[R, L]
 
 #derive(Eq, @debug.Debug)
 pub struct EncodedEvent {
@@ -304,6 +323,16 @@ pub fn ProposedEvent::metadata(Self) -> EventMetadata
 pub fn ProposedEvent::payload(Self) -> Payload
 pub fn ProposedEvent::schema_version(Self) -> SchemaVersion
 
+pub struct Reactor[E, C] {
+  // private fields
+}
+pub fn[E, C] Reactor::Reactor(react~ : (E) -> ReadOnlyArray[C]) -> Self[E, C]
+pub fn[E, C] Reactor::combine(Self[E, C], Self[E, C]) -> Self[E, C]
+pub fn[E, C] Reactor::empty() -> Self[E, C]
+pub fn[E, C, C2] Reactor::map_command(Self[E, C], (C) -> C2) -> Self[E, C2]
+pub fn[E, C, E2] Reactor::map_event(Self[E, C], (E2) -> E?) -> Self[E2, C]
+pub fn[E, C] Reactor::react(Self[E, C], E) -> ReadOnlyArray[C]
+
 #derive(Eq, @debug.Debug)
 pub(all) enum ReadDirection {
   Forward
@@ -392,6 +421,17 @@ pub fn Upcaster::apply(Self, EventType, Payload) -> (EventType, Payload) raise C
 pub fn Upcaster::for_event_type(EventType, (Payload) -> (EventType, Payload) raise CodecError) -> Self
 pub fn Upcaster::identity() -> Self
 pub fn Upcaster::pipeline(ReadOnlyArray[Self]) -> Self
+
+pub struct View[S, E] {
+  // private fields
+}
+pub fn[S, E] View::View(initial~ : S, evolve~ : (S, E) -> S) -> Self[S, E]
+pub fn[S1, S2, E] View::combine(Self[S1, E], Self[S2, E]) -> Self[(S1, S2), E]
+pub fn[S, E] View::evolve(Self[S, E], S, E) -> S
+pub fn[S, E] View::fold(Self[S, E], ReadOnlyArray[E]) -> S
+pub fn[S, E] View::fold_from(Self[S, E], S, ReadOnlyArray[E]) -> S
+pub fn[S, E] View::initial(Self[S, E]) -> S
+pub fn[S, E, E2] View::map_event(Self[S, E], (E2) -> E?) -> Self[S, E2]
 
 // Type aliases
 
