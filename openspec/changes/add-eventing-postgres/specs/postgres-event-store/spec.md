@@ -13,6 +13,10 @@ When `append` writes a non-empty batch of `ProposedEvent` values to PostgreSQL, 
 - **WHEN** two concurrent callers execute `append` against the same stream with the same `ExpectedVersion::Exact(v)` and distinct `EventId` batches
 - **THEN** exactly one append commits with consecutive `stream_version` values starting at `v + 1`, and the other fails with `EventStoreError::ConcurrencyConflict` without committing partial events
 
+#### Scenario: Concurrent first appends with ExpectedVersion::Any both succeed
+- **WHEN** two concurrent callers append distinct batches to an absent stream using `ExpectedVersion::Any`
+- **THEN** the stream-creation race is resolved by locking the committed stream row and appending against its current version so both batches persist atomically with consecutive non-overlapping `StreamVersion` values and zero `ConcurrencyConflict` errors
+
 #### Scenario: Empty append validates ExpectedVersion without allocating positions
 - **WHEN** `append` receives an empty `ProposedEvent` array with an `ExpectedVersion`
 - **THEN** the store checks `ExpectedVersion` against the current stream state, raises `EventStoreError::ConcurrencyConflict` on mismatch, and returns an empty `AppendResult` without consuming `seq_id` values on match
@@ -29,7 +33,11 @@ When `append` encounters duplicate `EventId` values within one batch or conflict
 - **THEN** PostgreSQL returns the originally committed `StreamVersion` and `GlobalPosition` values and the stream still contains only `[e1, e2]`
 
 ### Requirement: Structured PostgreSQL unique violation normalization
-When `moonpostgres` returns `DbError::Server` with `kind == Integrity`, `sqlstate == Some("23505")`, and `code == None`, the store SHALL normalize that failure into `EventStoreError::ConcurrencyConflict`, `EventStoreError::DuplicateEventId`, or an idempotent `AppendResult` using structured fields and stream state inspection without matching on error message text.
+When `moonpostgres` returns `DbError::Server` with `kind == Integrity`, `sqlstate == Some("23505")`, and `code == None`, the store SHALL normalize that failure into a stream-creation retry for `ExpectedVersion::Any`, an idempotent `AppendResult`, `EventStoreError::DuplicateEventId`, or `EventStoreError::ConcurrencyConflict` using structured fields and stream state inspection without matching on error message text.
+
+#### Scenario: SQLSTATE 23505 on ExpectedVersion::Any stream creation retries against committed row
+- **WHEN** a unique violation with `kind == Integrity`, `sqlstate == Some("23505")`, and `code == None` occurs during stream creation for `ExpectedVersion::Any` with non-duplicate `EventId`s
+- **THEN** the store retries by locking the now-existing stream row and appending against its current version instead of raising `EventStoreError::ConcurrencyConflict`
 
 #### Scenario: SQLSTATE 23505 on stream version conflict maps to ConcurrencyConflict
 - **WHEN** a unique violation with `kind == Integrity`, `sqlstate == Some("23505")`, and `code == None` occurs for non-matching concurrent `EventId`s

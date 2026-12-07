@@ -29,15 +29,19 @@ When a caller awaits `next_notification` with a timeout or cancels the listener 
 - **THEN** the wait unblocks promptly, returns `Closed` (or cancellation), and releases the dedicated `PgConn`
 
 ### Requirement: Sequence-gap-aware catch-up watermark tracking
-When an async checkpointed projection catches up over `read_all` and observes a gap in `BIGSERIAL` `seq_id` values caused by concurrent or rolled-back transactions, the system SHALL deliver only the contiguous prefix immediately and SHALL hold the checkpoint before the gap until either the missing `seq_id` becomes visible or the gap is confirmed permanent via PostgreSQL transaction snapshot bounds or the configured `GapTimeout` measured by an explicit `Clock`.
+When an async checkpointed projection catches up over `read_all` and observes a gap in `BIGSERIAL` `seq_id` values, the system SHALL deliver only the contiguous prefix immediately and SHALL retain the checkpoint before the gap until either the missing `seq_id` commits or PostgreSQL transaction snapshot bounds (`pg_snapshot_xmin >= observed_xmax`) prove every writer active at gap detection has finished; a timer alone SHALL NOT skip an unresolved gap.
 
 #### Scenario: Out-of-order concurrent commit is not skipped
 - **WHEN** transaction B commits `seq_id = 11` before transaction A commits `seq_id = 10`, and the catch-up runner reads while `10` is still uncommitted
 - **THEN** the runner holds the checkpoint at `9`, and once transaction A commits `seq_id = 10`, the next catch-up pass delivers `10` then `11` in strict `GlobalPosition` order and advances the checkpoint to `11`
 
-#### Scenario: Permanent gap from rolled-back transaction advances after confirmation
-- **WHEN** transaction A acquires `seq_id = 10` and rolls back while transaction B commits `seq_id = 11`, and the active-snapshot watermark or `Clock`-measured `GapTimeout` confirms no older writer remains active
-- **THEN** the runner skips the permanent gap at `10`, delivers `11`, and advances the checkpoint to `11` without stalling indefinitely
+#### Scenario: Slow writer exceeding stall warning threshold is still delivered in order
+- **WHEN** transaction A holds an open transaction after allocating `seq_id = 10` for longer than the configured `stall_warning_threshold` while transaction B commits `seq_id = 11`
+- **THEN** catch-up reports a stall warning status, continues holding the checkpoint at `9` while `pg_snapshot_xmin < observed_xmax`, and delivers `10` then `11` in strict order once transaction A commits
+
+#### Scenario: Permanent gap from rolled-back transaction advances after snapshot completion proof
+- **WHEN** transaction A acquires an `xid8` and `seq_id = 10` and rolls back while transaction B commits `seq_id = 11`, and a subsequent snapshot proves `pg_snapshot_xmin >= observed_xmax`
+- **THEN** the runner confirms no older writer remains active, skips the permanent rolled-back gap at `10`, delivers `11`, and advances the checkpoint to `11`
 
 ### Requirement: Dedicated-session advisory lock leader coordination
 The system SHALL provide a PostgreSQL advisory lock leader coordinator (`PgLeaderCoordinator`) backed by a dedicated session `PgConn` (never returned to a query pool while held) using `pg_try_advisory_lock` and `pg_advisory_unlock` keyed by a validated `AdvisoryLockKey`, returning a typestate `PgLeaderLease` only to the active leader.
