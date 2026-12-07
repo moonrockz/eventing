@@ -8,8 +8,8 @@ See [proposal.md](proposal.md) for motivation and Phase 1 scope. This workspace 
 
 Before locking the Phase 1 storage traits, an empirical workspace spike verified multi-module compatibility for Phases 2 and 3:
 
-- `moondb@0.3.3` root compiles on all four targets, while SQLite (`+native+js`, `moonsqlite@0.4.3`) and PostgreSQL (`+native+wasm`, `moonpostgres@0.7.3`) isolate `wasm-gc` cleanly inside the same `moon.work` workspace.
-- `moonpostgres@0.7.3` (which uses `moonbitlang/async@0.22.11`) links and runs cleanly alongside `moonbitlang/core/async` and the published `moonrockz/testcontainers-postgres@0.1.0` package.
+- `moondb@0.3.3` root compiles on all four targets, while SQLite (`+native+js`, `moonsqlite@0.4.3`) and PostgreSQL (`+native+wasm`, `moonbitstack/moonpostgres@0.7.3`) isolate `wasm-gc` cleanly inside the same `moon.work` workspace.
+- Live-Docker verification on macOS with published `moonrockz/testcontainers@0.1.0`, `moonrockz/testcontainers-postgres@0.1.0`, and `moonbitstack/moonpostgres@0.7.3` (using `moonbitlang/async@0.22.11` alongside `moonbitlang/core/async`) passed end-to-end against real PostgreSQL 18.7, validating `BIGSERIAL` global sequencing, `JSONB` event payloads, `SQLSTATE 23505` optimistic-concurrency conflicts, dedicated-connection `LISTEN`/`NOTIFY`, and Ryuk container teardown.
 - Declaring `async fn` methods on traits in `moonrockz/eventing` uses built-in MoonBit language support and requires zero external async runtime dependencies.
 - Keeping `EventStore`, `CheckpointStore`, and `SnapshotStore` completely agnostic of `moondb` preserves zero external dependencies on `moonrockz/eventing` while letting Phase 2 (`moonrockz/eventing-sqlite`) and Phase 3 (`moonrockz/eventing-postgres`) implement the exact same traits and map SQLite `code 2067` and PostgreSQL `SQLSTATE 23505` unique-constraint errors directly to `EventStoreError::ConcurrencyConflict` or `EventStoreError::DuplicateEventId`.
 
@@ -152,9 +152,11 @@ flowchart LR
   Raw --> Up["Upcaster pipeline"]
   Up --> Decod["EventCodec.decode"]
   Decod --> Typed["StoredEvent[E]"]
-  Typed --> View["View.evolve / Projection"]
+  Typed --> Live["Live View.evolve (initial or Snapshot)"]
+  Typed --> CatchUp["CatchUpRunner + Durable ProjectionHandler"]
   Typed --> React["Reactor.react"]
-  View --> Ckpt["CheckpointStore.save"]
+  CatchUp --> ReadModel["Durable Read-Model Store"]
+  CatchUp --> Ckpt["CheckpointStore.save"]
 ```
 
 **Alternatives considered:** Deriving event type names automatically from MoonBit type names or requiring in-place log migrations. Rejected because renaming a module or type would silently break historical reads, and rewriting immutable streams breaks auditability.
@@ -335,23 +337,27 @@ sequenceDiagram
 
 **Alternatives considered:** Automatic infinite retries or sleeping backoff inside `moonrockz/eventing`. Rejected because sleep requires an async timer runtime (violating zero external dependencies) and infinite retries risk livelock.
 
-### PROJ-1. Live and Checkpointed catch-up projection runners (`Call`)
+### PROJ-1. Live `View` folds and durable Checkpointed catch-up projection runners (`Call`)
 
-**Constraint:** Read models like `BalanceView` must run both on-demand against a single stream (Live) and incrementally across the global log with durable progress tracking (Checkpointed catch-up) (see [specs/event-store-contract/spec.md](specs/event-store-contract/spec.md)).
+**Constraint:** Read models like `BalanceView` must run both on-demand against a single stream (Live) and incrementally across the global log with durable progress tracking (Checkpointed catch-up) (see [specs/event-store-contract/spec.md](specs/event-store-contract/spec.md)). Crucially, a bare `GlobalPosition` checkpoint without durable read-model state cannot recover a pure in-memory `View[S, E]` after a restart: starting from `view.initial` while skipping events up to the checkpoint would lose all prior history.
 
-**Decision:** Provide two lightweight async runners over `EventStore` and `CheckpointStore`:
+**Decision:** Separate pure in-memory `View` folding from durable checkpointed catch-up execution at the API boundary so state and position can never drift out of sync:
 
-- **Live projection (`project_stream`):** Reads a single `StreamId` via `EventStore::read_stream` (paginating by `BatchSize` until exhausted), runs `Upcaster` + `EventCodec::decode`, and folds into a `View[S, E]` returning `S`. Never writes to `CheckpointStore`.
-- **Checkpointed catch-up projection (`CatchUpProjection`):** Configured with `ProjectionName`, `BatchSize`, optional `StreamType` filter, `Upcaster`, `EventCodec[E]`, and either a `View[S, E]` fold or an async/pure event handler. Each `catch_up_once` / `catch_up_all` call:
+- **Live projection (`project_stream`):** Always folds a pure `View[S, E]` starting from `view.initial` over `EventStore::read_stream` (paginating by `BatchSize` until exhausted), applying `Upcaster` + `EventCodec::decode` and returning `S`. Optionally accepts a `SnapshotStore` + `SnapshotCodec[S]` so it can restore both `(state, stream_version)` together from a `Snapshot` and fold only tail events after `snapshot.stream_version`. Live projections never read or write a position-only `CheckpointStore`.
+- **Durable Checkpointed catch-up projection (`CatchUpRunner`):** Configured with `ProjectionName`, `BatchSize`, optional `StreamType` filter, `Upcaster`, `EventCodec[E]`, `CheckpointStore`, and an explicit durable `ProjectionHandler[E]` (`async handle(Self, batch : ReadOnlyArray[StoredEvent[E]]) -> Unit raise EventStoreError`) that owns its durable read-model persistence. `CatchUpRunner` does **not** accept a bare stateless `View[S, E]` paired with a position-only checkpoint; callers who want to drive a `View[S, E]` across restarts wrap it in a handler or durable projection store that persists `(state, position)` together consistently. Each `catch_up_once` / `catch_up_all` call:
   1. Loads `last_pos = checkpoint_store.load(projection_name)`.
   2. Reads a batch via `event_store.read_all(after_position = last_pos, stream_type, batch_size)`.
-  3. Upcasts, decodes, and applies each event strictly in `GlobalPosition` order.
-  4. Saves the batch's last `GlobalPosition` to `CheckpointStore` only after the entire batch succeeds.
-  5. Repeats until `read_all` returns fewer than `batch_size` events (or empty) and returns a summary (`events_processed`, `last_position`).
+  3. Upcasts and decodes each event strictly in `GlobalPosition` order.
+  4. Invokes `handler.handle(decoded_batch)` so the handler updates its durable read-model state (and, when a durable backend supports transactional projection storage, may commit read-model updates and checkpoint atomically or idempotently by `GlobalPosition` / `EventId`).
+  5. Persists the batch's last `GlobalPosition` to `CheckpointStore` only after `handler.handle(decoded_batch)` succeeds.
+  6. Repeats until `read_all` returns fewer than `batch_size` events (or empty) and returns a summary (`events_processed`, `last_position`).
 
-**Failure and recovery behavior:** If decoding or handling fails midway through a batch, the checkpoint is not advanced for that batch, allowing the next run to retry cleanly from the last committed checkpoint.
+**Failure and recovery behavior:**
+- After a process restart, `CatchUpRunner` resumes strictly after `checkpoint_store.load(projection_name)` while the handler's durable read-model store already holds the state through that checkpoint.
+- If decoding or `handler.handle` fails midway through a batch, the checkpoint is not advanced for that batch, allowing the next run to retry cleanly from the last committed checkpoint (handlers should be idempotent on replay of the uncommitted batch, for example by guarding on `GlobalPosition` or `EventId`).
+- Live `View[S, E]` projections never depend on a bare position checkpoint; restarting a process either re-folds from `view.initial` or restores a consistent `(state, stream_version)` pair from `SnapshotStore`.
 
-**Alternatives considered:** Coupling projections to an infinite background daemon loop in Phase 1. Rejected because daemon supervision belongs in Phase 3 (`eventing-postgres` async daemon) and Phase 4 (`moon-lander-eventing` hosting).
+**Alternatives considered:** Allowing `CatchUpRunner` to run a pure in-memory `View[S, E]` against a position-only `CheckpointStore`, or coupling projections to an infinite background daemon loop in Phase 1. Rejected running a pure `View` on a position-only checkpoint because a restart loses folded state while skipping events up to the checkpoint; rejected background daemons because daemon supervision belongs in Phase 3 (`eventing-postgres` async daemon) and Phase 4 (`moon-lander-eventing` hosting).
 
 ### MEM-1. Dual synchronous and async API on `InMemoryEventStore` (`Owner`)
 

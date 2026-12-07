@@ -92,12 +92,20 @@ The system SHALL provide a `DeciderRunner` that loads stream history (optionally
 - **THEN** `DeciderRunner` loads the snapshot and reads only events `6..=8` to produce the exact state equivalent to folding events `1..=8` from `initial`
 
 ### Requirement: Live and Checkpointed catch-up projection runners
-The system SHALL provide a Live projection runner that folds a `View` directly from `read_stream` on demand, and a Checkpointed catch-up projection runner that reads `read_all` batches after the last persisted `GlobalPosition`, applies events to a `View` or handler, and persists the updated checkpoint.
+The system SHALL provide a Live projection runner that folds a pure `View` from `initial` (or from a persisted `Snapshot` carrying both state and `StreamVersion`) without reading a position-only checkpoint, and a Checkpointed catch-up runner (`CatchUpRunner`) that drives a durable projection handler owning its read-model state and advances `CheckpointStore` only after each batch succeeds.
 
 #### Scenario: Live projection computes current read state without checkpointing
 - **WHEN** a Live projection runner executes a `View` over a stream with three events
-- **THEN** it returns the folded state over all three events without writing to any `CheckpointStore`
+- **THEN** it folds from `initial` across all three events and returns the complete read state without reading or writing `CheckpointStore`
 
-#### Scenario: Catch-up projection resumes strictly after its saved checkpoint
-- **WHEN** a Checkpointed catch-up projection processes events `1..=3`, persists checkpoint `3`, and two more events (`4..=5`) are appended before the next run
-- **THEN** the next run reads and applies only events `4..=5` and updates the checkpoint to `5`
+#### Scenario: Live projection resumes from a Snapshot carrying state and version
+- **WHEN** a Live projection runner loads a `Snapshot` at version `3` for a stream containing five events
+- **THEN** it restores the snapshot state and folds only events `4..=5`, producing the exact state equivalent to folding events `1..=5` from `initial`
+
+#### Scenario: Catch-up projection resumes strictly after its saved checkpoint with durable handler state
+- **WHEN** a Checkpointed catch-up projection handler persists read-model updates for events `1..=3`, advances checkpoint `3`, and restarts after events `4..=5` are appended
+- **THEN** the next run loads checkpoint `3`, delivers only events `4..=5` to the durable handler, preserves prior read-model state through event `3`, and updates the checkpoint to `5`
+
+#### Scenario: Failed catch-up batch does not advance checkpoint
+- **WHEN** a durable projection handler fails while processing a batch of events `4..=5`
+- **THEN** `CheckpointStore` remains at checkpoint `3` so the subsequent run retries events `4..=5`
