@@ -365,3 +365,120 @@ fn decode_event_row(
     data~,
   )
 }
+
+///|
+/// Internal boundary row DTO representing one `eventing_snapshots` record.
+priv struct SnapshotRow {
+  stream_id : String
+  stream_version : Int64
+  schema_version : Int32
+  payload_kind : String
+  content_type : String?
+  payload_json : String?
+  payload_blob : Bytes?
+  recorded_at : Int64
+}
+
+///|
+/// Encode a validated domain `@eventing.Snapshot` into an internal `SnapshotRow` boundary DTO.
+fn encode_snapshot_row(snapshot : @eventing.Snapshot) -> SnapshotRow {
+  let (payload_kind, content_type, payload_json, payload_blob) = match
+    snapshot.payload() {
+    @eventing.Payload::Json(value) =>
+      ("json", None, Some(value.stringify()), None)
+    @eventing.Payload::Binary(bytes, content_type~) =>
+      ("binary", Some(content_type.as_string()), None, Some(bytes))
+  }
+  SnapshotRow::{
+    stream_id: snapshot.stream_id().as_string(),
+    stream_version: snapshot.stream_version().to_int64(),
+    schema_version: snapshot.schema_version().to_int(),
+    payload_kind,
+    content_type,
+    payload_json,
+    payload_blob,
+    recorded_at: snapshot.recorded_at().epoch_millis(),
+  }
+}
+
+///|
+/// Convert a `SnapshotRow` into ordered SQLite upsert bind parameters.
+fn SnapshotRow::to_upsert_params(self : SnapshotRow) -> Array[@moondb.Value] {
+  [
+    @moondb.Value::Text(self.stream_id),
+    @moondb.Value::Int64(self.stream_version),
+    @moondb.Value::Int(self.schema_version),
+    @moondb.Value::Text(self.payload_kind),
+    optional_text_value(self.content_type),
+    optional_text_value(self.payload_json),
+    optional_blob_value(self.payload_blob),
+    @moondb.Value::Int64(self.recorded_at),
+  ]
+}
+
+///|
+/// Read a raw `@moondb.Row` matching the canonical 8-column `eventing_snapshots` projection into
+/// `SnapshotRow`.
+fn extract_snapshot_row(
+  row : @moondb.Row,
+) -> SnapshotRow raise @eventing.EventStoreError {
+  SnapshotRow::{
+    stream_id: row.text(0),
+    stream_version: row.int64(1),
+    schema_version: row.int(2),
+    payload_kind: row.text(3),
+    content_type: read_optional_text(row, 4),
+    payload_json: read_optional_text(row, 5),
+    payload_blob: read_optional_blob(row, 6),
+    recorded_at: row.int64(7),
+  } catch {
+    err =>
+      raise @eventing.EventStoreError::StorageError(
+        reason="failed to read SQLite snapshot row: \{err}",
+      )
+  }
+}
+
+///|
+/// Convert a boundary `SnapshotRow` DTO into a validated domain `@eventing.Snapshot`.
+fn decode_snapshot_row(
+  row : SnapshotRow,
+) -> @eventing.Snapshot raise @eventing.EventStoreError {
+  let stream_id = @eventing.StreamId(row.stream_id) catch {
+    err =>
+      raise @eventing.EventStoreError::StorageError(
+        reason="corrupt stream_id in SQLite snapshot row: \{@debug.to_string(err)}",
+      )
+  }
+  let stream_version = @eventing.StreamVersion(row.stream_version) catch {
+    err =>
+      raise @eventing.EventStoreError::StorageError(
+        reason="corrupt stream_version in SQLite snapshot row: \{@debug.to_string(err)}",
+      )
+  }
+  let schema_version = @eventing.SchemaVersion(row.schema_version) catch {
+    err =>
+      raise @eventing.EventStoreError::StorageError(
+        reason="corrupt schema_version in SQLite snapshot row: \{@debug.to_string(err)}",
+      )
+  }
+  let recorded_at = @eventing.Timestamp(row.recorded_at) catch {
+    err =>
+      raise @eventing.EventStoreError::StorageError(
+        reason="corrupt recorded_at in SQLite snapshot row: \{@debug.to_string(err)}",
+      )
+  }
+  let payload = decode_payload(
+    row.payload_kind,
+    row.content_type,
+    row.payload_json,
+    row.payload_blob,
+  )
+  @eventing.Snapshot(
+    stream_id~,
+    stream_version~,
+    schema_version~,
+    payload~,
+    recorded_at~,
+  )
+}

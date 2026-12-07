@@ -8,8 +8,30 @@ let select_event_columns_sql : String = "global_position, event_id, stream_id, s
 
 ///|
 /// Durable SQLite implementation of `@eventing.EventStore` backed by a `SqliteDatabase`.
+///
+/// Optionally executes registered `SqliteInlineProjection` hooks inside the exact same
+/// `BEGIN IMMEDIATE` transaction as `append`.
 pub struct SqliteEventStore {
   priv db : SqliteDatabase
+  priv inline_projections : ReadOnlyArray[&SqliteInlineProjection]
+}
+
+///|
+/// Return a new `SqliteEventStore` with `projection` appended to the end of its inline projection
+/// hook list, leaving `self` unchanged.
+pub fn SqliteEventStore::with_inline_projection(
+  self : SqliteEventStore,
+  projection : &SqliteInlineProjection,
+) -> SqliteEventStore {
+  let next : Array[&SqliteInlineProjection] = []
+  for existing in self.inline_projections {
+    next.push(existing)
+  }
+  next.push(projection)
+  SqliteEventStore::{
+    db: self.db,
+    inline_projections: ReadOnlyArray::from_array(next),
+  }
 }
 
 ///|
@@ -253,7 +275,7 @@ async fn SqliteEventStore::append_impl(
   stream_type : @eventing.StreamType?,
 ) -> @eventing.AppendResult raise @eventing.EventStoreError {
   check_batch_unique_event_ids(stream_id, events)
-  self.db.with_immediate_transaction(driver => {
+  self.db.with_immediate_transaction_async(driver => {
     let (actual_version, last_stream_position, existing_type) = query_stream_head(
       driver, stream_id,
     )
@@ -351,12 +373,18 @@ async fn SqliteEventStore::append_impl(
       next_ver = Some(ver)
       last_pos = Some(global_position)
     }
+    let recorded_events = ReadOnlyArray::from_array(recorded)
+    for projection in self.inline_projections {
+      let tx = SqliteTransaction::create(driver)
+      defer tx.invalidate()
+      projection.apply(tx, recorded_events)
+    }
     ImmediateTxOutcome::Commit(
       @eventing.AppendResult(
         stream_id~,
         next_expected_version=next_ver,
         last_global_position=last_pos,
-        recorded_events=ReadOnlyArray::from_array(recorded),
+        recorded_events~,
       ),
     )
   })

@@ -64,10 +64,11 @@ let create_snapshots_table_sql : String =
   #|) STRICT;
 
 ///|
-/// An opened embedded SQLite database handle backing `SqliteEventStore`.
+/// An opened embedded SQLite database handle backing `SqliteEventStore`, `SqliteCheckpointStore`,
+/// and `SqliteSnapshotStore`.
 ///
-/// Serializes all store operations and `close()` through a single FIFO exclusive connection gate
-/// so concurrent async callers never interleave on the shared SQLite connection.
+/// Serializes all store operations, SQL helpers, and `close()` through a single FIFO exclusive
+/// connection gate so concurrent async callers never interleave on the shared SQLite connection.
 pub struct SqliteDatabase {
   priv driver : @moonsqlite.SqliteDriver
   priv clock : @eventing.Clock
@@ -262,9 +263,92 @@ pub async fn SqliteDatabase::close(
 }
 
 ///|
-/// Create a `SqliteEventStore` backed by this database connection.
-pub fn SqliteDatabase::event_store(self : SqliteDatabase) -> SqliteEventStore {
-  SqliteEventStore::{ db: self, }
+/// Create a `SqliteEventStore` backed by this database connection with optional ordered
+/// `inline_projections` hooks executed inside each `append` `BEGIN IMMEDIATE` transaction.
+pub fn SqliteDatabase::event_store(
+  self : SqliteDatabase,
+  inline_projections~ : ReadOnlyArray[&SqliteInlineProjection] = [],
+) -> SqliteEventStore {
+  SqliteEventStore::{ db: self, inline_projections, }
+}
+
+///|
+/// Create a `SqliteCheckpointStore` backed by this database connection.
+pub fn SqliteDatabase::checkpoint_store(
+  self : SqliteDatabase,
+) -> SqliteCheckpointStore {
+  SqliteCheckpointStore::{ db: self, }
+}
+
+///|
+/// Create a `SqliteSnapshotStore` backed by this database connection.
+pub fn SqliteDatabase::snapshot_store(
+  self : SqliteDatabase,
+) -> SqliteSnapshotStore {
+  SqliteSnapshotStore::{ db: self, }
+}
+
+///|
+/// Execute a parameterized SQL statement against this database through its exclusive FIFO
+/// connection gate and return the number of affected rows.
+///
+/// Intended for creating and maintaining caller-owned inline projection tables outside `append`.
+/// `sql` accepts arbitrary caller-authored SQLite SQL. Never call this method from inside a
+/// `SqliteInlineProjection::apply` hook (use the provided `SqliteTransaction` instead).
+pub async fn SqliteDatabase::execute(
+  self : SqliteDatabase,
+  sql : String,
+  params : ReadOnlyArray[@moondb.Value],
+) -> Int64 raise @eventing.EventStoreError {
+  self.with_connection_sync(driver => {
+    let result = driver.execute(sql, to_param_array(params)) catch {
+      err =>
+        raise @eventing.EventStoreError::StorageError(reason=err.to_string())
+    }
+    result.rows_affected
+  })
+}
+
+///|
+/// Execute a parameterized SQL query against this database through its exclusive FIFO connection
+/// gate and return all matching rows as an immutable `ReadOnlyArray`.
+///
+/// Intended for querying caller-owned read-model tables safely alongside concurrent appends.
+/// `sql` accepts arbitrary caller-authored SQLite SQL. Never call this method from inside a
+/// `SqliteInlineProjection::apply` hook (use the provided `SqliteTransaction` instead).
+pub async fn SqliteDatabase::query(
+  self : SqliteDatabase,
+  sql : String,
+  params : ReadOnlyArray[@moondb.Value],
+) -> ReadOnlyArray[@moondb.Row] raise @eventing.EventStoreError {
+  self.with_connection_sync(driver => {
+    let rows = driver.query(sql, to_param_array(params)) catch {
+      err =>
+        raise @eventing.EventStoreError::StorageError(reason=err.to_string())
+    }
+    ReadOnlyArray::from_array(rows)
+  })
+}
+
+///|
+/// Execute a parameterized SQL query against this database through its exclusive FIFO connection
+/// gate and return the first matching row, or `None` when no rows match.
+///
+/// Intended for single-row lookups against caller-owned read-model tables safely alongside
+/// concurrent appends. `sql` accepts arbitrary caller-authored SQLite SQL. Never call this method
+/// from inside a `SqliteInlineProjection::apply` hook (use the provided `SqliteTransaction`
+/// instead).
+pub async fn SqliteDatabase::query_one(
+  self : SqliteDatabase,
+  sql : String,
+  params : ReadOnlyArray[@moondb.Value],
+) -> @moondb.Row? raise @eventing.EventStoreError {
+  let rows = self.query(sql, params)
+  if rows.is_empty() {
+    None
+  } else {
+    Some(rows[0])
+  }
 }
 
 ///|
@@ -308,6 +392,57 @@ priv enum ImmediateTxOutcome[T] {
 async fn[T] SqliteDatabase::with_immediate_transaction(
   self : SqliteDatabase,
   action : (@moonsqlite.SqliteDriver) -> ImmediateTxOutcome[T] raise @eventing.EventStoreError,
+) -> T raise @eventing.EventStoreError {
+  self.gate.acquire()
+  defer self.gate.release()
+  self.ensure_open()
+  ignore(
+    self.driver.execute("BEGIN IMMEDIATE", []) catch {
+      err =>
+        raise @eventing.EventStoreError::StorageError(reason=err.to_string())
+    },
+  )
+  let mut in_tx = true
+  errdefer (if in_tx { rollback_quietly(self.driver) })
+  match action(self.driver) {
+    Commit(result) => {
+      ignore(
+        self.driver.execute("COMMIT", []) catch {
+          err =>
+            raise @eventing.EventStoreError::StorageError(
+              reason=err.to_string(),
+            )
+        },
+      )
+      in_tx = false
+      result
+    }
+    Rollback(result) => {
+      ignore(
+        self.driver.execute("ROLLBACK", []) catch {
+          err =>
+            raise @eventing.EventStoreError::StorageError(
+              reason=err.to_string(),
+            )
+        },
+      )
+      in_tx = false
+      result
+    }
+  }
+}
+
+///|
+/// Acquire exclusive FIFO connection ownership, verify the database is open, and run an async
+/// `action` inside an explicit `BEGIN IMMEDIATE` transaction (never calling `Driver::begin`).
+///
+/// Holds exclusive connection ownership across every `await` inside `action` (such as async inline
+/// projection hooks) until `COMMIT` or `ROLLBACK` finishes, rolls back only when `BEGIN IMMEDIATE`
+/// succeeded, preserves the original error if a secondary `ROLLBACK` fails, and always releases
+/// the connection gate on exit.
+async fn[T] SqliteDatabase::with_immediate_transaction_async(
+  self : SqliteDatabase,
+  action : async (@moonsqlite.SqliteDriver) -> ImmediateTxOutcome[T] raise @eventing.EventStoreError,
 ) -> T raise @eventing.EventStoreError {
   self.gate.acquire()
   defer self.gate.release()
