@@ -31,9 +31,9 @@ Bead: `eventing-igf.3`
 
 Bead: `eventing-igf.4`
 
-- [ ] 4.1 Implement `EncodedEvent`, `EventCodec[E]`, and typed `CodecError` decoupled from MoonBit internal type names; verify unit tests cover JSON and binary round-trips, unknown `EventType`, payload variant mismatch, and malformed payloads without panicking.
-- [ ] 4.2 Implement pure `Upcaster` (`identity`, `for_event_type`, `pipeline`, and `EventCodec::with_upcaster`) applying ordered `(EventType, Payload) -> (EventType, Payload)` upgrades strictly on read; verify unit tests cover unmatched pass-through, multi-step `v1 -> v2 -> v3` chains, and error propagation.
-- [ ] 4.3 Add codec round-trip and upcaster pipeline identity/composition property laws in `tests/core-laws/` and read-time schema evolution Gherkin scenarios in `tests/core-acceptance/`; update `pkg.generated.mbti` and verify `mise run check` passes.
+- [x] 4.1 Implement `EncodedEvent`, `EventCodec[E]`, and typed `CodecError` decoupled from MoonBit internal type names; verify unit tests cover JSON and binary round-trips, unknown `EventType`, payload variant mismatch, and malformed payloads without panicking.
+- [x] 4.2 Implement pure `Upcaster` (`identity`, `for_event_type`, `pipeline`, and `EventCodec::with_upcaster`) applying ordered `(EventType, Payload) -> (EventType, Payload)` upgrades strictly on read; verify unit tests cover unmatched pass-through, multi-step `v1 -> v2 -> v3` chains, and error propagation.
+- [x] 4.3 Add codec round-trip and upcaster pipeline identity/composition property laws in `tests/core-laws/` and read-time schema evolution Gherkin scenarios in `tests/core-acceptance/`; update `pkg.generated.mbti` and verify `mise run check` passes.
 
 ## 5. EventStore, CheckpointStore, SnapshotStore contracts and InMemoryEventStore
 
