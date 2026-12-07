@@ -150,6 +150,7 @@ pub(all) enum Payload {
   Json(@json.Json)
   Binary(Bytes, content_type~ : ContentType)
 }
+pub fn Payload::clone(Self) -> Self
 
 #derive(Eq, @debug.Debug)
 pub struct ProposedEvent {
@@ -169,6 +170,7 @@ pub fn[E] StoredEvent::data(Self[E]) -> E
 pub fn[E] StoredEvent::event_id(Self[E]) -> EventId
 pub fn[E] StoredEvent::event_type(Self[E]) -> EventType
 pub fn[E] StoredEvent::global_position(Self[E]) -> GlobalPosition
+pub fn[E, U] StoredEvent::map_data(Self[E], (E) -> U) -> Self[U]
 pub fn[E] StoredEvent::recorded_at(Self[E]) -> Timestamp
 pub fn[E] StoredEvent::stream_id(Self[E]) -> StreamId
 pub fn[E] StoredEvent::stream_version(Self[E]) -> StreamVersion

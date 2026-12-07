@@ -49,3 +49,70 @@ test "Payload, ProposedEvent, StoredEvent, and AppendResult preserve validated v
   assert_eq(result.last_global_position(), Some(global_position))
   assert_eq(result.recorded_events(), [stored])
 }
+
+///|
+test "ProposedEvent and AppendResult isolate nested mutable JSON arrays and objects" {
+  let nested_items : Array[Json] = [Json::number(1.0)]
+  let nested_meta : Map[String, Json] = Map([("currency", Json::string("USD"))])
+  let root_obj : Map[String, Json] = Map([
+    ("items", Json::array(nested_items)),
+    ("meta", Json::object(nested_meta)),
+  ])
+  let proposed = @eventing.ProposedEvent(
+    event_id=@eventing.EventId("evt-iso-1"),
+    event_type=@eventing.EventType("account.deposited.v1"),
+    payload=@eventing.Payload::Json(Json::object(root_obj)),
+  )
+  nested_items.push(Json::number(999.0))
+  nested_meta["currency"] = Json::string("MUTATED")
+  root_obj["injected"] = Json::boolean(true)
+  let expected_payload = @eventing.Payload::Json({
+    "items": [1],
+    "meta": { "currency": "USD" },
+  })
+  assert_eq(proposed.payload(), expected_payload)
+  match proposed.payload() {
+    @eventing.Payload::Json(Object(out_root)) => {
+      out_root["tampered"] = Json::boolean(true)
+      match out_root.get("items") {
+        Some(Array(out_items)) => out_items.push(Json::number(2.0))
+        _ => fail("expected items array")
+      }
+      match out_root.get("meta") {
+        Some(Object(out_meta)) => out_meta["currency"] = Json::string("EUR")
+        _ => fail("expected meta object")
+      }
+    }
+    _ => fail("expected JSON object payload")
+  }
+  assert_eq(proposed.payload(), expected_payload)
+  let stored_in = @eventing.StoredEvent(
+    event_id=@eventing.EventId("evt-iso-1"),
+    stream_id=@eventing.StreamId("account-iso"),
+    stream_version=@eventing.StreamVersion::first(),
+    global_position=@eventing.GlobalPosition::first(),
+    event_type=@eventing.EventType("account.deposited.v1"),
+    recorded_at=@eventing.Timestamp::zero(),
+    data=@eventing.Payload::Json(
+      Json::object(Map([("items", Json::array([Json::number(1.0)]))])),
+    ),
+  )
+  let append_res = @eventing.AppendResult(
+    stream_id=@eventing.StreamId("account-iso"),
+    next_expected_version=Some(@eventing.StreamVersion::first()),
+    last_global_position=Some(@eventing.GlobalPosition::first()),
+    recorded_events=[stored_in],
+  )
+  match append_res.recorded_events()[0].data() {
+    @eventing.Payload::Json(Object(out_root)) =>
+      match out_root.get("items") {
+        Some(Array(out_items)) => out_items.push(Json::number(77.0))
+        _ => fail("expected items array")
+      }
+    _ => fail("expected JSON object payload")
+  }
+  assert_eq(
+    append_res.recorded_events()[0].data(),
+    @eventing.Payload::Json({ "items": [1] }),
+  )
+}

@@ -299,3 +299,52 @@ test "async EventStore trait smoke path on InMemoryEventStore" {
   assert_eq(version, Some(@eventing.StreamVersion::first()))
   assert_eq(store.read_stream_sync(stream_id), read_events)
 }
+
+///|
+test "InMemoryEventStore isolates nested mutable JSON payloads across writes, reads, and retries" {
+  let fake_clock = @testing.FakeClock(initial=@eventing.Timestamp(5_000L))
+  let store = @memory.InMemoryEventStore(clock=fake_clock.clock())
+  let stream_id = @eventing.StreamId("account-json-iso")
+  let tags : Array[Json] = [Json::string("vip")]
+  let details : Map[String, Json] = Map([
+    ("balance", Json::number(100.0)),
+    ("tags", Json::array(tags)),
+  ])
+  let proposed = @eventing.ProposedEvent(
+    event_id=@eventing.EventId("evt-json-1"),
+    event_type=@eventing.EventType("account.opened.v1"),
+    payload=@eventing.Payload::Json(Json::object(details)),
+  )
+  let append_res = store.append_sync(stream_id, NoStream, [proposed])
+  tags.push(Json::string("mutated-input"))
+  details["balance"] = Json::number(9999.0)
+  match append_res.recorded_events()[0].data() {
+    @eventing.Payload::Json(Object(m)) => {
+      m["balance"] = Json::number(1.0)
+      match m.get("tags") {
+        Some(Array(a)) => a.push(Json::string("mutated-append-result"))
+        _ => fail("expected tags array")
+      }
+    }
+    _ => fail("expected JSON object payload")
+  }
+  let read1 = store.read_stream_sync(stream_id)
+  match read1[0].data() {
+    @eventing.Payload::Json(Object(m)) => {
+      m["balance"] = Json::number(2.0)
+      match m.get("tags") {
+        Some(Array(a)) => a.push(Json::string("mutated-read-result"))
+        _ => fail("expected tags array")
+      }
+    }
+    _ => fail("expected JSON object payload")
+  }
+  let retry_res = store.append_sync(stream_id, NoStream, [proposed])
+  match retry_res.recorded_events()[0].data() {
+    @eventing.Payload::Json(Object(m)) => m["balance"] = Json::number(3.0)
+    _ => fail("expected JSON object payload")
+  }
+  let expected = @eventing.Payload::Json({ "balance": 100, "tags": ["vip"] })
+  assert_eq(store.read_stream_sync(stream_id)[0].data(), expected)
+  assert_eq(retry_res.recorded_events()[0].data(), expected)
+}

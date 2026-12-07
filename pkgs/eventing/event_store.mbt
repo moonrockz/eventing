@@ -27,9 +27,17 @@ pub struct AppendResult {
 }
 
 ///|
+fn clone_stored_payload_events(
+  events : ReadOnlyArray[StoredEvent[Payload]],
+) -> ReadOnlyArray[StoredEvent[Payload]] {
+  events.map(event => event.map_data(payload => payload.clone()))
+}
+
+///|
 /// Construct an immutable `AppendResult`.
 ///
 /// Intended for `EventStore` implementations reporting committed stream coordinates.
+/// Defensively deep-copies JSON payloads in `recorded_events`.
 pub fn AppendResult::AppendResult(
   stream_id~ : StreamId,
   next_expected_version~ : StreamVersion?,
@@ -40,7 +48,7 @@ pub fn AppendResult::AppendResult(
     stream_id,
     next_expected_version,
     last_global_position,
-    recorded_events,
+    recorded_events: clone_stored_payload_events(recorded_events),
   }
 }
 
@@ -67,11 +75,11 @@ pub fn AppendResult::last_global_position(
 }
 
 ///|
-/// Return the immutable sequence of `StoredEvent[Payload]` records committed by this append.
+/// Return an isolated immutable sequence of `StoredEvent[Payload]` records committed by this append.
 pub fn AppendResult::recorded_events(
   self : AppendResult,
 ) -> ReadOnlyArray[StoredEvent[Payload]] {
-  self.recorded_events
+  clone_stored_payload_events(self.recorded_events)
 }
 
 ///|

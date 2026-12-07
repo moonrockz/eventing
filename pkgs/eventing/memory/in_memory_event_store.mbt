@@ -220,12 +220,18 @@ pub fn InMemoryEventStore::append_sync(
 
 ///|
 /// Synchronously read all events in `stream_id` in ascending `StreamVersion` order.
+///
+/// Returns freshly isolated `Payload` values so mutating nested JSON collections in the
+/// returned events cannot alter stored history.
 pub fn InMemoryEventStore::read_stream_sync(
   self : InMemoryEventStore,
   stream_id : @eventing.StreamId,
 ) -> ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]] {
   match self.streams.get(stream_id) {
-    Some(events) => ReadOnlyArray::from_array(events)
+    Some(events) =>
+      ReadOnlyArray::from_array(
+        events.map(event => event.map_data(payload => payload.clone())),
+      )
     None => []
   }
 }

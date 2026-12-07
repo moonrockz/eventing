@@ -1,4 +1,19 @@
 ///|
+fn clone_json(value : Json) -> Json {
+  match value {
+    Null | True | False | Number(_) | String(_) => value
+    Array(items) => Json::array(items.map(clone_json))
+    Object(entries) => {
+      let copy : Map[String, Json] = Map([])
+      for key, entry in entries {
+        copy[key] = clone_json(entry)
+      }
+      Json::object(copy)
+    }
+  }
+}
+
+///|
 /// Serialized event payload carrying either structured JSON or typed binary bytes.
 #derive(Eq, Debug)
 pub(all) enum Payload {
@@ -6,6 +21,16 @@ pub(all) enum Payload {
   Json(Json)
   /// An immutable binary payload paired with its validated `ContentType`.
   Binary(Bytes, content_type~ : ContentType)
+}
+
+///|
+/// Return a deep copy of this `Payload` with all nested JSON arrays and objects isolated from
+/// external mutation.
+pub fn Payload::clone(self : Payload) -> Payload {
+  match self {
+    Json(value) => Json(clone_json(value))
+    Binary(bytes, content_type~) => Binary(bytes, content_type~)
+  }
 }
 
 ///|
@@ -22,12 +47,15 @@ pub struct ProposedEvent {
 
 ///|
 /// Construct an immutable `ProposedEvent` from validated domain inputs.
+///
+/// Defensively deep-copies JSON payloads so later mutation of caller-owned collections
+/// cannot alter the event.
 pub fn ProposedEvent::ProposedEvent(
   event_id~ : EventId,
   event_type~ : EventType,
   payload~ : Payload,
 ) -> ProposedEvent {
-  ProposedEvent::{ event_id, event_type, payload, }
+  ProposedEvent::{ event_id, event_type, payload: payload.clone(), }
 }
 
 ///|
@@ -43,9 +71,9 @@ pub fn ProposedEvent::event_type(self : ProposedEvent) -> EventType {
 }
 
 ///|
-/// Return the serialized `Payload` of this proposed event.
+/// Return an isolated copy of the serialized `Payload` of this proposed event.
 pub fn ProposedEvent::payload(self : ProposedEvent) -> Payload {
-  self.payload
+  self.payload.clone()
 }
 
 ///|
@@ -125,4 +153,21 @@ pub fn[E] StoredEvent::recorded_at(self : StoredEvent[E]) -> Timestamp {
 /// Return the event payload or decoded domain event `E`.
 pub fn[E] StoredEvent::data(self : StoredEvent[E]) -> E {
   self.data
+}
+
+///|
+/// Return a new `StoredEvent[U]` with the same persistence coordinates and transformed data.
+pub fn[E, U] StoredEvent::map_data(
+  self : StoredEvent[E],
+  f : (E) -> U,
+) -> StoredEvent[U] {
+  StoredEvent::{
+    event_id: self.event_id,
+    stream_id: self.stream_id,
+    stream_version: self.stream_version,
+    global_position: self.global_position,
+    event_type: self.event_type,
+    recorded_at: self.recorded_at,
+    data: f(self.data),
+  }
 }
