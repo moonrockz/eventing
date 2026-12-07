@@ -7,8 +7,9 @@ pub struct InMemoryEventStore {
     @eventing.StreamId,
     Array[@eventing.StoredEvent[@eventing.Payload]],
   ]
+  priv stream_types : Map[@eventing.StreamId, @eventing.StreamType?]
   priv global_log : Array[@eventing.StoredEvent[@eventing.Payload]]
-  priv stream_event_ids : Map[@eventing.StreamId, Map[@eventing.EventId, Unit]]
+  priv known_event_ids : Map[@eventing.EventId, Unit]
 }
 
 ///|
@@ -19,8 +20,9 @@ pub fn InMemoryEventStore::InMemoryEventStore(
   InMemoryEventStore::{
     clock,
     streams: Map([]),
+    stream_types: Map([]),
     global_log: [],
-    stream_event_ids: Map([]),
+    known_event_ids: Map([]),
   }
 }
 
@@ -33,6 +35,21 @@ fn InMemoryEventStore::current_version(
     Some(events) =>
       match events.last() {
         Some(last) => Some(last.stream_version())
+        None => None
+      }
+    None => None
+  }
+}
+
+///|
+fn InMemoryEventStore::stream_last_global_position(
+  self : InMemoryEventStore,
+  stream_id : @eventing.StreamId,
+) -> @eventing.GlobalPosition? {
+  match self.streams.get(stream_id) {
+    Some(events) =>
+      match events.last() {
+        Some(last) => Some(last.global_position())
         None => None
       }
     None => None
@@ -61,6 +78,31 @@ fn check_batch_unique_ids(
       raise @eventing.EventStoreError::DuplicateEventId(stream_id~, event_id=id)
     }
     seen[id] = ()
+  }
+}
+
+///|
+fn resolve_existing_stream_type(
+  stream_id : @eventing.StreamId,
+  existing_type : @eventing.StreamType?,
+  supplied_type : @eventing.StreamType?,
+) -> @eventing.StreamType? raise @eventing.EventStoreError {
+  match (existing_type, supplied_type) {
+    (existing, None) => existing
+    (Some(existing), Some(supplied)) =>
+      if existing == supplied {
+        Some(existing)
+      } else {
+        raise @eventing.EventStoreError::InvalidStream(
+          stream_id~,
+          reason="stream already exists with a different StreamType",
+        )
+      }
+    (None, Some(_)) =>
+      raise @eventing.EventStoreError::InvalidStream(
+        stream_id~,
+        reason="stream already exists without a StreamType",
+      )
   }
 }
 
@@ -109,12 +151,16 @@ fn match_idempotent_retry(
 
 ///|
 /// Synchronously append a batch of `ProposedEvent` values to `stream_id` with optimistic
-/// concurrency checking.
+/// concurrency checking, idempotent `EventId` retry detection, and optional `StreamType` tagging.
+///
+/// When appending to an existing stream, omitting `stream_type` preserves the stream's existing
+/// `StreamType`, while supplying a different `StreamType` raises `EventStoreError::InvalidStream`.
 pub fn InMemoryEventStore::append_sync(
   self : InMemoryEventStore,
   stream_id : @eventing.StreamId,
   expected_version : @eventing.ExpectedVersion,
   events : ReadOnlyArray[@eventing.ProposedEvent],
+  stream_type? : @eventing.StreamType,
 ) -> @eventing.AppendResult raise @eventing.EventStoreError {
   check_batch_unique_ids(stream_id, events)
   let actual = self.current_version(stream_id)
@@ -122,6 +168,13 @@ pub fn InMemoryEventStore::append_sync(
     if self.streams.get(stream_id) is Some(existing) {
       if match_idempotent_retry(stream_id, expected_version, existing, events)
         is Some(result) {
+        let existing_type = match self.stream_types.get(stream_id) {
+          Some(st) => st
+          None => None
+        }
+        ignore(
+          resolve_existing_stream_type(stream_id, existing_type, stream_type),
+        )
         return result
       }
     }
@@ -131,23 +184,28 @@ pub fn InMemoryEventStore::append_sync(
       actual~,
     )
   }
+  let effective_stream_type = match actual {
+    Some(_) => {
+      let existing_type = match self.stream_types.get(stream_id) {
+        Some(st) => st
+        None => None
+      }
+      resolve_existing_stream_type(stream_id, existing_type, stream_type)
+    }
+    None => stream_type
+  }
   if events.is_empty() {
     return @eventing.AppendResult(
       stream_id~,
       next_expected_version=actual,
-      last_global_position=self.last_global_position(),
+      last_global_position=self.stream_last_global_position(stream_id),
       recorded_events=[],
     )
   }
-  if self.stream_event_ids.get(stream_id) is Some(known_ids) {
-    for event in events {
-      let id = event.event_id()
-      if known_ids.contains(id) {
-        raise @eventing.EventStoreError::DuplicateEventId(
-          stream_id~,
-          event_id=id,
-        )
-      }
+  for event in events {
+    let id = event.event_id()
+    if self.known_event_ids.contains(id) {
+      raise @eventing.EventStoreError::DuplicateEventId(stream_id~, event_id=id)
     }
   }
   let recorded_at = self.clock.now()
@@ -179,6 +237,7 @@ pub fn InMemoryEventStore::append_sync(
       @eventing.StoredEvent(
         event_id=event.event_id(),
         stream_id~,
+        stream_type?=effective_stream_type,
         stream_version=ver,
         global_position=pos,
         event_type=event.event_type(),
@@ -196,21 +255,14 @@ pub fn InMemoryEventStore::append_sync(
     None => {
       let created : Array[@eventing.StoredEvent[@eventing.Payload]] = []
       self.streams[stream_id] = created
-      created
-    }
-  }
-  let known_ids = match self.stream_event_ids.get(stream_id) {
-    Some(existing) => existing
-    None => {
-      let created : Map[@eventing.EventId, Unit] = Map([])
-      self.stream_event_ids[stream_id] = created
+      self.stream_types[stream_id] = effective_stream_type
       created
     }
   }
   for stored in planned {
     stream_events.push(stored)
     self.global_log.push(stored)
-    known_ids[stored.event_id()] = ()
+    self.known_event_ids[stored.event_id()] = ()
   }
   @eventing.AppendResult(
     stream_id~,
@@ -221,21 +273,113 @@ pub fn InMemoryEventStore::append_sync(
 }
 
 ///|
-/// Synchronously read all events in `stream_id` in ascending `StreamVersion` order.
+/// Synchronously read events in `stream_id` according to `options` (`Forward` or `Backward`,
+/// optional inclusive `from_version`, and optional `batch_size`).
 ///
 /// Returns freshly isolated `Payload` values so mutating nested JSON collections in the
 /// returned events cannot alter stored history.
 pub fn InMemoryEventStore::read_stream_sync(
   self : InMemoryEventStore,
   stream_id : @eventing.StreamId,
+  options~ : @eventing.ReadStreamOptions = @eventing.ReadStreamOptions(),
 ) -> ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]] {
-  match self.streams.get(stream_id) {
-    Some(events) =>
-      ReadOnlyArray::from_array(
-        events.map(event => event.map_data(payload => payload.clone())),
-      )
-    None => []
+  guard self.streams.get(stream_id) is Some(events) else { return [] }
+  let len = events.length()
+  if len == 0 {
+    return []
   }
+  let len_64 = len.to_int64()
+  let limit = match options.batch_size() {
+    Some(batch_size) => batch_size.to_int()
+    None => len
+  }
+  match options.direction() {
+    Forward => {
+      let start_idx = match options.from_version() {
+        None => 0
+        Some(from_ver) => {
+          let v_64 = from_ver.to_int64()
+          if v_64 > len_64 {
+            return []
+          }
+          (v_64 - 1L).to_int()
+        }
+      }
+      let remaining = len - start_idx
+      let count = if limit < remaining { limit } else { remaining }
+      let out : Array[@eventing.StoredEvent[@eventing.Payload]] = []
+      for i in 0..<count {
+        out.push(events[start_idx + i].map_data(payload => payload.clone()))
+      }
+      ReadOnlyArray::from_array(out)
+    }
+    Backward => {
+      let start_idx = match options.from_version() {
+        None => len - 1
+        Some(from_ver) => {
+          let v_64 = from_ver.to_int64()
+          if v_64 >= len_64 {
+            len - 1
+          } else {
+            (v_64 - 1L).to_int()
+          }
+        }
+      }
+      let available = start_idx + 1
+      let count = if limit < available { limit } else { available }
+      let out : Array[@eventing.StoredEvent[@eventing.Payload]] = []
+      for i in 0..<count {
+        out.push(events[start_idx - i].map_data(payload => payload.clone()))
+      }
+      ReadOnlyArray::from_array(out)
+    }
+  }
+}
+
+///|
+/// Synchronously read events from the global log in strictly increasing `GlobalPosition` order
+/// according to `options` (optional exclusive `after_position`, optional `stream_type` filter,
+/// and optional `batch_size`).
+///
+/// Returns freshly isolated `Payload` values so mutating nested JSON collections in the
+/// returned events cannot alter stored history.
+pub fn InMemoryEventStore::read_all_sync(
+  self : InMemoryEventStore,
+  options~ : @eventing.ReadAllOptions = @eventing.ReadAllOptions(),
+) -> ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]] {
+  let len = self.global_log.length()
+  if len == 0 {
+    return []
+  }
+  let len_64 = len.to_int64()
+  let start_idx = match options.after_position() {
+    None => 0
+    Some(pos) => {
+      let pos_64 = pos.to_int64()
+      if pos_64 >= len_64 {
+        return []
+      }
+      pos_64.to_int()
+    }
+  }
+  let stream_type_filter = options.stream_type()
+  let limit = match options.batch_size() {
+    Some(batch_size) => Some(batch_size.to_int())
+    None => None
+  }
+  let out : Array[@eventing.StoredEvent[@eventing.Payload]] = []
+  for i in start_idx..<len {
+    if limit is Some(max_count) && out.length() >= max_count {
+      break
+    }
+    let event = self.global_log[i]
+    if stream_type_filter is Some(expected_type) &&
+      event.stream_type() != Some(expected_type) {
+      continue
+    }
+    out.push(event.map_data(payload => payload.clone()))
+  }
+  ReadOnlyArray::from_array(out)
 }
 
 ///|
@@ -253,16 +397,26 @@ pub impl @eventing.EventStore for InMemoryEventStore with fn append(
   stream_id,
   expected_version,
   events,
+  stream_type~,
 ) {
-  self.append_sync(stream_id, expected_version, events)
+  self.append_sync(stream_id, expected_version, events, stream_type?)
 }
 
 ///|
 pub impl @eventing.EventStore for InMemoryEventStore with fn read_stream(
   self,
   stream_id,
+  options~,
 ) {
-  self.read_stream_sync(stream_id)
+  self.read_stream_sync(stream_id, options~)
+}
+
+///|
+pub impl @eventing.EventStore for InMemoryEventStore with fn read_all(
+  self,
+  options~,
+) {
+  self.read_all_sync(options~)
 }
 
 ///|

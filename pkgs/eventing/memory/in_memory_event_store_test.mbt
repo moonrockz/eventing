@@ -109,8 +109,8 @@ async fn[S : @eventing.EventStore] append_and_read_via_trait(
   ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]],
   @eventing.StreamVersion?,
 ) raise @eventing.EventStoreError {
-  let result = store.append(stream_id, expected, events)
-  let read = store.read_stream(stream_id)
+  let result = store.append(stream_id, expected, events, stream_type=None)
+  let read = store.read_stream(stream_id, options=@eventing.ReadStreamOptions())
   let version = store.stream_version(stream_id)
   (result, read, version)
 }

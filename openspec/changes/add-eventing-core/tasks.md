@@ -39,9 +39,9 @@ Bead: `eventing-igf.4`
 
 Bead: `eventing-igf.5`
 
-- [ ] 5.1 Complete open async `EventStore`, `CheckpointStore`, and `SnapshotStore` traits, `AppendResult`, `ReadStreamOptions`, `ReadAllOptions`, `Snapshot`, and `EventStoreError` (`ConcurrencyConflict`, `DuplicateEventId`, `CodecError`, `InvalidStream`, `StorageError`) in `pkgs/eventing/` with doc comments; verify `mise run lint` confirms zero external dependencies and clean interfaces.
-- [ ] 5.2 Complete `InMemoryEventStore`, `InMemoryCheckpointStore`, and `InMemorySnapshotStore` in `pkgs/eventing/memory/` exposing both synchronous methods and async trait implementations with atomic optimistic concurrency, `EventId` idempotent retry and duplicate rejection, `Forward`/`Backward` stream reads, `read_all` global ordering and `StreamType` filtering, explicit `Clock` timestamping, and immutability isolation; verify sync and async unit tests pass on all four targets.
-- [ ] 5.3 Add runnable `mbt check` examples in `pkgs/eventing/memory/README.mbt.md`, update `pkg.generated.mbti` files, and verify `mise run check` passes.
+- [x] 5.1 Complete open async `EventStore`, `CheckpointStore`, and `SnapshotStore` traits, `AppendResult`, `ReadStreamOptions`, `ReadAllOptions`, `Snapshot`, and `EventStoreError` (`ConcurrencyConflict`, `DuplicateEventId`, `CodecError`, `InvalidStream`, `StorageError`) in `pkgs/eventing/` with doc comments; verify `mise run lint` confirms zero external dependencies and clean interfaces.
+- [x] 5.2 Complete `InMemoryEventStore`, `InMemoryCheckpointStore`, and `InMemorySnapshotStore` in `pkgs/eventing/memory/` exposing both synchronous methods and async trait implementations with atomic optimistic concurrency, `EventId` idempotent retry and duplicate rejection, `Forward`/`Backward` stream reads, `read_all` global ordering and `StreamType` filtering, explicit `Clock` timestamping, and immutability isolation; verify sync and async unit tests pass on all four targets.
+- [x] 5.3 Add runnable `mbt check` examples in `pkgs/eventing/memory/README.mbt.md`, update `pkg.generated.mbti` files, and verify `mise run check` passes.
 
 ## 6. DeciderRunner and Live and Checkpointed catch-up projection runners
 
