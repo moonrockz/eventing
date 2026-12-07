@@ -98,18 +98,21 @@ CREATE TABLE IF NOT EXISTS "banking"."eventing_events" (
   stream_version  BIGINT NOT NULL CHECK (stream_version >= 1),
   event_type      TEXT NOT NULL,
   schema_version  INTEGER NOT NULL CHECK (schema_version >= 1),
+  payload_kind    TEXT NOT NULL CHECK (payload_kind IN ('jsonb', 'json_raw', 'binary')),
   data            JSONB NULL,
   data_binary     BYTEA NULL,
   content_type    TEXT NULL,
   correlation_id  TEXT NULL,
   causation_id    TEXT NULL,
   metadata        JSONB NOT NULL DEFAULT '{}'::jsonb,
+  metadata_raw    BYTEA NULL,
   timestamp       TIMESTAMPTZ NOT NULL,
   CONSTRAINT uq_eventing_events_stream_version UNIQUE (stream_id, stream_version),
   CONSTRAINT uq_eventing_events_stream_event_id UNIQUE (stream_id, event_id),
   CONSTRAINT ck_eventing_events_payload CHECK (
-    (data IS NOT NULL AND data_binary IS NULL AND content_type IS NULL) OR
-    (data IS NULL AND data_binary IS NOT NULL AND content_type IS NOT NULL)
+    (payload_kind = 'jsonb'    AND data IS NOT NULL AND data_binary IS NULL AND content_type IS NULL) OR
+    (payload_kind = 'json_raw' AND data IS NULL AND data_binary IS NOT NULL AND content_type IS NULL) OR
+    (payload_kind = 'binary'   AND data IS NULL AND data_binary IS NOT NULL AND content_type IS NOT NULL)
   )
 );
 
@@ -127,20 +130,22 @@ CREATE TABLE IF NOT EXISTS "banking"."eventing_snapshots" (
   stream_id       TEXT PRIMARY KEY,
   stream_version  BIGINT NOT NULL CHECK (stream_version >= 1),
   schema_version  INTEGER NOT NULL CHECK (schema_version >= 1),
+  payload_kind    TEXT NOT NULL CHECK (payload_kind IN ('jsonb', 'json_raw', 'binary')),
   data            JSONB NULL,
   data_binary     BYTEA NULL,
   content_type    TEXT NULL,
   recorded_at     TIMESTAMPTZ NOT NULL,
   CONSTRAINT ck_eventing_snapshots_payload CHECK (
-    (data IS NOT NULL AND data_binary IS NULL AND content_type IS NULL) OR
-    (data IS NULL AND data_binary IS NOT NULL AND content_type IS NOT NULL)
+    (payload_kind = 'jsonb'    AND data IS NOT NULL AND data_binary IS NULL AND content_type IS NULL) OR
+    (payload_kind = 'json_raw' AND data IS NULL AND data_binary IS NOT NULL AND content_type IS NULL) OR
+    (payload_kind = 'binary'   AND data IS NULL AND data_binary IS NOT NULL AND content_type IS NOT NULL)
   )
 );
 ```
 
 Design notes on the schema:
 - **No redundant derived columns:** `stream_type` is stored once on `eventing_streams` (set on stream creation and preserved across appends) so `eventing_events` and `eventing_streams` can never contradict each other; `read_all` joins `eventing_events e JOIN eventing_streams s ON s.stream_id = e.stream_id` to project `stream_type` and filter by `StreamType`.
-- **Payload union invariant in SQL:** `ck_eventing_events_payload` and `ck_eventing_snapshots_payload` mirror `Payload::Json(Json)` vs `Payload::Binary(Bytes, content_type~)` directly in PostgreSQL, keeping native `JSONB` queryability on `data` while supporting arbitrary binary payloads losslessly.
+- **Lossless payload union invariant in SQL:** `payload_kind` paired with `ck_eventing_events_payload` and `ck_eventing_snapshots_payload` mirrors `Payload::Json(Json)` vs `Payload::Binary(Bytes, content_type~)` directly in PostgreSQL. Standard JSON payloads (containing no NUL code point `U+0000`) store natively in `data JSONB` (`payload_kind = 'jsonb'`) for full PostgreSQL `JSONB` indexing and `?`/`?|`/`?&` queries; valid RFC 8259 `Payload::Json` values containing `\u0000` (which PostgreSQL `JSONB` explicitly rejects) store their exact UTF-8 JSON bytes in `data_binary BYTEA` with `payload_kind = 'json_raw'` and decode back into `Payload::Json` losslessly. Similarly, `metadata_raw BYTEA NULL` provides a lossless UTF-8 JSON fallback only when custom `EventMetadata` strings contain `U+0000`, keeping `metadata JSONB` native in the normal case.
 - **Explicit `Clock` timestamps:** `timestamp` and `recorded_at` are passed as millisecond epoch parameters converted via `to_timestamp($ms / 1000.0)` and read back as `CAST(FLOOR(EXTRACT(EPOCH FROM timestamp) * 1000) AS BIGINT)` so `Timestamp` round-trips deterministically across timezones without depending on database `now()`.
 - **Idempotent `PgSchemaBootstrap::ensure_schema(pool, config)`:** Executes all `CREATE SCHEMA IF NOT EXISTS`, `CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`, and `CREATE OR REPLACE FUNCTION` statements inside a bootstrap transaction guarded by a schema-migration advisory lock (`pg_advisory_xact_lock`) so concurrent app startups never race on DDL.
 
@@ -153,28 +158,31 @@ Design notes on the schema:
 **Decision:** Install an idempotent PL/pgSQL routine `<schema>.<prefix>append_events(...)` (created by `ensure_schema`) invoked in a single `SELECT ... FROM <schema>.<prefix>append_events(...)` roundtrip, paired with structured `SQLSTATE 23505` defense-in-depth in MoonBit:
 
 1. **Pre-flight pure check (zero roundtrips):** Scan the incoming `ReadOnlyArray[ProposedEvent]` in MoonBit for duplicate `EventId`s. If duplicates exist inside the batch, raise `EventStoreError::DuplicateEventId` immediately before touching PostgreSQL.
-2. **Single-roundtrip atomic PL/pgSQL execution:** The routine receives `stream_id`, `stream_type`, `expected_kind` (`'any' | 'no_stream' | 'stream_exists' | 'exact'`), `expected_version`, `recorded_at_ms`, parallel typed arrays for the batch (`event_ids TEXT[]`, `event_types TEXT[]`, `schema_versions INT[]`, `data_jsons JSONB[]`, `data_binaries BYTEA[]`, `content_types TEXT[]`, `correlation_ids TEXT[]`, `causation_ids TEXT[]`, `metadatas JSONB[]`), and optional `notify_channel TEXT`:
-   - Locks or creates the stream row:
+2. **Single-roundtrip atomic PL/pgSQL execution:** The routine receives `stream_id`, `stream_type`, `expected_kind` (`'any' | 'no_stream' | 'stream_exists' | 'exact'`), `expected_version`, `recorded_at_ms`, parallel typed arrays for the batch (`event_ids TEXT[]`, `event_types TEXT[]`, `schema_versions INT[]`, `payload_kinds TEXT[]`, `data_jsons JSONB[]`, `data_binaries BYTEA[]`, `content_types TEXT[]`, `correlation_ids TEXT[]`, `causation_ids TEXT[]`, `metadatas JSONB[]`, `metadata_raws BYTEA[]`), and optional `notify_channel TEXT`:
+   - Locks or creates the stream row without aborting active transactions on first-append races:
      - Attempts `SELECT version, is_archived, stream_type FROM streams WHERE stream_id = p_stream_id FOR UPDATE`.
-     - If absent and `expected_kind = 'any'` and batch is non-empty, executes a bounded upsert-lock loop (`INSERT INTO streams (stream_id, stream_type, version, is_archived, created_at, updated_at) VALUES (...) ON CONFLICT (stream_id) DO NOTHING; SELECT version, is_archived, stream_type FROM streams WHERE stream_id = p_stream_id FOR UPDATE`) so two concurrent `Any` writers on an absent stream serialize cleanly in one roundtrip and both append sequentially without `ConcurrencyConflict`.
-     - If absent and `expected_kind = 'no_stream'` and batch is non-empty, inserts `(stream_id, stream_type, version = 0, ...)` (if another transaction inserted concurrently, `SQLSTATE 23505` triggers the MoonBit structured conflict handler below).
+     - If absent and `expected_kind IN ('any', 'no_stream')` and batch is non-empty, executes a bounded upsert-lock loop (`INSERT INTO streams (stream_id, stream_type, version, is_archived, created_at, updated_at) VALUES (...) ON CONFLICT (stream_id) DO NOTHING; SELECT version, is_archived, stream_type FROM streams WHERE stream_id = p_stream_id FOR UPDATE`). Because committed streams always have `version >= 1` (empty batches never insert into `streams`), `version = 0` identifies a newly created placeholder row in this transaction, whereas `version >= 1` means a concurrent writer won creation—so `'any'` appends cleanly against `version`, while `'no_stream'` falls directly into the normal idempotent-prefix vs `'conflict'` branch without aborting an enclosing transaction!
    - **Archive check:** If `is_archived = TRUE`, returns status `'archived'` -> mapped directly to `EventStoreError::InvalidStream(stream_id~, reason="stream is archived")`.
    - **ExpectedVersion check + idempotent retry detection:**
-     - Computes whether `expected_kind` matches current `version` (for absent stream, `current_version IS NULL`).
+     - Computes whether `expected_kind` matches current `version` (for absent stream or newly created placeholder `version = 0`, stream had no prior events).
      - On mismatch for `no_stream` (expected start `1`) or `exact(v)` (expected start `v + 1`) when `array_length(event_ids, 1) > 0`: compares the committed `event_id` slice at `stream_version BETWEEN start_v AND start_v + batch_len - 1` ordered by `stream_version`. If the ordered `event_id` arrays are identical, returns `status = 'idempotent'` along with the existing `(seq_id, stream_version, timestamp)` rows (and does NOT emit `pg_notify` or run inline projections!).
      - Otherwise returns `status = 'conflict'` with `actual_version` -> mapped directly to `EventStoreError::ConcurrencyConflict(stream_id~, expected~, actual~)`.
    - **Empty batch short-circuit:** If `events` is empty and `ExpectedVersion` matched, returns `status = 'ok'` with zero rows without advancing `BIGSERIAL` or modifying `streams`.
    - **Duplicate `EventId` check:** Checks whether any incoming `event_id` already exists in `events` for `stream_id`. If found, returns `status = 'duplicate_event_id'` with the colliding `event_id` -> mapped directly to `EventStoreError::DuplicateEventId(stream_id~, event_id~)`.
    - **Assign `xid8` before sequence allocation:** Calls `PERFORM pg_current_xact_id()` before inserting into `events` so every transaction that allocates a `BIGSERIAL` `seq_id` is guaranteed to already hold a real `xid8` strictly less than `pg_snapshot_xmax` of any later reader snapshot (required by [GAP-1](#gap-1-sequence-gap-aware-catch-up-watermark-tracking-for-bigserial-writers-call)).
    - **Atomic insert with `RETURNING`:** Inserts all batch rows in order via `INSERT INTO events (...) SELECT ... FROM unnest(...) WITH ORDINALITY RETURNING seq_id, stream_version`, updates `streams.version = base_version + batch_len` and `updated_at`, optionally emits `PERFORM pg_notify(notify_channel, jsonb_build_object(...)::text)` when `notify_channel IS NOT NULL` (and when inline projections are not deferring notify until after inline hooks), and returns `status = 'ok'` plus every assigned `(seq_id, stream_version)`.
-3. **Structured `SQLSTATE 23505` race normalization (defense-in-depth):** Two simultaneous writers on a brand-new stream `"account-42"` can race on `INSERT INTO streams` before `FOR UPDATE` locks a row, producing `moonpostgres`'s observed `DbError::Server` with `kind == Integrity`, `sqlstate == Some("23505")`, and `code == None`. When the adapter catches `DbError::Server` matching those exact structured fields (NEVER inspecting `message` text):
-   - For `ExpectedVersion::Any`: checks whether any incoming `EventId` already exists on `stream_id` (if so, raises `EventStoreError::DuplicateEventId`), and otherwise retries `append_events` (locking the newly committed stream row and appending against its current version, up to a bounded race-retry cap) so `Any` never falsely fails with `ConcurrencyConflict`.
-   - For `ExpectedVersion::NoStream` and `ExpectedVersion::Exact(v)`: queries the committed stream rows starting at the expected start version (`1` for `NoStream`, `v + 1` for `Exact(v)`):
-     - If the committed `EventId` slice matches the batch in order -> returns the original `AppendResult` (idempotent retry!).
-     - Else if any incoming `EventId` already exists on `stream_id` -> raises `EventStoreError::DuplicateEventId`.
-     - Else -> raises `EventStoreError::ConcurrencyConflict(stream_id~, expected~, actual~)` with the observed stream version!
-   - For `ExpectedVersion::StreamExists`: checks whether any incoming `EventId` already exists on `stream_id` (raising `EventStoreError::DuplicateEventId`), else raises `EventStoreError::ConcurrencyConflict` if the stream is absent or retries if another writer created it concurrently.
-   - Non-`23505` `DbError` values map to `EventStoreError::StorageError` (preserving structured diagnostic metadata).
+3. **Structured `SQLSTATE 23505` race normalization with transaction recovery (defense-in-depth):** If a `UNIQUE` violation ever escapes `append_events` (for example from a concurrent external writer), `moonpostgres` surfaces `DbError::Server` with `kind == Integrity`, `sqlstate == Some("23505")`, and `code == None`. Because an error inside `BEGIN ... COMMIT` puts a PostgreSQL transaction into the aborted state (causing `SQLSTATE 25P02` on any subsequent query), the adapter MUST recover the transaction state first before inspecting stream state or retrying:
+   - **Autocommit mode (no inline projections, no outer transaction):** No transaction is aborted; proceed directly to inspection/retry.
+   - **Store-owned transaction (inline projections enabled):** Execute `ROLLBACK` immediately so the aborted transaction (and any unpersisted work) is cleared, then run post-conflict inspection on a clean connection or retry `ExpectedVersion::Any` in a fresh transaction.
+   - **Caller-owned transaction (`with_transaction` / `append_in_tx`):** Wrap the `append_events` call with `SAVEPOINT eventing_append_sp` (and `RELEASE SAVEPOINT eventing_append_sp` on success). On `SQLSTATE 23505`, execute `ROLLBACK TO SAVEPOINT eventing_append_sp` (and `RELEASE SAVEPOINT eventing_append_sp`) so the caller's outer transaction remains healthy and un-aborted for post-conflict inspection or `Any` retry!
+   - After transaction recovery, inspect strictly via structured `kind == Integrity && sqlstate == Some("23505") && code == None` (NEVER inspecting `message` text):
+     - For `ExpectedVersion::Any`: checks whether any incoming `EventId` already exists on `stream_id` (if so, raises `EventStoreError::DuplicateEventId`), and otherwise retries `append_events` (locking the newly committed stream row and appending against its current version, up to a bounded race-retry cap) so `Any` never falsely fails with `ConcurrencyConflict`.
+     - For `ExpectedVersion::NoStream` and `ExpectedVersion::Exact(v)`: queries the committed stream rows starting at the expected start version (`1` for `NoStream`, `v + 1` for `Exact(v)`):
+       - If the committed `EventId` slice matches the batch in order -> returns the original `AppendResult` (idempotent retry!).
+       - Else if any incoming `EventId` already exists on `stream_id` -> raises `EventStoreError::DuplicateEventId`.
+       - Else -> raises `EventStoreError::ConcurrencyConflict(stream_id~, expected~, actual~)` with the observed stream version!
+     - For `ExpectedVersion::StreamExists`: checks whether any incoming `EventId` already exists on `stream_id` (raising `EventStoreError::DuplicateEventId`), else raises `EventStoreError::ConcurrencyConflict` if the stream is absent or retries if another writer created it concurrently.
+   - Non-`23505` `DbError` values roll back any store-owned transaction (or caller savepoint) and map to `EventStoreError::StorageError` (preserving structured diagnostic metadata).
 
 **Alternatives considered:** Multi-roundtrip client-side `SELECT` + loop of `INSERT` statements (adds N+1 network roundtrips per batch and widens race windows), or matching constraint names inside `DbError::Server.message` (fragile and forbidden by `CODING_STANDARDS.md`). Rejected both.
 

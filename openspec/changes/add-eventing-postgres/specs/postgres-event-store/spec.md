@@ -54,6 +54,10 @@ The PostgreSQL `EventStore` SHALL implement `read_stream` (`Forward` and `Backwa
 - **WHEN** a caller appends one event carrying `Payload::Json` and one event carrying `Payload::Binary` with a `ContentType`, `CorrelationId`, `CausationId`, and custom metadata entries using an injected `Clock`
 - **THEN** reading the stream returns identical `Payload`, `EventMetadata`, `SchemaVersion`, and `Timestamp` values
 
+#### Scenario: JSON payloads containing NUL escapes round-trip losslessly as Payload::Json
+- **WHEN** a caller persists an event or snapshot carrying a valid `Payload::Json` string containing `\u0000`
+- **THEN** the store persists it via the `'json_raw'` fallback without PostgreSQL JSONB rejection and decodes it back as the exact `Payload::Json` value
+
 #### Scenario: Global log read_all filters by StreamType in strict seq_id order
 - **WHEN** events are appended across streams of `StreamType` `"account"` and `"ledger"` and `read_all` filters by `"account"` with a `BatchSize`
 - **THEN** paginated `read_all` calls return only `"account"` events in strictly increasing `GlobalPosition` order with no duplicates

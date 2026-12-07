@@ -41,3 +41,7 @@ The store SHALL expose a typed `PgTx` transaction handle for inline projections 
 #### Scenario: Inline projection executes mixed positional parameters and JSONB operators
 - **WHEN** an inline projection runs `UPDATE account_balances SET balance = $1 WHERE metadata ? $2` through `PgTx`
 - **THEN** PostgreSQL binds `$1` and `$2` as parameters and evaluates `?` as the JSONB key-existence operator without placeholder corruption
+
+#### Scenario: Concurrent first-append race with inline projections avoids aborted-transaction errors
+- **WHEN** two concurrent callers append to an absent stream while inline projections are registered (or inside `with_transaction`)
+- **THEN** unique-violation recovery rolls back or restores its savepoint before post-conflict inspection or `Any` retry so callers receive clean `AppendResult` or `EventStoreError::ConcurrencyConflict` without `SQLSTATE 25P02` errors and without preserving aborted writes

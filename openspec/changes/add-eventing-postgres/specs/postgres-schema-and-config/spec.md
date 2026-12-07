@@ -34,7 +34,7 @@ When schema initialization runs against a PostgreSQL database, the system SHALL 
 
 #### Scenario: Events and snapshots enforce mutually exclusive payload columns
 - **WHEN** a row is inserted into the events or snapshots table
-- **THEN** database check constraints accept either a non-null JSONB `data` column or a non-null `data_binary` and `content_type` pair, and reject rows with neither or both populated
+- **THEN** database check constraints accept only valid `payload_kind` combinations (`'jsonb'` with non-null JSONB `data`, `'json_raw'` with non-null `data_binary` and null `content_type` for JSON values containing `\u0000`, or `'binary'` with non-null `data_binary` and `content_type`) and reject inconsistent rows
 
 ### Requirement: JSONB operator escaping for moonpostgres query translation
 When SQL text using PostgreSQL positional parameters (`$1`, `$2`, ...) and JSONB existence operators (`?`, `?|`, `?&`) is prepared for `moonpostgres`, the system SHALL escape unquoted JSONB operators as `??`, `??|`, and `??&` while preserving positional parameter placeholders, string literals, and dollar-quoted blocks verbatim, and SHALL provide a typed query builder separating SQL fragments from bind parameters.
