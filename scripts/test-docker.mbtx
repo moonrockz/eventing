@@ -1,0 +1,454 @@
+----
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/process",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/core/env",
+}
+----
+
+///|
+/// Run Docker/testcontainers integration test packages on the native target.
+///
+/// Discovers every workspace package whose `moon.pkg` contains the exact marker line
+/// `// Needs a Docker Engine` and supports the `native` target.
+///
+/// When a Docker Engine is unavailable:
+/// - If `EVENTING_REQUIRE_DOCKER=true` (as in CI): prints an error and exits with code `1`.
+/// - Otherwise: prints an explicit skip notice and exits with code `0` without fabricating a pass.
+///
+/// Usage: `mise run test:docker [-- <package>...]`, or
+/// `moonx scripts/toolchain.mbtx scripts/test-docker.mbtx [<package>...]`.
+/// Exit codes: `0` on pass or local skip, `1` on failure, `2` on usage error.
+
+///|
+let usage : String = "Usage: test-docker.mbtx [<package>...]"
+
+///|
+let docker_marker : String = "// Needs a Docker Engine"
+
+///|
+let require_docker_env : String = "EVENTING_REQUIRE_DOCKER"
+
+///|
+#derive(Eq, Debug)
+enum DockerPolicy {
+  Required
+  SkipWhenUnavailable
+}
+
+///|
+#derive(Eq, Debug)
+enum DockerTaskArgs {
+  RunAll
+  RunSelected(Array[String])
+}
+
+///|
+#derive(Eq, Debug)
+enum DockerAvailability {
+  Available
+  Unavailable(String)
+}
+
+///|
+#derive(Eq, Debug)
+enum RunDecision {
+  RunPackages(Array[String])
+  SkipUnavailable(String, Int32)
+  FailRequired(String)
+  FailNoPackages
+}
+
+///|
+#derive(Eq, Debug)
+suberror DockerTaskError {
+  InvalidUsage(String)
+  InvalidRequireDockerFlag(String)
+}
+
+///|
+fn parse_docker_policy(raw : String?) -> DockerPolicy raise DockerTaskError {
+  match raw {
+    None => SkipWhenUnavailable
+    Some(value) =>
+      match value.trim().to_lower() {
+        "" | "false" | "0" => SkipWhenUnavailable
+        "true" | "1" => Required
+        _ => raise InvalidRequireDockerFlag(value)
+      }
+  }
+}
+
+///|
+fn parse_args(args : ArrayView[String]) -> DockerTaskArgs raise DockerTaskError {
+  if args.is_empty() {
+    return RunAll
+  }
+  let selected = []
+  for arg in args {
+    let trimmed = arg.trim().to_owned()
+    if trimmed.is_empty() || trimmed.has_prefix("-") {
+      raise InvalidUsage("Unknown argument '\{arg}'. \{usage}")
+    }
+    let normalized = if trimmed.has_prefix("./") && trimmed.length() > 2 {
+      trimmed[2:].to_owned()
+    } else {
+      trimmed
+    }
+    selected.push(normalized)
+  }
+  RunSelected(selected)
+}
+
+///|
+/// Active workspace members from `moon.work`, excluding the package-less workspace root.
+fn members(work : String) -> Array[String] {
+  let paths = []
+  for line in work.split("\n") {
+    let line = line.trim_start()
+    guard line.has_prefix("\"") else { continue }
+    guard line[1:].find("\"") is Some(end) else { continue }
+    let path = line[1:1 + end].to_owned()
+    let path = if path.has_prefix("./") { path[2:].to_owned() } else { path }
+    if path != "." && !path.is_empty() {
+      paths.push(path)
+    }
+  }
+  paths
+}
+
+///|
+/// Whether a package's `supported_targets` allows `target`.
+fn supports(config : String, target : String) -> Bool {
+  for line in config.split("\n") {
+    let line = line.trim_start()
+    guard line.has_prefix("supported_targets") else { continue }
+    guard line.find("\"") is Some(start) &&
+      line.rev_find("\"") is Some(end) &&
+      end > start else {
+      return false
+    }
+    return line[start + 1:end].split("+").any(t => t == target)
+  }
+  true
+}
+
+///|
+/// Whether a package's `moon.pkg` carries the exact Docker marker line.
+fn needs_docker(config : String) -> Bool {
+  config.split("\n").any(line => line.trim() == docker_marker)
+}
+
+///|
+fn decide_run(
+  discovered : Array[String],
+  availability : DockerAvailability,
+  policy : DockerPolicy,
+) -> RunDecision {
+  match availability {
+    Unavailable(reason) =>
+      match policy {
+        Required => FailRequired(reason)
+        SkipWhenUnavailable => SkipUnavailable(reason, discovered.length())
+      }
+    Available =>
+      if discovered.is_empty() {
+        FailNoPackages
+      } else {
+        RunPackages(discovered)
+      }
+  }
+}
+
+///|
+/// Recursively find every native-compatible package marked with `// Needs a Docker Engine`.
+async fn discover_docker_packages(dir : String, out : Array[String]) -> Unit {
+  let manifest = "\{dir}/moon.pkg"
+  if @fs.exists(manifest) {
+    let config = @fs.read_file(manifest).text()
+    if needs_docker(config) && supports(config, "native") {
+      out.push(dir)
+    }
+  }
+  let entries = @fs.readdir(dir)
+  entries.sort()
+  for entry in entries {
+    guard !entry.has_prefix(".") && entry != "_build" && entry != "node_modules" else {
+      continue
+    }
+    let path = "\{dir}/\{entry}"
+    if @fs.kind(path) is Directory {
+      discover_docker_packages(path, out)
+    }
+  }
+}
+
+///|
+fn first_non_empty_line(text : String) -> String? {
+  for line in text.split("\n") {
+    let trimmed = line.trim().to_owned()
+    if !trimmed.is_empty() {
+      return Some(trimmed)
+    }
+  }
+  None
+}
+
+///|
+async fn check_docker() -> DockerAvailability {
+  let (code, out, err) = @process.collect_output("docker", ["info"]) catch {
+    error => return Unavailable("cannot start docker CLI: \{error}")
+  }
+  if code == 0 {
+    Available
+  } else {
+    let detail = match first_non_empty_line(err.text()) {
+      Some(line) => line
+      None =>
+        match first_non_empty_line(out.text()) {
+          Some(line) => line
+          None => "docker info exited with code \{code}"
+        }
+    }
+    Unavailable(detail)
+  }
+}
+
+///|
+async fn run_native_tests(paths : Array[String]) -> Int32 {
+  let args = ["test"]
+  args.append(paths)
+  args.push("--target")
+  args.push("native")
+  @process.run("moon", args, stdout=@stdio.stdout, stderr=@stdio.stderr)
+}
+
+///|
+async fn main {
+  let parsed_args = parse_args(@env.args()[1:]) catch {
+    InvalidUsage(message) => {
+      eprintln("❌ \{message}")
+      @env.exit(2)
+      return
+    }
+    InvalidRequireDockerFlag(value) => {
+      eprintln("❌ Invalid flag value '\{value}'")
+      @env.exit(2)
+      return
+    }
+  }
+  let policy = parse_docker_policy(@env.get_env_var(require_docker_env)) catch {
+    InvalidRequireDockerFlag(value) => {
+      eprintln(
+        "❌ Invalid \{require_docker_env}='\{value}' (expected 'true' or 'false').",
+      )
+      @env.exit(2)
+      return
+    }
+    InvalidUsage(message) => {
+      eprintln("❌ \{message}")
+      @env.exit(2)
+      return
+    }
+  }
+  let discovered = []
+  for module_path in members(@fs.read_file("moon.work").text()) {
+    discover_docker_packages(module_path, discovered)
+  }
+  let selected = match parsed_args {
+    RunAll => discovered
+    RunSelected(paths) => {
+      for path in paths {
+        if !discovered.contains(path) {
+          eprintln(
+            "❌ '\{path}' is not a native package marked with '\{docker_marker}'.",
+          )
+          @env.exit(2)
+          return
+        }
+      }
+      paths
+    }
+  }
+  let availability = check_docker()
+  match decide_run(selected, availability, policy) {
+    SkipUnavailable(reason, count) => {
+      println(
+        "SKIP: Docker Engine unavailable (\{reason}); skipping \{count} Docker test package(s). Set \{require_docker_env}=true to fail instead.",
+      )
+      return
+    }
+    FailRequired(reason) => {
+      eprintln(
+        "❌ Docker Engine is required (\{require_docker_env}=true) but unavailable: \{reason}",
+      )
+      @env.exit(1)
+      return
+    }
+    FailNoPackages => {
+      eprintln("❌ No native packages marked '\{docker_marker}' were found.")
+      @env.exit(1)
+      return
+    }
+    RunPackages(paths) => {
+      println(
+        "🐳 Running Docker tests on native (\{paths.length()} package(s))...",
+      )
+      let code = run_native_tests(paths)
+      if code != 0 {
+        eprintln("❌ Docker tests failed.")
+        @env.exit(if code > 0 { code } else { 1 })
+      }
+      println("✅ All Docker tests passed")
+    }
+  }
+}
+
+///|
+test "workspace members ignore commented paths and the workspace root" {
+  assert_eq(
+    members(
+      "members = [\n  \".\",\n  # \"./skip\",\n  \"./pkgs/eventing-postgres\",\n  \"./tests\",\n]",
+    ),
+    ["pkgs/eventing-postgres", "tests"],
+  )
+}
+
+///|
+test "docker marker and native target support are parsed accurately" {
+  let pkg = "// Needs a Docker Engine\nsupported_targets = \"native\"\n"
+  assert_true(needs_docker(pkg))
+  assert_true(supports(pkg, "native"))
+  assert_false(supports(pkg, "wasm"))
+  assert_false(supports(pkg, "wasm-gc"))
+  assert_false(needs_docker("// Needs a Docker Engine later\n"))
+  assert_true(supports("supported_targets = \"+native+wasm\"\n", "native"))
+  assert_true(supports("supported_targets = \"+native+wasm\"\n", "wasm"))
+  assert_false(supports("supported_targets = \"+native+wasm\"\n", "wasm-gc"))
+}
+
+///|
+test "parse_docker_policy handles unset, false, true, and invalid values" {
+  assert_eq(parse_docker_policy(None), SkipWhenUnavailable)
+  assert_eq(parse_docker_policy(Some("")), SkipWhenUnavailable)
+  assert_eq(parse_docker_policy(Some("false")), SkipWhenUnavailable)
+  assert_eq(parse_docker_policy(Some("FALSE")), SkipWhenUnavailable)
+  assert_eq(parse_docker_policy(Some("0")), SkipWhenUnavailable)
+  assert_eq(parse_docker_policy(Some("true")), Required)
+  assert_eq(parse_docker_policy(Some("TRUE")), Required)
+  assert_eq(parse_docker_policy(Some("1")), Required)
+  let invalid = try {
+    ignore(parse_docker_policy(Some("maybe")))
+    false
+  } catch {
+    InvalidRequireDockerFlag("maybe") => true
+    _ => false
+  }
+  assert_true(invalid)
+}
+
+///|
+test "parse_args parses empty, explicit paths, and rejects unknown flags" {
+  assert_eq(parse_args([]), RunAll)
+  assert_eq(
+    parse_args(["./tests/postgres-conformance"]),
+    RunSelected(["tests/postgres-conformance"]),
+  )
+  let bad_flag = try {
+    ignore(parse_args(["--unknown"]))
+    false
+  } catch {
+    InvalidUsage(_) => true
+    _ => false
+  }
+  assert_true(bad_flag)
+}
+
+///|
+test "decide_run enforces explicit skip locally, failure when required, and non-empty packages" {
+  assert_eq(
+    decide_run(
+      ["tests/postgres-conformance"],
+      Unavailable("socket denied"),
+      SkipWhenUnavailable,
+    ),
+    SkipUnavailable("socket denied", 1),
+  )
+  assert_eq(
+    decide_run(
+      ["tests/postgres-conformance"],
+      Unavailable("socket denied"),
+      Required,
+    ),
+    FailRequired("socket denied"),
+  )
+  assert_eq(decide_run([], Available, SkipWhenUnavailable), FailNoPackages)
+  assert_eq(
+    decide_run(["tests/postgres-conformance"], Available, Required),
+    RunPackages(["tests/postgres-conformance"]),
+  )
+}
+
+///|
+async test "CLI skips locally when Docker is unavailable and fails when EVENTING_REQUIRE_DOCKER=true" {
+  guard @env.get_env_var("OS") != Some("Windows_NT") else { return }
+  let script = @fs.realpath("test-docker.mbtx")
+  let dir = @fs.tmpdir(prefix="eventing-test-docker")
+  defer @fs.rmdir(dir, recursive=true)
+  let bin_dir = "\{dir}/bin"
+  @fs.mkdir(bin_dir)
+  @fs.write_file(
+    "\{bin_dir}/docker",
+    "#!/bin/sh\necho 'permission denied on /var/run/docker.sock' >&2\nexit 1\n",
+    permission=0o755,
+  )
+  @fs.mkdir("\{dir}/tests/pg", recursive=true)
+  @fs.write_file(
+    "\{dir}/moon.work",
+    "members = [\n  \".\",\n  \"./tests\",\n]\n",
+  )
+  @fs.write_file(
+    "\{dir}/tests/pg/moon.pkg",
+    "// Needs a Docker Engine\nsupported_targets = \"native\"\n",
+  )
+  let base_path = @env.get_env_var("PATH").unwrap_or("")
+  let skip_env : Map[String, String] = {
+    "PATH": "\{bin_dir}:\{base_path}",
+    "EVENTING_REQUIRE_DOCKER": "false",
+  }
+  let (skip_code, skip_out, skip_err) = @process.collect_output(
+    "moonx",
+    [script],
+    cwd=dir,
+    extra_env=skip_env,
+  )
+  assert_eq(skip_code, 0, msg=skip_out.text() + skip_err.text())
+  assert_true(
+    skip_out.text().contains("SKIP: Docker Engine unavailable"),
+    msg=skip_out.text(),
+  )
+  let req_env : Map[String, String] = {
+    "PATH": "\{bin_dir}:\{base_path}",
+    "EVENTING_REQUIRE_DOCKER": "true",
+  }
+  let (req_code, req_out, req_err) = @process.collect_output(
+    "moonx",
+    [script],
+    cwd=dir,
+    extra_env=req_env,
+  )
+  assert_eq(req_code, 1, msg=req_out.text() + req_err.text())
+  assert_true(
+    req_err.text().contains("Docker Engine is required"),
+    msg=req_err.text(),
+  )
+  let (usage_code, _, _) = @process.collect_output(
+    "moonx",
+    [script, "--bogus"],
+    cwd=dir,
+    extra_env=skip_env,
+  )
+  assert_eq(usage_code, 2)
+}

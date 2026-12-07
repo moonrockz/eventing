@@ -1,0 +1,16 @@
+// Target gate: moonbitstack/moonpostgres@0.7.3 and moonbitstack/moondb/apool depend on
+// moonbitlang/async@0.22.11, so isolate this driver package to native and wasm to keep
+// wasm-gc and js clean.
+import {
+  "moonrockz/eventing-postgres/sql",
+}
+
+import {
+  "moonrockz/eventing-postgres" @eventing_postgres,
+  "moonbitstack/moondb",
+  "moonbitstack/moondb/apool",
+  "moonbitstack/moonpostgres",
+  "moonbitlang/async",
+} for "test"
+
+supported_targets = "+native+wasm"

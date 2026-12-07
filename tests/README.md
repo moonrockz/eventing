@@ -11,6 +11,7 @@ This module is a workspace member and is private (`private = true`); it is never
 | `core-laws` | Property-based parser, monotonicity, immutability, `Decider`/`View`/`Reactor` algebraic, codec, and upcaster laws using `moonrockz/expect` | All four |
 | `core-acceptance` | Gherkin acceptance scenarios for core capabilities using `moonrockz/moonspec` and `moonrockz/expect` | All four |
 | `event-store-conformance` | Reusable backend-agnostic `EventStore`, `CheckpointStore`, and `SnapshotStore` conformance suite executed against `InMemoryEventStore` in Phase 1 and reused by SQLite and PostgreSQL adapters | All four |
+| `postgres-conformance` | Real PostgreSQL tracer-bullet smoke and conformance suite using `moonrockz/testcontainers-postgres` (`// Needs a Docker Engine`) | `native` (`mise run test:docker`) |
 | `<area>-acceptance` | Gherkin acceptance suites using `moonrockz/moonspec` | All four unless noted |
 | `<area>-laws` | Property-based algebraic, codec, and domain laws using `moonrockz/expect` | All four |
 | `<area>-conformance` | Shared `EventStore` conformance suites run against every store implementation | Per store |

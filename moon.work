@@ -2,5 +2,6 @@ members = [
   ".",
   "./pkgs/eventing",
   "./pkgs/eventing-sqlite",
+  "./pkgs/eventing-postgres",
   "./tests",
 ]

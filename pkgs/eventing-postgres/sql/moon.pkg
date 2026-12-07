@@ -1,0 +1,5 @@
+// Pure four-target PostgreSQL SQL, configuration, and state-machine primitives.
+// Imports only moonrockz/eventing so wasm, wasm-gc, js, and native stay free of driver I/O.
+import {
+  "moonrockz/eventing",
+}
