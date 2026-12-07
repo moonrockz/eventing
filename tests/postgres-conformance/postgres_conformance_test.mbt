@@ -320,7 +320,7 @@ async test "PgEventStore, PgCheckpointStore, and PgSnapshotStore pass full Phase
       let harness = @conformance.ConformanceHarness(create_fixture=() => {
         created_count.val += 1
         let schema = @eventing_postgres.PgSchemaName(
-          "pg_conf_case_\{created_count.val}",
+          "conf_case_\{created_count.val}",
         )
         let clock = @eventing_testing.FakeClock(
           initial=@eventing.Timestamp(1_700_000_000_000L),
