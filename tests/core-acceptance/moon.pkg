@@ -1,0 +1,11 @@
+import {
+  "moonrockz/eventing",
+  "moonrockz/eventing/memory",
+  "moonrockz/expect",
+  "moonrockz/moonspec",
+  "moonrockz/moonspec/format",
+} for "test"
+
+// Explicit four-target declaration matching moonrockz/moonspec sync support.
+
+supported_targets = "wasm+wasm-gc+js+native"

@@ -24,6 +24,15 @@ pub suberror CausationIdError {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) suberror CodecError {
+  UnknownEventType(event_type~ : EventType)
+  PayloadMismatch(event_type~ : EventType, expected~ : PayloadKind, actual~ : PayloadKind)
+  MalformedPayload(event_type~ : EventType, reason~ : String)
+  EncodeFailed(reason~ : String)
+  UpcastFailed(event_type~ : EventType, reason~ : String)
+}
+
+#derive(Eq, @debug.Debug)
 pub suberror ContentTypeError {
   Empty(input~ : String)
   SurroundingWhitespace(input~ : String)
@@ -183,6 +192,26 @@ pub fn[C, S, E, R] Decider::fold_from(Self[C, S, E, R], S, ReadOnlyArray[E]) -> 
 pub fn[C, S, E, R] Decider::initial(Self[C, S, E, R]) -> S
 pub fn[C, S, E, R] Decider::is_terminal(Self[C, S, E, R], S) -> Bool
 
+#derive(Eq, @debug.Debug)
+pub struct EncodedEvent {
+  // private fields
+}
+pub fn EncodedEvent::EncodedEvent(event_type~ : EventType, schema_version? : SchemaVersion, payload~ : Payload) -> Self
+pub fn EncodedEvent::event_type(Self) -> EventType
+pub fn EncodedEvent::payload(Self) -> Payload
+pub fn EncodedEvent::schema_version(Self) -> SchemaVersion
+pub fn EncodedEvent::to_proposed_event(Self, event_id~ : EventId, metadata? : EventMetadata) -> ProposedEvent
+
+pub struct EventCodec[E] {
+  // private fields
+}
+pub fn[E] EventCodec::EventCodec(encode~ : (E) -> EncodedEvent raise CodecError, decode~ : (EventType, Payload) -> E raise CodecError) -> Self[E]
+pub fn[E] EventCodec::decode(Self[E], EventType, Payload) -> E raise CodecError
+pub fn[E] EventCodec::decode_encoded(Self[E], EncodedEvent) -> E raise CodecError
+pub fn[E] EventCodec::decode_stored(Self[E], StoredEvent[Payload]) -> StoredEvent[E] raise CodecError
+pub fn[E] EventCodec::encode(Self[E], E) -> EncodedEvent raise CodecError
+pub fn[E] EventCodec::with_upcaster(Self[E], Upcaster) -> Self[E]
+
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct EventId {
   // private fields
@@ -248,6 +277,13 @@ pub(all) enum Payload {
   Binary(Bytes, content_type~ : ContentType)
 }
 pub fn Payload::clone(Self) -> Self
+pub fn Payload::kind(Self) -> PayloadKind
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PayloadKind {
+  Json
+  Binary
+}
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct ProjectionName {
@@ -346,6 +382,16 @@ pub fn Timestamp::add_millis(Self, Int64) -> Self raise TimestampError
 pub fn Timestamp::epoch_millis(Self) -> Int64
 pub fn Timestamp::zero() -> Self
 pub impl Show for Timestamp
+
+pub struct Upcaster {
+  // private fields
+}
+pub fn Upcaster::Upcaster((EventType, Payload) -> (EventType, Payload) raise CodecError) -> Self
+pub fn Upcaster::and_then(Self, Self) -> Self
+pub fn Upcaster::apply(Self, EventType, Payload) -> (EventType, Payload) raise CodecError
+pub fn Upcaster::for_event_type(EventType, (Payload) -> (EventType, Payload) raise CodecError) -> Self
+pub fn Upcaster::identity() -> Self
+pub fn Upcaster::pipeline(ReadOnlyArray[Self]) -> Self
 
 // Type aliases
 
