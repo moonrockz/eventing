@@ -52,7 +52,9 @@ impl @eventing.EventStore for StubStore with fn append(
   stream_id,
   expected,
   _events,
+  stream_type~,
 ) {
+  ignore(stream_type)
   raise @eventing.EventStoreError::ConcurrencyConflict(
     stream_id~,
     expected~,
@@ -61,7 +63,21 @@ impl @eventing.EventStore for StubStore with fn append(
 }
 
 ///|
-impl @eventing.EventStore for StubStore with fn read_stream(self, _stream_id) {
+impl @eventing.EventStore for StubStore with fn read_stream(
+  self,
+  _stream_id,
+  options~,
+) {
+  ignore(options)
+  if self.fail_on_read {
+    raise @eventing.EventStoreError::StorageError(reason="simulated failure")
+  }
+  []
+}
+
+///|
+impl @eventing.EventStore for StubStore with fn read_all(self, options~) {
+  ignore(options)
   if self.fail_on_read {
     raise @eventing.EventStoreError::StorageError(reason="simulated failure")
   }
@@ -81,7 +97,7 @@ async fn[S : @eventing.EventStore] read_via_store(
   store : S,
   stream_id : @eventing.StreamId,
 ) -> ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]] raise @eventing.EventStoreError {
-  store.read_stream(stream_id)
+  store.read_stream(stream_id, options=@eventing.ReadStreamOptions())
 }
 
 ///|

@@ -61,6 +61,7 @@ pub suberror EventIdError {
 pub(all) suberror EventStoreError {
   ConcurrencyConflict(stream_id~ : StreamId, expected~ : ExpectedVersion, actual~ : StreamVersion?)
   DuplicateEventId(stream_id~ : StreamId, event_id~ : EventId)
+  CodecError(CodecError)
   InvalidStream(stream_id~ : StreamId, reason~ : String)
   StorageError(reason~ : String)
 }
@@ -305,10 +306,38 @@ pub fn ProposedEvent::payload(Self) -> Payload
 pub fn ProposedEvent::schema_version(Self) -> SchemaVersion
 
 #derive(Eq, @debug.Debug)
+pub struct ReadAllOptions {
+  // private fields
+}
+pub fn ReadAllOptions::ReadAllOptions(after_position? : GlobalPosition, stream_type? : StreamType, batch_size? : BatchSize) -> Self
+pub fn ReadAllOptions::after_position(Self) -> GlobalPosition?
+pub fn ReadAllOptions::batch_size(Self) -> BatchSize?
+pub fn ReadAllOptions::default() -> Self
+pub fn ReadAllOptions::stream_type(Self) -> StreamType?
+pub fn ReadAllOptions::with_after_position(Self, GlobalPosition?) -> Self
+pub fn ReadAllOptions::with_batch_size(Self, BatchSize?) -> Self
+pub fn ReadAllOptions::with_stream_type(Self, StreamType?) -> Self
+pub impl Default for ReadAllOptions
+
+#derive(Eq, @debug.Debug)
 pub(all) enum ReadDirection {
   Forward
   Backward
 }
+
+#derive(Eq, @debug.Debug)
+pub struct ReadStreamOptions {
+  // private fields
+}
+pub fn ReadStreamOptions::ReadStreamOptions(from_version? : StreamVersion, direction? : ReadDirection, batch_size? : BatchSize) -> Self
+pub fn ReadStreamOptions::batch_size(Self) -> BatchSize?
+pub fn ReadStreamOptions::default() -> Self
+pub fn ReadStreamOptions::direction(Self) -> ReadDirection
+pub fn ReadStreamOptions::from_version(Self) -> StreamVersion?
+pub fn ReadStreamOptions::with_batch_size(Self, BatchSize?) -> Self
+pub fn ReadStreamOptions::with_direction(Self, ReadDirection) -> Self
+pub fn ReadStreamOptions::with_from_version(Self, StreamVersion?) -> Self
+pub impl Default for ReadStreamOptions
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct SchemaVersion {
@@ -319,6 +348,17 @@ pub fn SchemaVersion::first() -> Self
 pub fn SchemaVersion::next(Self) -> Self raise OverflowError
 pub fn SchemaVersion::to_int(Self) -> Int32
 pub impl Show for SchemaVersion
+
+#derive(Eq, @debug.Debug)
+pub struct Snapshot {
+  // private fields
+}
+pub fn Snapshot::Snapshot(stream_id~ : StreamId, stream_version~ : StreamVersion, schema_version? : SchemaVersion, payload~ : Payload, recorded_at~ : Timestamp) -> Self
+pub fn Snapshot::payload(Self) -> Payload
+pub fn Snapshot::recorded_at(Self) -> Timestamp
+pub fn Snapshot::schema_version(Self) -> SchemaVersion
+pub fn Snapshot::stream_id(Self) -> StreamId
+pub fn Snapshot::stream_version(Self) -> StreamVersion
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct SnapshotVersion {
@@ -396,8 +436,19 @@ pub fn Upcaster::pipeline(ReadOnlyArray[Self]) -> Self
 // Type aliases
 
 // Traits
+pub(open) trait CheckpointStore {
+  async fn load(Self, ProjectionName) -> GlobalPosition? raise EventStoreError
+  async fn save(Self, ProjectionName, GlobalPosition) -> Unit raise EventStoreError
+}
+
 pub(open) trait EventStore {
-  async fn append(Self, StreamId, ExpectedVersion, ReadOnlyArray[ProposedEvent]) -> AppendResult raise EventStoreError
-  async fn read_stream(Self, StreamId) -> ReadOnlyArray[StoredEvent[Payload]] raise EventStoreError
+  async fn append(Self, StreamId, ExpectedVersion, ReadOnlyArray[ProposedEvent], stream_type~ : StreamType?) -> AppendResult raise EventStoreError
+  async fn read_stream(Self, StreamId, options~ : ReadStreamOptions) -> ReadOnlyArray[StoredEvent[Payload]] raise EventStoreError
+  async fn read_all(Self, options~ : ReadAllOptions) -> ReadOnlyArray[StoredEvent[Payload]] raise EventStoreError
   async fn stream_version(Self, StreamId) -> StreamVersion? raise EventStoreError
+}
+
+pub(open) trait SnapshotStore {
+  async fn load(Self, StreamId) -> Snapshot? raise EventStoreError
+  async fn save(Self, Snapshot) -> Unit raise EventStoreError
 }

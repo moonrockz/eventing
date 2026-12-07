@@ -10,14 +10,31 @@ import {
 // Errors
 
 // Types and methods
+pub struct InMemoryCheckpointStore {
+  // private fields
+}
+pub fn InMemoryCheckpointStore::InMemoryCheckpointStore() -> Self
+pub fn InMemoryCheckpointStore::load_sync(Self, @eventing.ProjectionName) -> @eventing.GlobalPosition?
+pub fn InMemoryCheckpointStore::save_sync(Self, @eventing.ProjectionName, @eventing.GlobalPosition) -> Unit
+pub impl @eventing.CheckpointStore for InMemoryCheckpointStore
+
 pub struct InMemoryEventStore {
   // private fields
 }
 pub fn InMemoryEventStore::InMemoryEventStore(clock~ : @eventing.Clock) -> Self
-pub fn InMemoryEventStore::append_sync(Self, @eventing.StreamId, @eventing.ExpectedVersion, ReadOnlyArray[@eventing.ProposedEvent]) -> @eventing.AppendResult raise @eventing.EventStoreError
-pub fn InMemoryEventStore::read_stream_sync(Self, @eventing.StreamId) -> ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]]
+pub fn InMemoryEventStore::append_sync(Self, @eventing.StreamId, @eventing.ExpectedVersion, ReadOnlyArray[@eventing.ProposedEvent], stream_type? : @eventing.StreamType) -> @eventing.AppendResult raise @eventing.EventStoreError
+pub fn InMemoryEventStore::read_all_sync(Self, options? : @eventing.ReadAllOptions) -> ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]]
+pub fn InMemoryEventStore::read_stream_sync(Self, @eventing.StreamId, options? : @eventing.ReadStreamOptions) -> ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]]
 pub fn InMemoryEventStore::stream_version_sync(Self, @eventing.StreamId) -> @eventing.StreamVersion?
 pub impl @eventing.EventStore for InMemoryEventStore
+
+pub struct InMemorySnapshotStore {
+  // private fields
+}
+pub fn InMemorySnapshotStore::InMemorySnapshotStore() -> Self
+pub fn InMemorySnapshotStore::load_sync(Self, @eventing.StreamId) -> @eventing.Snapshot?
+pub fn InMemorySnapshotStore::save_sync(Self, @eventing.Snapshot) -> Unit
+pub impl @eventing.SnapshotStore for InMemorySnapshotStore
 
 // Type aliases
 
