@@ -29,3 +29,26 @@ async test "eventing-postgres wires moonpostgres, moondb/apool, and async cleanl
   )
   pool.close_all()
 }
+
+///|
+test "escape_jsonb_operators round-trips cleanly through moonpostgres::translate_placeholders" {
+  let samples : ReadOnlyArray[String] = [
+    "SELECT * FROM events WHERE metadata ? 'tenant'", "SELECT * FROM events WHERE data ?| array['a','b']",
+    "SELECT * FROM events WHERE data ?& array['a','b']", "UPDATE account_balances SET balance = $1 WHERE metadata ? $2",
+    "SELECT $1 FROM t WHERE a ? $2 AND b ?| $3 AND c ?& $4", "SELECT 'is valid?', $$why?$$, $tag$what ?| ?& ?$tag$ WHERE metadata ? $1",
+    "-- comment ?\n/* nested /* ? */ ? */ SELECT metadata ? $1",
+  ]
+  for raw in samples {
+    let escaped = @eventing_postgres.escape_jsonb_operators(raw)
+    assert_eq(@moonpostgres.translate_placeholders(escaped), raw)
+  }
+  let q = @eventing_postgres.PgQuery()
+    .sql("UPDATE \"banking\".\"account_balances\" SET balance = ")
+    .param(@eventing_postgres.PgParam::Int64(100L))
+    .sql(" WHERE metadata ? ")
+    .param(@eventing_postgres.PgParam::Text("tenant"))
+  assert_eq(
+    @moonpostgres.translate_placeholders(q.to_pg_sql().as_string()),
+    "UPDATE \"banking\".\"account_balances\" SET balance = $1 WHERE metadata ? $2",
+  )
+}

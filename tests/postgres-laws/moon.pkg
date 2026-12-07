@@ -1,0 +1,8 @@
+import {
+  "moonbitlang/core/int",
+  "moonbitlang/core/int64",
+  "moonbitlang/core/quickcheck",
+  "moonrockz/eventing",
+  "moonrockz/eventing-postgres/sql",
+  "moonrockz/expect",
+} for "test"
