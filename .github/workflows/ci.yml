@@ -93,7 +93,7 @@ jobs:
       - run: moon update
       - run: moon check --deny-warn --target all
       - run: moon build --target native --release
-      - run: moon test --target native
+      - run: moonx scripts/test.mbtx native
 
   test-scripts:
     name: Test task scripts

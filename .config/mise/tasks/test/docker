@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Run Docker/testcontainers integration tests on native (honors EVENTING_REQUIRE_DOCKER=true)"
+set -euo pipefail
+export PATH="$(mise where http:moonbit)/bin:$PATH"
+exec moonx scripts/toolchain.mbtx scripts/test-docker.mbtx "$@"
