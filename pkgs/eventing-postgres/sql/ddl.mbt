@@ -291,7 +291,8 @@ pub fn PgSchemaLayout::create_append_events_function_sql(
   "  colliding_event_id TEXT,\n" +
   "  out_seq_id BIGINT,\n" +
   "  out_stream_version BIGINT,\n" +
-  "  out_recorded_at_ms BIGINT\n" +
+  "  out_recorded_at_ms BIGINT,\n" +
+  "  out_stream_type TEXT\n" +
   ")\n" +
   "LANGUAGE plpgsql\n" +
   "AS $eventing_append$\n" +
@@ -301,7 +302,7 @@ pub fn PgSchemaLayout::create_append_events_function_sql(
   "  v_is_archived BOOLEAN;\n" +
   "  v_stream_type TEXT;\n" +
   "  v_stream_exists BOOLEAN := FALSE;\n" +
-  "  v_recorded_at TIMESTAMPTZ := to_timestamp(p_recorded_at_ms / 1000.0);\n" +
+  "  v_recorded_at TIMESTAMPTZ := to_timestamp((p_recorded_at_ms / 1000)::double precision) + ((p_recorded_at_ms % 1000) * INTERVAL '1 millisecond');\n" +
   "  v_attempts INTEGER := 0;\n" +
   "  v_expected_matches BOOLEAN := FALSE;\n" +
   "  v_start_version BIGINT;\n" +
@@ -353,7 +354,7 @@ pub fn PgSchemaLayout::create_append_events_function_sql(
   "  END IF;\n" +
   "\n" +
   "  IF v_stream_exists AND v_is_archived THEN\n" +
-  "    RETURN QUERY SELECT 'archived'::TEXT, v_version, NULL::TEXT, NULL::BIGINT, NULL::BIGINT, NULL::BIGINT;\n" +
+  "    RETURN QUERY SELECT 'archived'::TEXT, v_version, NULL::TEXT, NULL::BIGINT, NULL::BIGINT, NULL::BIGINT, v_stream_type;\n" +
   "    RETURN;\n" +
   "  END IF;\n" +
   "\n" +
@@ -386,7 +387,7 @@ pub fn PgSchemaLayout::create_append_events_function_sql(
   "\n" +
   "      IF v_existing_ids IS NOT NULL AND v_existing_ids = p_event_ids THEN\n" +
   "        IF p_stream_type IS NOT NULL AND (v_stream_type IS NULL OR v_stream_type <> p_stream_type) THEN\n" +
-  "          RETURN QUERY SELECT 'invalid_stream_type'::TEXT, v_version, NULL::TEXT, NULL::BIGINT, NULL::BIGINT, NULL::BIGINT;\n" +
+  "          RETURN QUERY SELECT 'invalid_stream_type'::TEXT, v_version, NULL::TEXT, NULL::BIGINT, NULL::BIGINT, NULL::BIGINT, v_stream_type;\n" +
   "          RETURN;\n" +
   "        END IF;\n" +
   "        RETURN QUERY\n" +
@@ -396,7 +397,8 @@ pub fn PgSchemaLayout::create_append_events_function_sql(
   "          NULL::TEXT,\n" +
   "          e.seq_id,\n" +
   "          e.stream_version,\n" +
-  "          CAST(FLOOR(EXTRACT(EPOCH FROM e.timestamp) * 1000) AS BIGINT)\n" +
+  "          CAST(ROUND(EXTRACT(EPOCH FROM e.timestamp) * 1000) AS BIGINT),\n" +
+  "          v_stream_type\n" +
   "        FROM " +
   events +
   " e\n" +
@@ -414,17 +416,26 @@ pub fn PgSchemaLayout::create_append_events_function_sql(
   "       WHERE stream_id = p_stream_id AND version = 0;\n" +
   "    END IF;\n" +
   "\n" +
-  "    RETURN QUERY SELECT 'conflict'::TEXT, CASE WHEN v_stream_exists THEN v_version ELSE NULL::BIGINT END, NULL::TEXT, NULL::BIGINT, NULL::BIGINT, NULL::BIGINT;\n" +
+  "    RETURN QUERY SELECT 'conflict'::TEXT, CASE WHEN v_stream_exists THEN v_version ELSE NULL::BIGINT END, NULL::TEXT, NULL::BIGINT, NULL::BIGINT, NULL::BIGINT, CASE WHEN v_stream_exists THEN v_stream_type ELSE NULL::TEXT END;\n" +
   "    RETURN;\n" +
   "  END IF;\n" +
   "\n" +
   "  IF v_stream_exists AND p_stream_type IS NOT NULL AND (v_stream_type IS NULL OR v_stream_type <> p_stream_type) THEN\n" +
-  "    RETURN QUERY SELECT 'invalid_stream_type'::TEXT, v_version, NULL::TEXT, NULL::BIGINT, NULL::BIGINT, NULL::BIGINT;\n" +
+  "    RETURN QUERY SELECT 'invalid_stream_type'::TEXT, v_version, NULL::TEXT, NULL::BIGINT, NULL::BIGINT, NULL::BIGINT, v_stream_type;\n" +
   "    RETURN;\n" +
   "  END IF;\n" +
   "\n" +
   "  IF v_batch_len = 0 THEN\n" +
-  "    RETURN QUERY SELECT 'ok'::TEXT, CASE WHEN v_stream_exists THEN v_version ELSE NULL::BIGINT END, NULL::TEXT, NULL::BIGINT, NULL::BIGINT, NULL::BIGINT;\n" +
+  "    IF v_stream_exists THEN\n" +
+  "      SELECT e.seq_id\n" +
+  "        INTO v_last_seq_id\n" +
+  "        FROM " +
+  events +
+  " e\n" +
+  "       WHERE e.stream_id = p_stream_id\n" +
+  "         AND e.stream_version = v_version;\n" +
+  "    END IF;\n" +
+  "    RETURN QUERY SELECT 'ok'::TEXT, CASE WHEN v_stream_exists THEN v_version ELSE NULL::BIGINT END, NULL::TEXT, v_last_seq_id, NULL::BIGINT, NULL::BIGINT, CASE WHEN v_stream_exists THEN v_stream_type ELSE NULL::TEXT END;\n" +
   "    RETURN;\n" +
   "  END IF;\n" +
   "\n" +
@@ -444,7 +455,7 @@ pub fn PgSchemaLayout::create_append_events_function_sql(
   "\n" +
   "       WHERE stream_id = p_stream_id AND version = 0;\n" +
   "    END IF;\n" +
-  "    RETURN QUERY SELECT 'duplicate_event_id'::TEXT, CASE WHEN v_stream_exists THEN v_version ELSE NULL::BIGINT END, v_colliding_id, NULL::BIGINT, NULL::BIGINT, NULL::BIGINT;\n" +
+  "    RETURN QUERY SELECT 'duplicate_event_id'::TEXT, CASE WHEN v_stream_exists THEN v_version ELSE NULL::BIGINT END, v_colliding_id, NULL::BIGINT, NULL::BIGINT, NULL::BIGINT, CASE WHEN v_stream_exists THEN v_stream_type ELSE NULL::TEXT END;\n" +
   "    RETURN;\n" +
   "  END IF;\n" +
   "\n" +
@@ -531,7 +542,8 @@ pub fn PgSchemaLayout::create_append_events_function_sql(
   "    NULL::TEXT,\n" +
   "    i.seq_id,\n" +
   "    i.stream_version,\n" +
-  "    p_recorded_at_ms\n" +
+  "    p_recorded_at_ms,\n" +
+  "    v_effective_stream_type\n" +
   "  FROM inserted i\n" +
   "  ORDER BY i.stream_version;\n" +
   "\n" +
@@ -556,6 +568,18 @@ pub fn PgSchemaLayout::create_append_events_function_sql(
   "  END IF;\n" +
   "END;\n" +
   "$eventing_append$"
+}
+
+///|
+/// Generate the idempotent `DROP FUNCTION IF EXISTS` DDL statement for the `append_events` routine
+/// signature, used during schema bootstrap upgrades when migrating from an older `RETURNS TABLE`
+/// row type (which PostgreSQL `CREATE OR REPLACE FUNCTION` cannot alter in place).
+pub fn PgSchemaLayout::drop_append_events_function_sql(
+  self : PgSchemaLayout,
+) -> String {
+  "DROP FUNCTION IF EXISTS " +
+  self.append_events_function() +
+  "(TEXT, TEXT, TEXT, BIGINT, BIGINT, TEXT[], TEXT[], INTEGER[], TEXT[], JSONB[], BYTEA[], TEXT[], TEXT[], TEXT[], JSONB[], BYTEA[], TEXT)"
 }
 
 ///|

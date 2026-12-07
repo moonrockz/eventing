@@ -1,6 +1,7 @@
 // Pure four-target PostgreSQL SQL, configuration, and state-machine primitives.
 // Imports only MoonBit core and moonrockz/eventing so wasm, wasm-gc, js, and native stay free of driver I/O.
 import {
+  "moonbitlang/core/debug",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
   "moonrockz/eventing",

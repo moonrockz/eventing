@@ -12,11 +12,21 @@ pub fn classify_server_error(PgServerErrorInfo) -> PgErrorClass
 
 pub fn core_version() -> String
 
+pub fn decode_pg_metadata(correlation_id~ : String?, causation_id~ : String?, metadata_json~ : String, metadata_raw~ : Bytes?) -> @eventing.EventMetadata raise @eventing.EventStoreError
+
+pub fn decode_pg_payload(payload_kind~ : String, data_json~ : String?, data_binary~ : Bytes?, content_type~ : String?) -> @eventing.Payload raise @eventing.EventStoreError
+
+pub fn encode_expected_version(@eventing.ExpectedVersion) -> (String, Int64?)
+
 pub fn escape_jsonb_operators(String) -> String
 
 pub fn find_duplicate_event_id(ReadOnlyArray[@eventing.EventId]) -> @eventing.EventId?
 
+pub fn json_contains_nul(@json.Json) -> Bool
+
 pub fn resolve_unique_violation(stream_id~ : @eventing.StreamId, expected~ : @eventing.ExpectedVersion, incoming_event_ids~ : ReadOnlyArray[@eventing.EventId], snapshot~ : StreamConflictSnapshot) -> UniqueViolationResolution
+
+pub fn string_contains_nul(String) -> Bool
 
 // Errors
 #derive(Eq, @debug.Debug)
@@ -29,6 +39,14 @@ pub suberror PgConfigError {
   NegativeMinConnections(min_connections~ : Int32)
   NonPositiveMaxConnections(max_connections~ : Int32)
   MinExceedsMaxConnections(min_connections~ : Int32, max_connections~ : Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub suberror PgConnectionConfigError {
+  EmptyField(field~ : PgConnectionField, input~ : String)
+  SurroundingWhitespace(field~ : PgConnectionField, input~ : String)
+  ControlCharacter(field~ : PgConnectionField, input~ : String, ch~ : Char)
+  InvalidPort(port~ : Int32)
 }
 
 #derive(Eq, @debug.Debug)
@@ -69,6 +87,17 @@ pub fn GapPolicy::with_max_gap_span(Self, @eventing.BatchSize) -> Self
 pub fn GapPolicy::with_stall_warning_threshold(Self, DurationMillis) -> Self
 pub impl Default for GapPolicy
 
+#derive(Eq, @debug.Debug)
+pub(all) enum PgAppendStatus {
+  Ok
+  Idempotent
+  Conflict
+  Archived
+  InvalidStreamType
+  DuplicateEventId
+}
+pub fn PgAppendStatus::parse(String) -> Self?
+
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct PgChannelName {
   // private fields
@@ -77,6 +106,50 @@ pub fn PgChannelName::PgChannelName(String) -> Self raise PgConfigError
 pub fn PgChannelName::as_string(Self) -> String
 pub fn PgChannelName::quoted(Self) -> String
 pub impl Show for PgChannelName
+
+#derive(Eq)
+pub struct PgConnectionConfig {
+  // private fields
+}
+pub fn PgConnectionConfig::PgConnectionConfig(host~ : String, port? : Int32, user~ : String, password? : String, database~ : String) -> Self raise PgConnectionConfigError
+pub fn PgConnectionConfig::database(Self) -> String
+pub fn PgConnectionConfig::host(Self) -> String
+pub fn PgConnectionConfig::password(Self) -> String
+pub fn PgConnectionConfig::port(Self) -> Int32
+pub fn PgConnectionConfig::user(Self) -> String
+pub fn PgConnectionConfig::with_database(Self, String) -> Self raise PgConnectionConfigError
+pub fn PgConnectionConfig::with_host(Self, String) -> Self raise PgConnectionConfigError
+pub fn PgConnectionConfig::with_password(Self, String) -> Self
+pub fn PgConnectionConfig::with_port(Self, Int32) -> Self raise PgConnectionConfigError
+pub fn PgConnectionConfig::with_user(Self, String) -> Self raise PgConnectionConfigError
+pub impl Show for PgConnectionConfig
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PgConnectionField {
+  Host
+  User
+  Database
+}
+
+#derive(Eq, @debug.Debug)
+pub struct PgEncodedMetadata {
+  // private fields
+}
+pub fn PgEncodedMetadata::causation_id(Self) -> String?
+pub fn PgEncodedMetadata::correlation_id(Self) -> String?
+pub fn PgEncodedMetadata::from_metadata(@eventing.EventMetadata) -> Self
+pub fn PgEncodedMetadata::metadata_json(Self) -> String
+pub fn PgEncodedMetadata::metadata_raw(Self) -> Bytes?
+
+#derive(Eq, @debug.Debug)
+pub struct PgEncodedPayload {
+  // private fields
+}
+pub fn PgEncodedPayload::content_type(Self) -> String?
+pub fn PgEncodedPayload::data_binary(Self) -> Bytes?
+pub fn PgEncodedPayload::data_json(Self) -> String?
+pub fn PgEncodedPayload::from_payload(@eventing.Payload) -> Self
+pub fn PgEncodedPayload::kind(Self) -> PgPayloadKind
 
 #derive(Eq, @debug.Debug)
 pub(all) enum PgErrorClass {
@@ -120,6 +193,15 @@ pub(all) enum PgParam {
 pub fn PgParam::clone(Self) -> Self
 
 #derive(Eq, @debug.Debug)
+pub(all) enum PgPayloadKind {
+  Jsonb
+  JsonRaw
+  Binary
+}
+pub fn PgPayloadKind::as_string(Self) -> String
+pub fn PgPayloadKind::parse(String) -> Self?
+
+#derive(Eq, @debug.Debug)
 pub struct PgQuery {
   // private fields
 }
@@ -149,6 +231,7 @@ pub fn PgSchemaLayout::create_schema_sql(Self) -> String
 pub fn PgSchemaLayout::create_snapshots_table_sql(Self) -> String
 pub fn PgSchemaLayout::create_streams_table_sql(Self) -> String
 pub fn PgSchemaLayout::create_streams_type_index_sql(Self) -> String
+pub fn PgSchemaLayout::drop_append_events_function_sql(Self) -> String
 pub fn PgSchemaLayout::event_progression_table(Self) -> String
 pub fn PgSchemaLayout::event_progression_table_name(Self) -> String
 pub fn PgSchemaLayout::events_table(Self) -> String
@@ -205,6 +288,17 @@ pub fn PgStoreConfig::with_notify_channel(Self, PgChannelName?) -> Self
 pub fn PgStoreConfig::with_pool(Self, PoolConfig) -> Self
 pub fn PgStoreConfig::with_schema(Self, PgSchemaName) -> Self
 pub fn PgStoreConfig::with_table_prefix(Self, TablePrefix) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PgTxContext {
+  Autocommit
+  StoreOwnedTx
+  CallerOwnedTxSavepoint
+}
+pub fn PgTxContext::before_attempt_sql(Self) -> ReadOnlyArray[String]
+pub fn PgTxContext::on_error_recovery_sql(Self) -> ReadOnlyArray[String]
+pub fn PgTxContext::on_retry_prepare_sql(Self) -> ReadOnlyArray[String]
+pub fn PgTxContext::on_success_sql(Self) -> ReadOnlyArray[String]
 
 #derive(Eq, @debug.Debug)
 pub struct PoolConfig {

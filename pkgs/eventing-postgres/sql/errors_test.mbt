@@ -274,3 +274,24 @@ test "resolve_unique_violation handles Any, NoStream, Exact, and StreamExists de
     ),
   )
 }
+
+///|
+test "PgTxContext emits exact savepoint and rollback recovery statements for each transaction mode" {
+  let auto = @sql.PgTxContext::Autocommit
+  assert_eq(auto.before_attempt_sql(), [])
+  assert_eq(auto.on_success_sql(), [])
+  assert_eq(auto.on_error_recovery_sql(), [])
+  assert_eq(auto.on_retry_prepare_sql(), [])
+  let store_tx = @sql.PgTxContext::StoreOwnedTx
+  assert_eq(store_tx.before_attempt_sql(), [])
+  assert_eq(store_tx.on_success_sql(), [])
+  assert_eq(store_tx.on_error_recovery_sql(), ["ROLLBACK"])
+  assert_eq(store_tx.on_retry_prepare_sql(), ["BEGIN"])
+  let caller_sp = @sql.PgTxContext::CallerOwnedTxSavepoint
+  assert_eq(caller_sp.before_attempt_sql(), ["SAVEPOINT eventing_append_sp"])
+  assert_eq(caller_sp.on_success_sql(), ["RELEASE SAVEPOINT eventing_append_sp"])
+  assert_eq(caller_sp.on_error_recovery_sql(), [
+    "ROLLBACK TO SAVEPOINT eventing_append_sp", "RELEASE SAVEPOINT eventing_append_sp",
+  ])
+  assert_eq(caller_sp.on_retry_prepare_sql(), [])
+}

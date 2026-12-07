@@ -690,3 +690,258 @@ pub fn PgStoreConfig::with_clock(
     clock,
   }
 }
+
+///|
+/// Default PostgreSQL TCP port (`5432`).
+let default_pg_port : Int32 = 5432
+
+///|
+/// Minimum valid TCP port number (`1`).
+let min_pg_port : Int32 = 1
+
+///|
+/// Maximum valid TCP port number (`65535`).
+let max_pg_port : Int32 = 65535
+
+///|
+/// Identifies which validated PostgreSQL connection setting failed parsing.
+#derive(Eq, Debug)
+pub(all) enum PgConnectionField {
+  /// PostgreSQL server host name or IP address.
+  Host
+  /// PostgreSQL authentication role/user name.
+  User
+  /// PostgreSQL database name.
+  Database
+}
+
+///|
+/// Parse failure raised when constructing a `PgConnectionConfig` from invalid connection settings.
+#derive(Eq, Debug)
+pub suberror PgConnectionConfigError {
+  /// A required connection field (`Host`, `User`, or `Database`) is empty.
+  EmptyField(field~ : PgConnectionField, input~ : String)
+  /// A connection field starts or ends with whitespace.
+  SurroundingWhitespace(field~ : PgConnectionField, input~ : String)
+  /// A connection field contains an ASCII control character (`<= 0x1F` or `0x7F`).
+  ControlCharacter(field~ : PgConnectionField, input~ : String, ch~ : Char)
+  /// A TCP port number lies outside `1..=65535`.
+  InvalidPort(port~ : Int32)
+}
+
+///|
+fn is_ascii_control_char(c : Char) -> Bool {
+  let code = c.to_int()
+  code <= 31 || code == 127
+}
+
+///|
+fn is_ascii_whitespace_char(c : Char) -> Bool {
+  let code = c.to_int()
+  code == 32 || (code >= 9 && code <= 13)
+}
+
+///|
+fn parse_connection_field(
+  field : PgConnectionField,
+  text : String,
+) -> String raise PgConnectionConfigError {
+  if text.is_empty() {
+    raise PgConnectionConfigError::EmptyField(field~, input=text)
+  }
+  let mut first_char : Char? = None
+  let mut last_char : Char? = None
+  for c in text {
+    if first_char is None {
+      first_char = Some(c)
+    }
+    last_char = Some(c)
+    if is_ascii_control_char(c) {
+      raise PgConnectionConfigError::ControlCharacter(field~, input=text, ch=c)
+    }
+  }
+  match (first_char, last_char) {
+    (Some(first), Some(last)) =>
+      if is_ascii_whitespace_char(first) || is_ascii_whitespace_char(last) {
+        raise PgConnectionConfigError::SurroundingWhitespace(field~, input=text)
+      }
+    _ => raise PgConnectionConfigError::EmptyField(field~, input=text)
+  }
+  text
+}
+
+///|
+fn parse_pg_port(port : Int32) -> Int32 raise PgConnectionConfigError {
+  if port < min_pg_port || port > max_pg_port {
+    raise PgConnectionConfigError::InvalidPort(port~)
+  }
+  port
+}
+
+///|
+/// Validated immutable PostgreSQL connection settings (`host`, `port`, `user`, `password`,
+/// `database`).
+///
+/// `password` is stored as an opaque `String` because PostgreSQL accepts arbitrary (including
+/// empty, for trust authentication) password text; `Show` redacts `password`.
+#derive(Eq)
+pub struct PgConnectionConfig {
+  priv host : String
+  priv port : Int32
+  priv user : String
+  priv password : String
+  priv database : String
+}
+
+///|
+/// Parse raw PostgreSQL connection parameters into an immutable `PgConnectionConfig`.
+///
+/// Rejects empty, whitespace-padded, or control-character `host`, `user`, or `database` values,
+/// and rejects TCP ports outside `1..=65535`. `password` is opaque and defaults to `""`.
+pub fn PgConnectionConfig::PgConnectionConfig(
+  host~ : String,
+  port~ : Int32 = default_pg_port,
+  user~ : String,
+  password~ : String = "",
+  database~ : String,
+) -> PgConnectionConfig raise PgConnectionConfigError {
+  let valid_host = parse_connection_field(PgConnectionField::Host, host)
+  let valid_port = parse_pg_port(port)
+  let valid_user = parse_connection_field(PgConnectionField::User, user)
+  let valid_database = parse_connection_field(
+    PgConnectionField::Database,
+    database,
+  )
+  PgConnectionConfig::{
+    host: valid_host,
+    port: valid_port,
+    user: valid_user,
+    password,
+    database: valid_database,
+  }
+}
+
+///|
+/// Return the validated PostgreSQL server host.
+pub fn PgConnectionConfig::host(self : PgConnectionConfig) -> String {
+  self.host
+}
+
+///|
+/// Return the validated PostgreSQL TCP port (`1..=65535`).
+pub fn PgConnectionConfig::port(self : PgConnectionConfig) -> Int32 {
+  self.port
+}
+
+///|
+/// Return the validated PostgreSQL role/user name.
+pub fn PgConnectionConfig::user(self : PgConnectionConfig) -> String {
+  self.user
+}
+
+///|
+/// Return the configured PostgreSQL password (opaque string, may be empty).
+pub fn PgConnectionConfig::password(self : PgConnectionConfig) -> String {
+  self.password
+}
+
+///|
+/// Return the validated PostgreSQL database name.
+pub fn PgConnectionConfig::database(self : PgConnectionConfig) -> String {
+  self.database
+}
+
+///|
+/// Return a new `PgConnectionConfig` with `host` replaced after validation, leaving `self` unchanged.
+pub fn PgConnectionConfig::with_host(
+  self : PgConnectionConfig,
+  host : String,
+) -> PgConnectionConfig raise PgConnectionConfigError {
+  let valid_host = parse_connection_field(PgConnectionField::Host, host)
+  PgConnectionConfig::{
+    host: valid_host,
+    port: self.port,
+    user: self.user,
+    password: self.password,
+    database: self.database,
+  }
+}
+
+///|
+/// Return a new `PgConnectionConfig` with `port` replaced after validation, leaving `self` unchanged.
+pub fn PgConnectionConfig::with_port(
+  self : PgConnectionConfig,
+  port : Int32,
+) -> PgConnectionConfig raise PgConnectionConfigError {
+  let valid_port = parse_pg_port(port)
+  PgConnectionConfig::{
+    host: self.host,
+    port: valid_port,
+    user: self.user,
+    password: self.password,
+    database: self.database,
+  }
+}
+
+///|
+/// Return a new `PgConnectionConfig` with `user` replaced after validation, leaving `self` unchanged.
+pub fn PgConnectionConfig::with_user(
+  self : PgConnectionConfig,
+  user : String,
+) -> PgConnectionConfig raise PgConnectionConfigError {
+  let valid_user = parse_connection_field(PgConnectionField::User, user)
+  PgConnectionConfig::{
+    host: self.host,
+    port: self.port,
+    user: valid_user,
+    password: self.password,
+    database: self.database,
+  }
+}
+
+///|
+/// Return a new `PgConnectionConfig` with `password` replaced, leaving `self` unchanged.
+pub fn PgConnectionConfig::with_password(
+  self : PgConnectionConfig,
+  password : String,
+) -> PgConnectionConfig {
+  PgConnectionConfig::{
+    host: self.host,
+    port: self.port,
+    user: self.user,
+    password,
+    database: self.database,
+  }
+}
+
+///|
+/// Return a new `PgConnectionConfig` with `database` replaced after validation, leaving `self` unchanged.
+pub fn PgConnectionConfig::with_database(
+  self : PgConnectionConfig,
+  database : String,
+) -> PgConnectionConfig raise PgConnectionConfigError {
+  let valid_database = parse_connection_field(
+    PgConnectionField::Database,
+    database,
+  )
+  PgConnectionConfig::{
+    host: self.host,
+    port: self.port,
+    user: self.user,
+    password: self.password,
+    database: valid_database,
+  }
+}
+
+///|
+/// Render a connection summary with the password redacted.
+pub impl Show for PgConnectionConfig with fn output(self, logger) {
+  logger.write_string("postgres://")
+  logger.write_string(self.user)
+  logger.write_string(":***@")
+  logger.write_string(self.host)
+  logger.write_char(':')
+  logger.write_string(self.port.to_string())
+  logger.write_char('/')
+  logger.write_string(self.database)
+}

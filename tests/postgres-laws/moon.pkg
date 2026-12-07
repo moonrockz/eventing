@@ -1,6 +1,7 @@
 import {
   "moonbitlang/core/int",
   "moonbitlang/core/int64",
+  "moonbitlang/core/json",
   "moonbitlang/core/quickcheck",
   "moonrockz/eventing",
   "moonrockz/eventing-postgres/sql",
