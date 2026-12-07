@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Remove build artifacts"
+set -euo pipefail
+export PATH="$(mise where http:moonbit)/bin:$PATH"
+exec moonx scripts/toolchain.mbtx scripts/clean.mbtx "$@"

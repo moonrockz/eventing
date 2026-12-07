@@ -1,0 +1,97 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version already merged into main, without a v prefix
+        type: string
+        required: true
+      dry_run:
+        description: Validate without publishing packages or creating a release
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  MISE_EXPERIMENTAL: 'true'
+
+jobs:
+  validate:
+    name: Validate libraries and release notes
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Validate requested version and finished notes
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: mise run release:validate -- "$RELEASE_VERSION"
+      - run: mise run check
+      - run: mise run test:scripts
+      - name: Record validated source commit
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  windows:
+    name: Validate native on Windows
+    needs: [validate]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.validate.outputs.sha }}
+      - uses: hustcer/setup-moonbit@v1
+        with:
+          version: '1.0.0-rc1+3c0520448'
+          core-version: '1.0.0-rc1+3c0520448'
+      - run: moon update
+      - run: moon check --deny-warn --target all
+      - run: moon build --target native --release
+      - run: moon test --target native
+
+  publish:
+    name: Publish libraries and GitHub release
+    if: ${{ !inputs.dry_run }}
+    needs: [validate, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.validate.outputs.sha }}
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify requested version again
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: mise run release:validate -- "$RELEASE_VERSION"
+      - name: Configure registry credentials
+        env:
+          MOONCAKES_USER_TOKEN: ${{ secrets.MOONCAKES_USER_TOKEN }}
+        run: mise run release:credentials
+      - run: mise run release:publish
+      - name: Create the GitHub release at the validated commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: mise run release:github -- "$RELEASE_VERSION"

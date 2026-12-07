@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Prepare a local release branch, versions, and changelog (args: X.Y.Z)"
+set -euo pipefail
+export PATH="$(mise where http:moonbit)/bin:$PATH"
+exec moonx scripts/toolchain.mbtx scripts/release.mbtx prepare "$@"

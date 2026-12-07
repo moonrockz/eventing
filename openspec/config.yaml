@@ -1,0 +1,36 @@
+schema: moonrockz-design
+githubCopilot:
+  cloudAgent: true
+
+context: |
+  moonrockz/eventing is a MoonBit multi-module workspace for pure functional
+  Event Sourcing, Decider, View, Reactor, and EventStore primitives.
+  The core module moonrockz/eventing (pkgs/eventing/) has zero external
+  dependencies (MoonBit core only) and must build and test on all four targets:
+  wasm, wasm-gc, js, and native.
+  Database adapter modules (such as moonrockz/eventing-sqlite and
+  moonrockz/eventing-postgres) live in separate opt-in modules with explicit
+  target gates so the pure core never pulls in native or database dependencies.
+  Use a functional core with an imperative shell for I/O, immutable public
+  values, strict Domain Modeling Made Functional (no primitive obsession; parse,
+  do not validate; smart constructors; typed suberror failures), and explicit
+  Clock, IdGenerator, and I/O inputs.
+  All workspace modules share one version, set by scripts/versions.mbtx.
+  Beads (bd) tracks implementation work. OpenSpec holds requirements and design
+  (design.md, not design.html).
+  Write all artifacts in ASD-STE100 Simplified Technical English.
+
+rules:
+  proposal:
+    - State what is out of scope.
+    - >-
+      Name each module that the change affects and confirm whether zero
+      external dependencies on moonrockz/eventing is preserved.
+  specs:
+    - Write each requirement in EARS form, with SHALL in upper case.
+  tasks:
+    - Group tasks into story-sized units. Each group names its beads issue ID on a `Bead:` line once one exists.
+    - >-
+      Put acceptance tests in tests/<area>-acceptance/, property laws in
+      tests/<area>-laws/, and EventStore conformance suites in
+      tests/<area>-conformance/.

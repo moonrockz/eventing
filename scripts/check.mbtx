@@ -1,0 +1,34 @@
+----
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/process",
+  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/core/env",
+}
+----
+
+///|
+/// Run the full local gate: lint, validate, test, build.
+///
+/// Usage: `mise run check`, or `moonx scripts/check.mbtx`.
+
+///|
+async fn main {
+  println("🔍 Running all checks...")
+  for task in ["lint", "validate", "test", "build"] {
+    println("")
+    println("=== \{task} ===")
+    let code = @process.run(
+      "mise",
+      ["run", task],
+      stdout=@stdio.stdout,
+      stderr=@stdio.stderr,
+    )
+    if code != 0 {
+      println("❌ \{task} failed")
+      @env.exit(if code > 0 { code } else { 1 })
+    }
+  }
+  println("")
+  println("✅ All checks passed!")
+}

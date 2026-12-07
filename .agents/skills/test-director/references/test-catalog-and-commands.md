@@ -1,0 +1,54 @@
+# Test catalog and commands
+
+This catalog tracks every test suite in `moonrockz/eventing`, its target matrix, and the exact
+commands to run it. Update this file and `tests/README.md` whenever a new suite is added.
+
+## Core commands
+
+| Goal | Command |
+| --- | --- |
+| Full `Strict` local gate | `mise run check` |
+| Task script tests (all or one) | `mise run test:scripts` / `mise run test:scripts -- versions.mbtx` |
+| Workspace tests (all four targets) | `mise run test` |
+| Workspace tests (one target) | `mise run test -- wasm` (or `wasm-gc`, `js`, `native`) |
+| Single package check + test | `mise exec -- moon check <path> --deny-warn --target all && mise exec -- moon test <path> --target <target>` |
+| Lint (YAML, fmt, check, `.mbti`) | `mise run lint` |
+| Validate (packages, versions, OpenSpec) | `mise run validate` |
+| Build all four targets | `mise run build` |
+| Format MoonBit + scripts | `mise run format` |
+
+## Current suites (`0.0.0` scaffold)
+
+| Suite / Path | Scope | Targets | Notes |
+| --- | --- | --- | --- |
+| `pkgs/eventing` | Pure core module unit tests + `README.mbt.md` doc checks | `wasm`, `wasm-gc`, `js`, `native` | Zero external dependencies |
+| `tests/smoke` | Workspace import and version wiring check | `wasm`, `wasm-gc`, `js`, `native` | Private test module (`moonrockz/eventing-tests`) |
+| `scripts/*.mbtx` | Task script unit and Gherkin feature tests (`toolchain`, `lint-moonbit`, `test`, `test-scripts`, `versions`, `credentials`, `release`, `publish`) | `wasm` (via `moonx` / `test:scripts`) | Run with `mise run test:scripts` |
+
+## Planned suites by roadmap phase
+
+Add concrete rows to the "Current suites" table as each phase lands:
+
+- **Phase 1 (`moonrockz/eventing`):**
+  - `tests/core-acceptance` — Gherkin acceptance suites for Decider, View, Reactor, streams, codecs,
+    upcasters, projections, snapshots, and BDD kit (all four targets)
+  - `tests/core-laws` — Property-based algebraic, codec, and parser laws with fixed seeds (all four
+    targets)
+  - `tests/eventstore-conformance` — Shared `EventStore` conformance suite run against the
+    in-memory store (all four targets)
+- **Phase 2 (`moonrockz/eventing-sqlite`):**
+  - `tests/sqlite-conformance` & `tests/sqlite-acceptance` — Shared `EventStore` conformance suite
+    and SQLite-specific persistence tests (target-gated per adapter)
+- **Phase 3 (`moonrockz/eventing-postgres`):**
+  - `tests/postgres-conformance` & `tests/postgres-acceptance` — Shared `EventStore` conformance
+    suite and Marten-inspired PostgreSQL tests using `moonrockz/testcontainers-postgres` (`native`
+    only, marked `// Needs a Docker Engine`)
+
+## Adding a new suite
+
+1. Place it under `tests/` inside the private `moonrockz/eventing-tests` module.
+2. Add a row to both `tests/README.md` and this file.
+3. If the suite restricts `supported_targets` in `moon.pkg`, add a comment stating why.
+4. If the suite requires Docker, add `// Needs a Docker Engine` in `moon.pkg` and follow the Docker
+   skip rules in `references/non-negotiables.md`.
+5. Verify nonzero test counts on every supported target before shipping.

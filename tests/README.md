@@ -1,0 +1,24 @@
+# moonrockz/eventing-tests
+
+Acceptance tests, property-based laws, and EventStore conformance suites for `moonrockz/eventing`.
+This module is a workspace member and is private (`private = true`); it is never published.
+
+## Suite layout
+
+| Folder | Purpose | Targets |
+| --- | --- | --- |
+| `smoke` | Workspace wiring check for `moonrockz/eventing` | All four |
+| `<area>-acceptance` | Gherkin acceptance suites using `moonrockz/moonspec` | All four unless noted |
+| `<area>-laws` | Property-based algebraic, codec, and domain laws using `moonrockz/expect` | All four |
+| `<area>-conformance` | Shared `EventStore` conformance suites run against every store implementation | Per store |
+
+## Docker and external-service tests
+
+A package that requires a Docker Engine (such as Phase 3 PostgreSQL tests backed by
+`moonrockz/testcontainers-postgres`) places the marker line `// Needs a Docker Engine` in its
+`moon.pkg` and restricts `supported_targets = "native"`.
+
+- `mise run test` skips packages with the Docker marker.
+- Dedicated Docker test tasks run them on `native`.
+- When Docker is unavailable locally, Docker tests report a skip and do not pass silently; in CI
+  (`EVENTING_REQUIRE_DOCKER=true`), missing Docker fails the suite.

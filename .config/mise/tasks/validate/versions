@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Verify that every module and version string has the version of the root moon.mod"
+set -euo pipefail
+export PATH="$(mise where http:moonbit)/bin:$PATH"
+exec moonx scripts/toolchain.mbtx scripts/versions.mbtx check "$@"

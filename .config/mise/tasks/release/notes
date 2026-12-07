@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Print the GitHub release notes of a version (args: X.Y.Z)"
+set -euo pipefail
+export PATH="$(mise where http:moonbit)/bin:$PATH"
+exec moonx scripts/toolchain.mbtx scripts/release.mbtx notes "$@"

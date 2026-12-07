@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Run the tests of the task scripts (scripts/*.mbtx)"
+set -euo pipefail
+export PATH="$(mise where http:moonbit)/bin:$PATH"
+exec moonx scripts/toolchain.mbtx scripts/test-scripts.mbtx "$@"

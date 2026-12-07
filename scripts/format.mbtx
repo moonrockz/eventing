@@ -1,0 +1,43 @@
+----
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/process",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/core/env",
+}
+----
+
+///|
+/// Format all MoonBit code in the workspace.
+///
+/// Usage: `mise run format`, or `moonx scripts/format.mbtx`.
+
+///|
+async fn main {
+  println("🎨 Formatting MoonBit code...")
+  let code = @process.run(
+    "moon",
+    ["fmt"],
+    stdout=@stdio.stdout,
+    stderr=@stdio.stderr,
+  )
+  if code != 0 {
+    @env.exit(if code > 0 { code } else { 1 })
+  }
+  let scripts = @fs.readdir("scripts", sort=true)
+    .filter(file => file.has_suffix(".mbtx"))
+    .map(file => "scripts/\{file}")
+  let args = ["fmt"]
+  args.append(scripts)
+  let script_code = @process.run(
+    "moon",
+    args,
+    stdout=@stdio.stdout,
+    stderr=@stdio.stderr,
+  )
+  if script_code != 0 {
+    @env.exit(if script_code > 0 { script_code } else { 1 })
+  }
+  println("✅ Formatting complete")
+}

@@ -1,0 +1,81 @@
+----
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/process",
+  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/core/env",
+}
+----
+
+///|
+/// Install the git hooks with lefthook. The hooks are defined in `lefthook.yml`.
+///
+/// Usage: `mise run hooks:install`, or `moonx scripts/hooks-install.mbtx`. Idempotent: lefthook
+/// rewrites its hook files on every run. Skipped in CI.
+///
+/// A repository-local `core.hooksPath` makes git look away from `.git/hooks`, where lefthook
+/// writes. The setting belongs to another hooks tool (Husky, or custom hooks), so the script does
+/// not touch it: it stops and says how to migrate deliberately. A pre-push hook that the old
+/// `setup:hooks` task wrote is removed, because lefthook would otherwise keep it beside its own
+/// hook as `pre-push.old`.
+
+///|
+/// The marker line of the hook that the retired `setup:hooks` task wrote.
+let legacy_marker : String = "# Installed by `mise run setup:hooks` (scripts/setup-hooks.mbtx)."
+
+///|
+fn truthy(name : String) -> Bool {
+  match @env.get_env_var(name) {
+    Some("true") | Some("1") => true
+    _ => false
+  }
+}
+
+///|
+async fn main {
+  if truthy("CI") || truthy("GITHUB_ACTIONS") {
+    return
+  }
+  let (code, out, _) = @process.collect_output("git", [
+    "rev-parse", "--git-path", "hooks",
+  ])
+  if code != 0 {
+    // Not a git checkout: nothing to do.
+    return
+  }
+  let (rc, hooks_path, _) = @process.collect_output("git", [
+    "config", "--local", "--get", "core.hooksPath",
+  ])
+  if rc == 0 {
+    println(
+      "❌ core.hooksPath is set to \{hooks_path.text().trim()}, so another tool owns the git hooks.",
+    )
+    println(
+      "   lefthook would not be used. To move this checkout to lefthook on purpose, run:",
+    )
+    println(
+      "   git config --local --unset core.hooksPath && mise run hooks:install",
+    )
+    @env.exit(1)
+  }
+  // Only now, with git on its default hooks directory, retire the old hook.
+  let hook = "\{out.text().trim()}/pre-push"
+  if @fs.exists(hook) && @fs.read_file(hook).text().contains(legacy_marker) {
+    println(
+      "🧹 Removing the pre-push hook from the retired setup:hooks task...",
+    )
+    @fs.remove(hook)
+  }
+  let code = @process.run(
+    "lefthook",
+    ["install"],
+    stdout=@stdio.stdout,
+    stderr=@stdio.stderr,
+  )
+  if code != 0 {
+    println("❌ lefthook install failed. Run 'mise install' to get lefthook.")
+    @env.exit(if code > 0 { code } else { 1 })
+  }
+  println("✅ Git hooks installed. See lefthook.yml for what they run.")
+}

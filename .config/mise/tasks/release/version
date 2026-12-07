@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Print the next release version computed by git-cliff from commits"
+set -euo pipefail
+export PATH="$(mise where http:moonbit)/bin:$PATH"
+exec moonx scripts/toolchain.mbtx scripts/release.mbtx version "$@"

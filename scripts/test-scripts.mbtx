@@ -1,0 +1,99 @@
+----
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/process",
+  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/core/env",
+}
+----
+
+///|
+/// Run the tests of the task scripts.
+///
+/// A script is tested when it declares tests or `scripts/features/<stem>.feature` exists, where `<stem>` is the script name
+/// without `.mbtx` and with `-` replaced by `_`. `moon test` of a package does not include `.mbtx` files,
+/// so this script is their only test runner. It uses the wasm backend, as `moonx` does for a standalone
+/// `.mbtx` file. It stops at the first failure. Optional filename arguments select only those scripts.
+///
+/// Usage: `mise run test:scripts`, or `moonx scripts/toolchain.mbtx scripts/test-scripts.mbtx`.
+
+///|
+let scripts_dir : String = "scripts"
+
+///|
+/// The feature file name that belongs to a script file name, or `None` for a file that is not a script.
+fn feature_name(file : String) -> String? {
+  guard file.has_suffix(".mbtx") else { return None }
+  let stem = file[:file.length() - 5].to_owned()
+  Some(stem.replace(old="-", new="_") + ".feature")
+}
+
+///|
+fn test_arguments(path : String) -> Array[String] {
+  ["test", "--deny-warn", "--target", "wasm", path]
+}
+
+///|
+async test "a script with legacy imports fails its tests" {
+  let dir = @fs.tmpdir(prefix="eventing-script-warnings")
+  defer @fs.rmdir(dir, recursive=true)
+  let path = "\{dir}/legacy.mbtx"
+  @fs.write_file(
+    path,
+    (
+      #|import { "moonbitlang/core/env" }
+      #|fn main { println(@env.args().length()) }
+      #|test "works" { assert_eq(1, 1) }
+    ),
+  )
+  let (rejected, out, err) = @process.collect_output(
+    "moon",
+    test_arguments(path),
+  )
+  assert_true(rejected != 0)
+  // MoonBit 1.0 rejects an import outside the frontmatter with error 3001; 0.10 gave the
+  // `unfenced_import` warning, which `--deny-warn` made an error.
+  assert_true(
+    (out.text() + err.text()).contains(
+      "Import declarations outside frontmatter are not allowed",
+    ),
+  )
+}
+
+///|
+async fn main {
+  let selected = @env.args()[1:].to_owned()
+  let files = if selected.is_empty() {
+    @fs.readdir(scripts_dir, sort=true)
+  } else {
+    selected
+  }
+  let mut tested = 0
+  for file in files {
+    guard feature_name(file) is Some(feature) else { continue }
+    let source = @fs.read_file("\{scripts_dir}/\{file}").text()
+    let declares_tests = source
+      .split("\n")
+      .any(line => {
+        let line = line.trim_start()
+        line.has_prefix("test \"") || line.has_prefix("async test \"")
+      })
+    guard declares_tests || @fs.exists("\{scripts_dir}/features/\{feature}") else {
+      continue
+    }
+    println("🧪 Testing \{scripts_dir}/\{file}")
+    let code = @process.run(
+      "moon",
+      test_arguments("\{scripts_dir}/\{file}"),
+      stdout=@stdio.stdout,
+      stderr=@stdio.stderr,
+    )
+    if code != 0 {
+      eprintln("❌ The tests of \{scripts_dir}/\{file} failed.")
+      @env.exit(if code > 0 { code } else { 1 })
+    }
+    tested += 1
+  }
+  println("✅ Tested \{tested} scripts")
+}

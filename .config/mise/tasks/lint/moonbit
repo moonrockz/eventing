@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Check MoonBit formatting, run moon check --deny-warn --target all, and verify pkg.generated.mbti"
+set -euo pipefail
+export PATH="$(mise where http:moonbit)/bin:$PATH"
+exec moonx scripts/toolchain.mbtx scripts/lint-moonbit.mbtx "$@"

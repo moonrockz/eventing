@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Install git hooks with lefthook (see lefthook.yml)"
+set -euo pipefail
+export PATH="$(mise where http:moonbit)/bin:$PATH"
+exec moonx scripts/toolchain.mbtx scripts/hooks-install.mbtx "$@"

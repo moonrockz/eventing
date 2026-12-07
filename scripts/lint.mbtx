@@ -1,0 +1,29 @@
+----
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/process",
+  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/core/env",
+}
+----
+
+///|
+/// Run every lint task: YAML, then MoonBit formatting and type checking.
+///
+/// Usage: `mise run lint`, or `moonx scripts/lint.mbtx`.
+
+///|
+async fn main {
+  for task in ["lint:yaml", "lint:moonbit"] {
+    let code = @process.run(
+      "mise",
+      ["run", task],
+      stdout=@stdio.stdout,
+      stderr=@stdio.stderr,
+    )
+    if code != 0 {
+      @env.exit(if code > 0 { code } else { 1 })
+    }
+  }
+  println("✅ All lint tasks complete")
+}

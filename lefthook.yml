@@ -1,0 +1,17 @@
+# Git hooks for moonrockz/eventing. Install them with `mise run hooks:install`.
+# Every check is a mise task, so the hooks run the same commands as CI.
+
+pre-commit:
+  commands:
+    lint-check:
+      # --staged fails when a MoonBit file has unstaged changes, so lint checks what the commit holds.
+      run: mise run lint:moonbit -- --staged
+
+pre-push:
+  commands:
+    lint:
+      run: mise run lint
+    validate:
+      run: mise run validate
+    test:
+      run: mise run test

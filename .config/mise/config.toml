@@ -1,0 +1,60 @@
+# Mise configuration for the moonrockz/eventing monorepo.
+#
+# Tools are pinned here. Tasks are files in .config/mise/tasks/ (see AGENTS.md); do not add [tasks] here.
+#
+# Local overrides go in .config/mise/config.local.toml (gitignored); see config.local.toml.example.
+
+[tools]
+# Node.js runs the js target in `moon test --target js` and `moon run --target js`, and OpenSpec.
+node = "24.14.1"
+
+# Spec-driven change proposals under openspec/ (moonrockz-design schema); needs Node.js 20.19 or later.
+"npm:@fission-ai/openspec" = "2.2.0"
+
+# YAML linting, pinned so lint results do not change between machines.
+yamllint = "1.38.0"
+
+# Git hooks manager; the hooks are in lefthook.yml.
+lefthook = "2.2.4"
+
+# Changelog generator for release notes.
+"aqua:orhun/git-cliff" = "2.14.2"
+
+# C compiler for native and cross-compilation workflows.
+zig = "0.17.1"
+
+# MoonBit toolchain, pinned. mise cannot resolve "latest" for an http: tool, and a pinned version
+# keeps CI and every machine on the same compiler. To move to a newer release, change the version
+# here and in each URL (with "+" written as "%2B"), taken from
+# https://cli.moonbitlang.com/binaries/<version>/. Update tools/moonbit-core-pin.json and the
+# hustcer/setup-moonbit versions in .github/workflows/*.yml together with it.
+
+[tools."http:moonbit"]
+version = "1.0.0-rc1+3c0520448"
+bin_path = "bin"
+# The archive alone has no core or moonx. Complete Unix installs the same way
+# locally and in CI, using the upstream installer and the exact mise version.
+# The upstream Unix installer supports Linux x64/ARM64 and Apple Silicon.
+# The "-" markers remove the newlines around each command. Windows runs the hook
+# with `cmd /s /c`, which stops at the first newline: a leading newline runs nothing.
+postinstall = """
+{%- if os() != "windows" -%}
+bash -c 'set -euo pipefail; export PATH="$MISE_TOOL_INSTALL_PATH/bin:$PATH"; curl -fsSL https://cli.moonbitlang.com/install/unix.sh | MOON_HOME="$MISE_TOOL_INSTALL_PATH" bash -s -- "$MISE_TOOL_VERSION"'
+{%- else -%}
+pwsh -NoProfile -File "{{config_root}}/tools/bootstrap-moonbit-windows.ps1"
+{%- endif -%}
+"""
+
+[tools."http:moonbit".platforms]
+linux-x64 = { url = "https://cli.moonbitlang.com/binaries/1.0.0-rc1%2B3c0520448/moonbit-linux-x86_64.tar.gz" }
+linux-arm64 = { url = "https://cli.moonbitlang.com/binaries/1.0.0-rc1%2B3c0520448/moonbit-linux-aarch64.tar.gz" }
+macos-arm64 = { url = "https://cli.moonbitlang.com/binaries/1.0.0-rc1%2B3c0520448/moonbit-darwin-aarch64.tar.gz" }
+windows-x64 = { url = "https://cli.moonbitlang.com/binaries/1.0.0-rc1%2B3c0520448/moonbit-windows-x86_64.zip", format = "zip" }
+# No Windows arm64 build is published; Windows on Arm runs the x64 build under emulation.
+windows-arm64 = { url = "https://cli.moonbitlang.com/binaries/1.0.0-rc1%2B3c0520448/moonbit-windows-x86_64.zip", format = "zip" }
+
+[env]
+_.path = ["./node_modules/.bin"]
+
+[settings]
+experimental = true

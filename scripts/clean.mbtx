@@ -1,0 +1,35 @@
+----
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/process",
+  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/core/env",
+}
+----
+
+///|
+/// Remove build artifacts from the workspace.
+///
+/// Usage: `mise run clean`, or `moonx scripts/clean.mbtx`.
+
+///|
+async fn main {
+  println("🧹 Cleaning build artifacts...")
+  let code = @process.run(
+    "moon",
+    ["clean"],
+    stdout=@stdio.stdout,
+    stderr=@stdio.stderr,
+  )
+  if code != 0 {
+    println("❌ moon clean failed")
+    @env.exit(if code > 0 { code } else { 1 })
+  }
+  for dir in ["_build", "scripts/_build"] {
+    if @fs.exists(dir) {
+      @fs.rmdir(dir, recursive=true)
+    }
+  }
+  println("✅ Clean complete")
+}

@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Build all workspace members for the js target"
+set -euo pipefail
+export PATH="$(mise where http:moonbit)/bin:$PATH"
+exec moonx scripts/toolchain.mbtx scripts/build.mbtx js "$@"

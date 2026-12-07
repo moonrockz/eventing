@@ -1,0 +1,13 @@
+{
+  "profile": "morphir/moonbit/core-pin",
+  "contractVersion": "0.2.0-draft.1",
+  "compilerVersion": "1.0.0-rc1+3c0520448",
+  "coreCommit": "18d3afb715987e7a4d78d0474f0a2ae439110327",
+  "archiveUrl": "https://cli.moonbitlang.com/cores/core-1.0.0-rc1%2B3c0520448.tar.gz",
+  "archiveSha256": "a3f7d82f1195e28ad9aad7b9b8b4cbca490cbf8146b306a376ea3beba4173751",
+  "sourceSha256": "91058b87ac5734a1f1d0998994bd0099286dfb97f0f9d291c58fa5b32a1ae69e",
+  "sourceFiles": 2009,
+  "sourceManifestVersion": "1.0.0-rc1+3c0520448",
+  "bootstrapWindowsCoreSha256": "77e1b9c73a9aba7bfa7a5c06687ba7ab2335305c8328e168bdc25d9f6237a08c",
+  "targets": ["js", "wasm", "wasm-gc", "native"]
+}

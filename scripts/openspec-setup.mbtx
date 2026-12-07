@@ -1,0 +1,94 @@
+----
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/process",
+  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/core/env",
+}
+----
+
+///|
+/// Check the `moonrockz-design` OpenSpec schema and regenerate the core agent skills.
+///
+/// Usage: `mise run openspec:setup`, or `moonx scripts/toolchain.mbtx scripts/openspec-setup.mbtx`.
+///
+/// The script gives `openspec init` a temporary configuration folder, so the result does not depend on
+/// the global OpenSpec preferences of the user, and does not change them.
+
+///|
+/// The exit codes of the task scripts: 0 for success, 1 for a failure and 2
+/// for a usage error. A script that succeeds ends `main` normally.
+enum ExitCode {
+  Failure
+  Usage
+}
+
+///|
+/// Ends the script with this exit code.
+fn ExitCode::exit(self : ExitCode) -> Unit {
+  @env.exit(
+    match self {
+      Failure => 1
+      Usage => 2
+    },
+  )
+}
+
+///|
+let usage : String = "Usage: mise run openspec:setup"
+
+///|
+/// The agents that get generated OpenSpec skills.
+let agents : String = "agents,codex,claude,github-copilot,cursor,grok,gemini,opencode"
+
+///|
+/// The global OpenSpec preferences for this run: the core skills, and no commands.
+let preferences : Json = {
+  "profile": "core",
+  "delivery": "skills",
+  "telemetry": { "noticeSeen": true },
+}
+
+///|
+/// Run `openspec` with `arguments` and these preferences in `home`, and give its exit code.
+async fn openspec(home : String, arguments : Array[String]) -> Int32 {
+  @process.run(
+    "openspec",
+    arguments,
+    extra_env={ "XDG_CONFIG_HOME": home, "OPENSPEC_TELEMETRY": "0" },
+    stdout=@stdio.stdout,
+    stderr=@stdio.stderr,
+  )
+}
+
+///|
+/// Check the schema, and then generate the skills. The result is the exit code of the first command
+/// that fails, or 0.
+async fn setup() -> Int32 {
+  let home = @fs.tmpdir(prefix="openspec-setup")
+  defer @fs.rmdir(home, recursive=true)
+  @fs.mkdir("\{home}/openspec")
+  @fs.write_file("\{home}/openspec/config.json", preferences.stringify())
+  let code = openspec(home, ["schema", "validate", "moonrockz-design"])
+  guard code == 0 else { return code }
+  openspec(home, [
+    "init", "--scope", "project", "--tools", agents, "--profile", "core", "--no-animation",
+  ])
+}
+
+///|
+async fn main {
+  guard @env.args().length() <= 1 else {
+    eprintln(usage)
+    ExitCode::Usage.exit()
+    return
+  }
+  if setup() != 0 {
+    eprintln(
+      "❌ The OpenSpec setup failed. Run 'mise install' to get openspec.",
+    )
+    ExitCode::Failure.exit()
+  }
+  println("✅ The schema is valid and the agent skills are up to date.")
+}
