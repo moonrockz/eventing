@@ -29,8 +29,8 @@ Bead: `eventing-z3y.3`
 
 Bead: `eventing-z3y.4`
 
-- [ ] 4.1 Implement `PgCheckpointStore` (atomic upsert against `event_progression`) and `PgSnapshotStore` (atomic upsert against `snapshots` enforcing the 3-way `payload_kind` `'jsonb' | 'json_raw' | 'binary'` CHECK invariant) implementing Phase 1's async `CheckpointStore` and `SnapshotStore` traits with doc comments; verify unit and integration tests cover absent keys, overwrite upserts, cross-key isolation, and `Payload::Json` snapshots containing `\u0000`.
-- [ ] 4.2 Wire `PgEventStore`, `PgCheckpointStore`, and `PgSnapshotStore` into the shared Phase 1 `tests/event-store-conformance/` harness inside `tests/postgres-conformance/` using `moonrockz/testcontainers-postgres@0.1.0` with per-case `PgSchemaName` isolation and Ryuk cleanup; refresh `pkg.generated.mbti` and verify all seven conformance domains pass via `mise run test:docker` and `mise run check`.
+- [x] 4.1 Implement `PgCheckpointStore` (atomic upsert against `event_progression`) and `PgSnapshotStore` (atomic upsert against `snapshots` enforcing the 3-way `payload_kind` `'jsonb' | 'json_raw' | 'binary'` CHECK invariant) implementing Phase 1's async `CheckpointStore` and `SnapshotStore` traits with doc comments; verify unit and integration tests cover absent keys, overwrite upserts, cross-key isolation, and `Payload::Json` snapshots containing `\u0000`.
+- [x] 4.2 Wire `PgEventStore`, `PgCheckpointStore`, and `PgSnapshotStore` into the shared Phase 1 `tests/event-store-conformance/` harness inside `tests/postgres-conformance/` using `moonrockz/testcontainers-postgres@0.1.0` with per-case `PgSchemaName` isolation and Ryuk cleanup; refresh `pkg.generated.mbti` and verify all seven conformance domains pass via `mise run test:docker` and `mise run check`.
 
 ## 5. Inline transactional projection hooks (`PgInlineProjection`) and typed `PgTx` handle
 

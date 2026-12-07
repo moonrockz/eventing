@@ -1,8 +1,8 @@
 ///|
 /// Managed asynchronous PostgreSQL connection pool wrapping `@apool.AsyncPool[@moonpostgres.PgConn]`.
 ///
-/// Shares pooled query connections safely across `PgSchemaBootstrap`, `PgEventStore`, and future
-/// PostgreSQL checkpoint/snapshot stores while keeping dedicated `LISTEN` and advisory-lock
+/// Shares pooled query connections safely across `PgSchemaBootstrap`, `PgEventStore`,
+/// `PgCheckpointStore`, and `PgSnapshotStore` while keeping dedicated `LISTEN` and advisory-lock
 /// sessions strictly outside the pool.
 pub struct PgPool {
   priv pool : @apool.AsyncPool[@moonpostgres.PgConn]
@@ -115,7 +115,9 @@ async fn[R] PgPool::with_conn(
   let mut finished = false
   defer (@async.protect_from_cancel(() => {
     if !finished {
-      conn.close()
+      conn.close() catch {
+        _ => ()
+      }
     }
     self.pool.release(conn)
   }) catch {
