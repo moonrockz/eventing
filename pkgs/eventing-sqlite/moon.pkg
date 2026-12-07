@@ -1,0 +1,28 @@
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "moonbitstack/moondb",
+  "moonbitstack/moonsqlite",
+  "moonrockz/eventing",
+}
+
+import {
+  "moonbitlang/async",
+  "moonrockz/eventing/testing",
+  "moonrockz/eventing-sqlite" @sqlite,
+} for "test"
+
+import {
+  "moonbitlang/async",
+  "moonrockz/eventing/testing",
+} for "wbtest"
+
+// SQLite driver (moonbitstack/moonsqlite) targets native (vendored C sqlite3) and js
+// (@sqlite.org/sqlite-wasm) and transitively uses moonbitlang/async, so this package
+// excludes wasm and wasm-gc to keep the workspace core targets isolated.
+
+supported_targets = "+native+js"
+
+options(
+  targets: { "open_native.mbt": [ "native" ], "open_js.mbt": [ "js" ] },
+)

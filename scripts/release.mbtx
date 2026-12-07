@@ -20,7 +20,9 @@ fn fail_with(message : String) -> Unit {
 
 ///|
 /// The modules that a release publishes. Keep this list in sync with scripts/publish.mbtx.
-let public_modules : Array[String] = ["moonrockz/eventing"]
+let public_modules : Array[String] = [
+  "moonrockz/eventing", "moonrockz/eventing-sqlite",
+]
 
 ///|
 async fn output(cmd : String, args : Array[String]) -> String {
