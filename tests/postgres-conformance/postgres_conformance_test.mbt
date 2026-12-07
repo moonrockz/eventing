@@ -306,8 +306,13 @@ async test "PgEventStore, PgCheckpointStore, and PgSnapshotStore pass full Phase
       defer @async.protect_from_cancel(() => pool.close())
 
       // Dedicated real-PostgreSQL CheckpointStore & SnapshotStore integration checks.
-      verify_pg_checkpoint_store(pool)
-      verify_pg_snapshot_store(pool)
+      verify_pg_checkpoint_store(pool) catch {
+        err =>
+          fail("verify_pg_checkpoint_store failed: \{@debug.to_string(err)}")
+      }
+      verify_pg_snapshot_store(pool) catch {
+        err => fail("verify_pg_snapshot_store failed: \{@debug.to_string(err)}")
+      }
 
       // Shared Phase 1 EventStore Conformance Suite across all 7 domains with per-case schema isolation.
       let created_count : Ref[Int32] = { val: 0, }
@@ -342,7 +347,12 @@ async test "PgEventStore, PgCheckpointStore, and PgSnapshotStore pass full Phase
           },
         )
       })
-      @conformance.run_all_conformance_checks(harness)
+      @conformance.run_all_conformance_checks(harness) catch {
+        err =>
+          fail(
+            "run_all_conformance_checks failed at case \{created_count.val}: \{@debug.to_string(err)}",
+          )
+      }
       @expect.expect_all(s => {
         s.expect(created_count.val).to_equal(7)
         s.expect(cleaned_count.val).to_equal(7)
