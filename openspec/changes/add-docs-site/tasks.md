@@ -10,9 +10,9 @@ Bead: `eventing-yo8.1`
 
 Bead: `eventing-yo8.2`
 
-- [ ] 2.1 Register `./apps/site` in `moon.work`, add `_site/` to `.gitignore`, pin `bun = "1.4.5"` in `.config/mise/config.toml`, and create `apps/site/moon.mod`, `apps/site/package.json`, `apps/site/bun.lock`, and `apps/site/README.md`.
-- [ ] 2.2 Implement `apps/site/policy` (four-target smart-constructor CLI types and unit tests), `apps/site/providers` (`mermaid` and `layers` extensions), `apps/site/runtime` (preflight source policy, git-clean config rewriting, `api_index` rewrite, `build`/`check`/`serve`), `apps/site/driver`, and `apps/site/assemble` (typed `MinorLine`/`ReleaseVersion` semver assembly), plus commit all `pkg.generated.mbti` files.
-- [ ] 2.3 Add `apps/site/scripts/` (`highlight.ts`, `highlight.test.ts`, `gzip-size.ts`, `browser-test.ts`) and verify `node --test apps/site/scripts/highlight.test.ts` and `moon test` on `apps/site`.
+- [x] 2.1 Register `./apps/site` in `moon.work`, add `_site/` to `.gitignore`, pin `bun = "1.4.5"` in `.config/mise/config.toml`, and create `apps/site/moon.mod`, `apps/site/package.json`, `apps/site/bun.lock`, and `apps/site/README.md`.
+- [x] 2.2 Implement `apps/site/policy` (four-target smart-constructor CLI types and unit tests), `apps/site/providers` (`mermaid` and `layers` extensions), `apps/site/runtime` (preflight source policy, git-clean config rewriting, `api_index` rewrite, `build`/`check`/`serve`), `apps/site/driver`, and `apps/site/assemble` (typed `MinorLine`/`ReleaseVersion` semver assembly), plus commit all `pkg.generated.mbti` files.
+- [x] 2.3 Add `apps/site/scripts/` (`highlight.ts`, `highlight.test.ts`, `gzip-size.ts`, `browser-test.ts`) and verify `node --test apps/site/scripts/highlight.test.ts` and `moon test` on `apps/site`.
 
 ## 3. Site automation scripts and mise file tasks
 

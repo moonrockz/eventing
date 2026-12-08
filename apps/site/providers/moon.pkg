@@ -1,0 +1,9 @@
+import {
+  "moonrockz/telescope/extensions",
+  "moonrockz/telescope/content",
+  "bobzhang/beautiful_mermaid" @mermaid,
+}
+
+// The diagram renderer runs at native site build time; published libraries stay portable.
+
+supported_targets = "native"

@@ -1,0 +1,8 @@
+import {
+  "moonbitlang/core/string",
+  "moonbitlang/core/debug",
+}
+
+import {
+  "moonrockz/eventing-site/policy",
+} for "test"
