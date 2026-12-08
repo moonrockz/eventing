@@ -56,6 +56,13 @@ pub(all) suberror JsonlFormatError {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) suberror JsonlFsError {
+  NotFound(path~ : String)
+  LockTimeoutExceeded(lock_path~ : String, timeout_ms~ : Int32)
+  IoFailure(operation~ : String, path~ : String, reason~ : String)
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) suberror JsonlOpenError {
   LayoutMismatch(expected~ : JsonlLayout, found~ : JsonlLayout)
   UnsupportedFormatVersion(found~ : Int32, max_supported~ : Int32)
@@ -88,6 +95,33 @@ pub struct DecodedEventLine {
 pub fn DecodedEventLine::batch(Self) -> BatchPosition?
 pub fn DecodedEventLine::event(Self) -> @eventing.StoredEvent[@eventing.Payload]
 
+pub struct FsLockGuard {
+  // private fields
+}
+pub fn FsLockGuard::FsLockGuard(release~ : async () -> Unit raise JsonlFsError) -> Self
+pub async fn FsLockGuard::release(Self) -> Unit raise JsonlFsError
+
+pub struct InMemoryFileSystem {
+  // private fields
+}
+pub fn InMemoryFileSystem::InMemoryFileSystem() -> Self
+pub fn InMemoryFileSystem::all_file_paths(Self) -> ReadOnlyArray[String]
+pub fn InMemoryFileSystem::has_dir(Self, String) -> Bool
+pub fn InMemoryFileSystem::inject_raw_append(Self, String, Bytes) -> Unit
+pub fn InMemoryFileSystem::inject_raw_file(Self, String, Bytes) -> Unit
+pub fn InMemoryFileSystem::raw_file(Self, String) -> Bytes?
+pub fn InMemoryFileSystem::read_range_calls(Self) -> Int32
+pub fn InMemoryFileSystem::repair_calls(Self) -> Int32
+pub fn InMemoryFileSystem::set_force_lock_timeout(Self, Bool) -> Unit
+pub impl JsonlFileSystem for InMemoryFileSystem
+
+pub struct JsonlCheckpointStore[FS] {
+  // private fields
+}
+pub async fn[FS : JsonlFileSystem] JsonlCheckpointStore::load(Self[FS], @eventing.ProjectionName) -> @eventing.GlobalPosition? raise @eventing.EventStoreError
+pub async fn[FS : JsonlFileSystem] JsonlCheckpointStore::save(Self[FS], @eventing.ProjectionName, @eventing.GlobalPosition) -> Unit raise @eventing.EventStoreError
+pub impl[FS : JsonlFileSystem] @eventing.CheckpointStore for JsonlCheckpointStore[FS]
+
 pub struct JsonlConfig {
   // private fields
 }
@@ -103,6 +137,15 @@ pub fn JsonlConfig::with_lock_timeout(Self, LockTimeout) -> Self
 pub fn JsonlConfig::with_recovery_policy(Self, RecoveryPolicy) -> Self
 pub fn JsonlConfig::with_stale_lock_ttl(Self, StaleLockTtl) -> Self
 pub fn JsonlConfig::with_sync_policy(Self, SyncPolicy) -> Self
+
+pub struct JsonlEventStore[FS] {
+  // private fields
+}
+pub async fn[FS : JsonlFileSystem] JsonlEventStore::append(Self[FS], @eventing.StreamId, @eventing.ExpectedVersion, ReadOnlyArray[@eventing.ProposedEvent], stream_type? : @eventing.StreamType?) -> @eventing.AppendResult raise @eventing.EventStoreError
+pub async fn[FS : JsonlFileSystem] JsonlEventStore::read_all(Self[FS], options? : @eventing.ReadAllOptions) -> ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]] raise @eventing.EventStoreError
+pub async fn[FS : JsonlFileSystem] JsonlEventStore::read_stream(Self[FS], @eventing.StreamId, options? : @eventing.ReadStreamOptions) -> ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]] raise @eventing.EventStoreError
+pub async fn[FS : JsonlFileSystem] JsonlEventStore::stream_version(Self[FS], @eventing.StreamId) -> @eventing.StreamVersion? raise @eventing.EventStoreError
+pub impl[FS : JsonlFileSystem] @eventing.EventStore for JsonlEventStore[FS]
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub(all) enum JsonlLayout {
@@ -120,6 +163,30 @@ pub struct JsonlRootDir {
 pub fn JsonlRootDir::JsonlRootDir(String) -> Self raise JsonlConfigError
 pub fn JsonlRootDir::as_string(Self) -> String
 pub impl Show for JsonlRootDir
+
+pub struct JsonlSnapshotStore[FS] {
+  // private fields
+}
+pub async fn[FS : JsonlFileSystem] JsonlSnapshotStore::load(Self[FS], @eventing.StreamId) -> @eventing.Snapshot? raise @eventing.EventStoreError
+pub async fn[FS : JsonlFileSystem] JsonlSnapshotStore::save(Self[FS], @eventing.Snapshot) -> Unit raise @eventing.EventStoreError
+pub impl[FS : JsonlFileSystem] @eventing.SnapshotStore for JsonlSnapshotStore[FS]
+
+pub struct JsonlStore[FS] {
+  // private fields
+}
+pub fn[FS] JsonlStore::checkpoint_store(Self[FS]) -> JsonlCheckpointStore[FS]
+pub async fn[FS : JsonlFileSystem] JsonlStore::close(Self[FS]) -> Unit
+pub fn[FS] JsonlStore::config(Self[FS]) -> JsonlConfig
+pub fn[FS] JsonlStore::event_store(Self[FS]) -> JsonlEventStore[FS]
+pub fn[FS] JsonlStore::is_closed(Self[FS]) -> Bool
+pub async fn[FS : JsonlFileSystem] JsonlStore::open(FS, JsonlConfig) -> Self[FS] raise JsonlOpenError
+pub fn[FS] JsonlStore::snapshot_store(Self[FS]) -> JsonlSnapshotStore[FS]
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub(all) enum LockMode {
+  Shared
+  Exclusive
+}
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct LockTimeout {
@@ -187,3 +254,13 @@ pub(all) enum SyncPolicy {
 // Type aliases
 
 // Traits
+pub(open) trait JsonlFileSystem {
+  async fn mkdir_all(Self, String) -> Unit raise JsonlFsError
+  async fn file_size(Self, String) -> Int64? raise JsonlFsError
+  async fn read_range(Self, String, offset~ : Int64, length~ : Int32?) -> Bytes raise JsonlFsError
+  async fn append_bytes(Self, String, Bytes, sync~ : SyncPolicy) -> Unit raise JsonlFsError
+  async fn repair_prefix(Self, String, valid_length~ : Int64, sync~ : SyncPolicy) -> Unit raise JsonlFsError
+  async fn write_atomic(Self, String, Bytes, sync~ : SyncPolicy) -> Unit raise JsonlFsError
+  async fn list_files(Self, String) -> ReadOnlyArray[String] raise JsonlFsError
+  async fn acquire_lock(Self, String, mode~ : LockMode, timeout~ : LockTimeout, stale_ttl~ : StaleLockTtl) -> FsLockGuard raise JsonlFsError
+}

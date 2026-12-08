@@ -1,0 +1,10 @@
+// Shared Phase 1 EventStore, CheckpointStore, and SnapshotStore conformance suite for
+// moonrockz/eventing-jsonl. In-memory filesystem conformance runs on all four targets
+// (wasm, wasm-gc, js, native).
+import {
+  "moonrockz/eventing",
+  "moonrockz/eventing/testing",
+  "moonrockz/eventing-jsonl/core" @jsonl_core,
+  "moonrockz/eventing-tests/event-store-conformance",
+  "moonrockz/expect",
+} for "test"
