@@ -1,0 +1,108 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing-jsonl/core"
+
+import {
+  "moonbitlang/core/debug",
+  "moonrockz/eventing",
+}
+
+// Values
+pub let current_format_version : Int32
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub suberror JsonlConfigError {
+  EmptyRootDir
+  InvalidRootDirWhitespace(input~ : String)
+  InvalidRootDirControlChar(input~ : String)
+  NegativeLockTimeout(millis~ : Int32)
+  LockTimeoutTooLarge(millis~ : Int32, max_millis~ : Int32)
+  StaleLockTtlTooSmall(millis~ : Int32, min_millis~ : Int32)
+  StaleLockTtlTooLarge(millis~ : Int32, max_millis~ : Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror JsonlOpenError {
+  LayoutMismatch(expected~ : JsonlLayout, found~ : JsonlLayout)
+  UnsupportedFormatVersion(found~ : Int32, max_supported~ : Int32)
+  CorruptManifest(reason~ : String)
+  IoError(reason~ : String)
+}
+
+// Types and methods
+pub struct JsonlConfig {
+  // private fields
+}
+pub fn JsonlConfig::clock(Self) -> @eventing.Clock
+pub fn JsonlConfig::directory(JsonlRootDir, clock~ : @eventing.Clock, layout~ : JsonlLayout) -> Self
+pub fn JsonlConfig::layout(Self) -> JsonlLayout
+pub fn JsonlConfig::lock_timeout(Self) -> LockTimeout
+pub fn JsonlConfig::recovery_policy(Self) -> RecoveryPolicy
+pub fn JsonlConfig::root_dir(Self) -> JsonlRootDir
+pub fn JsonlConfig::stale_lock_ttl(Self) -> StaleLockTtl
+pub fn JsonlConfig::sync_policy(Self) -> SyncPolicy
+pub fn JsonlConfig::with_lock_timeout(Self, LockTimeout) -> Self
+pub fn JsonlConfig::with_recovery_policy(Self, RecoveryPolicy) -> Self
+pub fn JsonlConfig::with_stale_lock_ttl(Self, StaleLockTtl) -> Self
+pub fn JsonlConfig::with_sync_policy(Self, SyncPolicy) -> Self
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub(all) enum JsonlLayout {
+  SingleLog
+  PerStream
+}
+pub fn JsonlLayout::as_string(Self) -> String
+pub fn JsonlLayout::parse(String) -> Self?
+pub impl Show for JsonlLayout
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct JsonlRootDir {
+  // private fields
+}
+pub fn JsonlRootDir::JsonlRootDir(String) -> Self raise JsonlConfigError
+pub fn JsonlRootDir::as_string(Self) -> String
+pub impl Show for JsonlRootDir
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct LockTimeout {
+  // private fields
+}
+pub fn LockTimeout::LockTimeout(Int32) -> Self raise JsonlConfigError
+pub fn LockTimeout::default() -> Self
+pub fn LockTimeout::millis(Self) -> Int32
+pub impl Default for LockTimeout
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub(all) enum RecoveryPolicy {
+  RepairTornTail
+  Strict
+}
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct SafeFileStem {
+  // private fields
+}
+pub fn SafeFileStem::as_string(Self) -> String
+pub fn SafeFileStem::for_projection(@eventing.ProjectionName) -> Self
+pub fn SafeFileStem::for_stream(@eventing.StreamId) -> Self
+pub impl Show for SafeFileStem
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct StaleLockTtl {
+  // private fields
+}
+pub fn StaleLockTtl::StaleLockTtl(Int32) -> Self raise JsonlConfigError
+pub fn StaleLockTtl::default() -> Self
+pub fn StaleLockTtl::millis(Self) -> Int32
+pub impl Default for StaleLockTtl
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub(all) enum SyncPolicy {
+  Data
+  Full
+  NoSync
+}
+
+// Type aliases
+
+// Traits

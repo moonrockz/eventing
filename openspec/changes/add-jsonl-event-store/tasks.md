@@ -4,9 +4,9 @@
 
 Bead: `eventing-dbe.1`
 
-- [ ] 1.1 Register `./pkgs/eventing-jsonl` in `moon.work` and create `pkgs/eventing-jsonl/moon.mod` (matching workspace version, depending on `moonrockz/eventing` and `moonbitlang/async@0.22.11`) plus four-target `pkgs/eventing-jsonl/core/moon.pkg` (depending only on `moonrockz/eventing` and MoonBit core); verify with `mise run validate:packages` and `mise run validate:versions`.
-- [ ] 1.2 Implement validated domain types and smart constructors in `pkgs/eventing-jsonl/core/` (`JsonlRootDir`, `JsonlLayout`, `SyncPolicy`, `RecoveryPolicy`, `LockTimeout`, `StaleLockTtl`, `JsonlConfig`, `JsonlConfigError`, `JsonlOpenError`) with explicit required `layout` and `clock`; verify every boundary rule with unit tests across all four targets (`moon test pkgs/eventing-jsonl/core --target <t>`).
-- [ ] 1.3 Implement deterministic cross-platform `SafeFileStem` (`<slug>--<16-hex-fnv1a64>`) in `pkgs/eventing-jsonl/core/` and create `tests/jsonl-laws/` with four-target QuickCheck property laws covering config bounds, illegal path characters, Windows reserved names, and case-insensitive uniqueness; verify with `moon test tests/jsonl-laws` across `wasm`, `wasm-gc`, `js`, and `native`.
+- [x] 1.1 Register `./pkgs/eventing-jsonl` in `moon.work` and create `pkgs/eventing-jsonl/moon.mod` (matching workspace version, depending on `moonrockz/eventing` and `moonbitlang/async@0.22.11`) plus four-target `pkgs/eventing-jsonl/core/moon.pkg` (depending only on `moonrockz/eventing` and MoonBit core); verify with `mise run validate:packages` and `mise run validate:versions`.
+- [x] 1.2 Implement validated domain types and smart constructors in `pkgs/eventing-jsonl/core/` (`JsonlRootDir`, `JsonlLayout`, `SyncPolicy`, `RecoveryPolicy`, `LockTimeout`, `StaleLockTtl`, `JsonlConfig`, `JsonlConfigError`, `JsonlOpenError`) with explicit required `layout` and `clock`; verify every boundary rule with unit tests across all four targets (`moon test pkgs/eventing-jsonl/core --target <t>`).
+- [x] 1.3 Implement deterministic cross-platform `SafeFileStem` (`<slug>--<16-hex-fnv1a64>`) in `pkgs/eventing-jsonl/core/` and create `tests/jsonl-laws/` with four-target QuickCheck property laws covering config bounds, illegal path characters, Windows reserved names, and case-insensitive uniqueness; verify with `moon test tests/jsonl-laws` across `wasm`, `wasm-gc`, `js`, and `native`.
 
 ## 2. Externally tagged JSONL wire codec, batch framing, and torn-tail scanner
 

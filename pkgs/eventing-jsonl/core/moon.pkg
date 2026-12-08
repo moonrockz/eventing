@@ -1,0 +1,11 @@
+// Pure four-target JSONL format, configuration, safe filename, and storage engine primitives.
+// Imports only MoonBit core and moonrockz/eventing so wasm, wasm-gc, js, and native stay free of OS runtime I/O.
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonrockz/eventing",
+}
+
+import {
+  "moonrockz/eventing/testing",
+  "moonrockz/eventing-jsonl/core",
+} for "test"
