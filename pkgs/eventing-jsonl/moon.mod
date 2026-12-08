@@ -2,6 +2,8 @@ name = "moonrockz/eventing-jsonl"
 
 version = "0.1.0"
 
+preferred_target = "native"
+
 import {
   "moonrockz/eventing@0.1.0",
   "moonbitlang/async@0.22.11",
