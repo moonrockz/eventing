@@ -227,10 +227,11 @@ async fn watch_sources() -> Unit {
     @async.sleep(500)
     let now = sources_snapshot() catch { _ => continue }
     if now != last {
+      // Keep the pre-build snapshot so edits saved while `build()` is running
+      // trigger another rebuild on the next poll instead of being swallowed.
       last = now
       println("🔁 sources changed; building the site")
       build()
-      last = sources_snapshot() catch { _ => last }
     }
   }
 }
