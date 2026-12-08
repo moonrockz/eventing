@@ -1,0 +1,14 @@
+// Real-disk OS conformance suite running all 7 shared Phase 1 EventStore, CheckpointStore,
+// and SnapshotStore checks against moonrockz/eventing-jsonl for both SingleLog and PerStream.
+// Isolated to OS filesystem targets so wasm-gc stays free of OS runtime dependencies.
+import {
+  "moonbitlang/async",
+  "moonbitlang/async/fs",
+  "moonrockz/eventing",
+  "moonrockz/eventing/testing",
+  "moonrockz/eventing-jsonl" @jsonl,
+  "moonrockz/eventing-tests/event-store-conformance",
+  "moonrockz/expect",
+} for "test"
+
+supported_targets = "+native+wasm"

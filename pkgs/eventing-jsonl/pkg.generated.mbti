@@ -1,0 +1,99 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing-jsonl"
+
+import {
+  "moonrockz/eventing",
+  "moonrockz/eventing-jsonl/core",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+pub struct JsonlCheckpointStore {
+  // private fields
+}
+pub async fn JsonlCheckpointStore::load(Self, @eventing.ProjectionName) -> @eventing.GlobalPosition? raise @eventing.EventStoreError
+pub async fn JsonlCheckpointStore::save(Self, @eventing.ProjectionName, @eventing.GlobalPosition) -> Unit raise @eventing.EventStoreError
+pub impl @eventing.CheckpointStore for JsonlCheckpointStore
+
+pub struct JsonlEventStore {
+  // private fields
+}
+pub async fn JsonlEventStore::append(Self, @eventing.StreamId, @eventing.ExpectedVersion, ReadOnlyArray[@eventing.ProposedEvent], stream_type? : @eventing.StreamType?) -> @eventing.AppendResult raise @eventing.EventStoreError
+pub async fn JsonlEventStore::read_all(Self, options? : @eventing.ReadAllOptions) -> ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]] raise @eventing.EventStoreError
+pub async fn JsonlEventStore::read_stream(Self, @eventing.StreamId, options? : @eventing.ReadStreamOptions) -> ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]] raise @eventing.EventStoreError
+pub async fn JsonlEventStore::stream_version(Self, @eventing.StreamId) -> @eventing.StreamVersion? raise @eventing.EventStoreError
+pub impl @eventing.EventStore for JsonlEventStore
+
+pub struct JsonlSnapshotStore {
+  // private fields
+}
+pub async fn JsonlSnapshotStore::load(Self, @eventing.StreamId) -> @eventing.Snapshot? raise @eventing.EventStoreError
+pub async fn JsonlSnapshotStore::save(Self, @eventing.Snapshot) -> Unit raise @eventing.EventStoreError
+pub impl @eventing.SnapshotStore for JsonlSnapshotStore
+
+pub struct JsonlStore {
+  // private fields
+}
+pub fn JsonlStore::checkpoint_store(Self) -> JsonlCheckpointStore
+pub async fn JsonlStore::close(Self) -> Unit noraise + nocancel
+pub fn JsonlStore::config(Self) -> @core.JsonlConfig
+pub fn JsonlStore::event_store(Self) -> JsonlEventStore
+pub fn JsonlStore::is_closed(Self) -> Bool
+pub async fn JsonlStore::open(@core.JsonlConfig) -> Self raise @core.JsonlOpenError
+pub fn JsonlStore::snapshot_store(Self) -> JsonlSnapshotStore
+
+pub struct OsFileSystem {
+  // private fields
+}
+pub fn OsFileSystem::OsFileSystem() -> Self
+pub impl @core.JsonlFileSystem for OsFileSystem
+
+// Type aliases
+pub using @core {type BatchPosition}
+
+pub using @core {type CheckpointRecord}
+
+pub using @core {type DecodedEventLine}
+
+pub using @core {type FsLockGuard}
+
+pub using @core {type InMemoryFileSystem}
+
+pub using @core {type JsonlConfig}
+
+pub using @core {type JsonlConfigError}
+
+pub using @core {type JsonlFormatError}
+
+pub using @core {type JsonlFsError}
+
+pub using @core {type JsonlLayout}
+
+pub using @core {type JsonlOpenError}
+
+pub using @core {type JsonlRootDir}
+
+pub using @core {type LockMode}
+
+pub using @core {type LockTimeout}
+
+pub using @core {type LogScanOutcome}
+
+pub using @core {type RecoveryPolicy}
+
+pub using @core {type SafeFileStem}
+
+pub using @core {type ScannedEventRecord}
+
+pub using @core {type StaleLockTtl}
+
+pub using @core {type StoreManifest}
+
+pub using @core {type SyncPolicy}
+
+pub using @core {trait JsonlFileSystem}
+
+// Traits

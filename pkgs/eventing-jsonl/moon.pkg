@@ -1,0 +1,28 @@
+// Target gate: OS filesystem runtime currently targets native and wasm via
+// moonbitlang/async@0.22.11/fs (with zero C stubs), isolating wasm-gc from OS I/O.
+// Group 5 extends supported_targets to "+native+wasm+js" with the Node.js adapter.
+import {
+  "moonbitlang/async",
+  "moonbitlang/async/fs",
+  "moonbitlang/async/os_error",
+  "moonrockz/eventing",
+  "moonrockz/eventing-jsonl/core",
+}
+
+import {
+  "moonbitlang/async",
+  "moonbitlang/async/fs",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/encoding/utf8",
+  "moonrockz/eventing/testing",
+  "moonrockz/eventing-jsonl" @jsonl,
+} for "test"
+
+supported_targets = "+native+wasm"
+
+options(
+  targets: {
+    "files_native_wasm.mbt": [ "native", "wasm" ],
+    "jsonl_native_wasm_test.mbt": [ "native", "wasm" ],
+  },
+)
