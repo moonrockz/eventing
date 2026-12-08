@@ -9,6 +9,28 @@ import {
 // Values
 pub let current_format_version : Int32
 
+pub let current_record_version : Int32
+
+pub fn decode_checkpoint(StringView) -> CheckpointRecord raise JsonlFormatError
+
+pub fn decode_event_line(StringView) -> DecodedEventLine raise JsonlFormatError
+
+pub fn decode_manifest(StringView) -> StoreManifest raise JsonlFormatError
+
+pub fn decode_snapshot(StringView) -> @eventing.Snapshot raise JsonlFormatError
+
+pub fn encode_checkpoint(CheckpointRecord) -> String
+
+pub fn encode_event_batch(ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]]) -> Bytes
+
+pub fn encode_event_line(@eventing.StoredEvent[@eventing.Payload], batch? : BatchPosition) -> String
+
+pub fn encode_manifest(StoreManifest) -> String
+
+pub fn encode_snapshot(@eventing.Snapshot) -> String
+
+pub fn scan_log_bytes(BytesView, base_offset? : Int64) -> LogScanOutcome
+
 // Errors
 #derive(Eq, @debug.Debug)
 pub suberror JsonlConfigError {
@@ -22,6 +44,18 @@ pub suberror JsonlConfigError {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) suberror JsonlFormatError {
+  InvalidUtf8(reason~ : String)
+  InvalidJson(reason~ : String)
+  ExpectedObject(context~ : String)
+  MissingField(field~ : String)
+  InvalidField(field~ : String, reason~ : String)
+  UnsupportedRecordVersion(found~ : Int32, max_supported~ : Int32)
+  InvalidPayloadUnion(reason~ : String)
+  InvalidBatchFraming(reason~ : String)
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) suberror JsonlOpenError {
   LayoutMismatch(expected~ : JsonlLayout, found~ : JsonlLayout)
   UnsupportedFormatVersion(found~ : Int32, max_supported~ : Int32)
@@ -30,6 +64,30 @@ pub(all) suberror JsonlOpenError {
 }
 
 // Types and methods
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct BatchPosition {
+  // private fields
+}
+pub fn BatchPosition::BatchPosition(index~ : Int32, size~ : Int32) -> Self raise JsonlFormatError
+pub fn BatchPosition::index(Self) -> Int32
+pub fn BatchPosition::size(Self) -> Int32
+
+#derive(Eq, @debug.Debug)
+pub struct CheckpointRecord {
+  // private fields
+}
+pub fn CheckpointRecord::CheckpointRecord(projection_name~ : @eventing.ProjectionName, global_position~ : @eventing.GlobalPosition, updated_at~ : @eventing.Timestamp) -> Self
+pub fn CheckpointRecord::global_position(Self) -> @eventing.GlobalPosition
+pub fn CheckpointRecord::projection_name(Self) -> @eventing.ProjectionName
+pub fn CheckpointRecord::updated_at(Self) -> @eventing.Timestamp
+
+#derive(Eq, @debug.Debug)
+pub struct DecodedEventLine {
+  // private fields
+}
+pub fn DecodedEventLine::batch(Self) -> BatchPosition?
+pub fn DecodedEventLine::event(Self) -> @eventing.StoredEvent[@eventing.Payload]
+
 pub struct JsonlConfig {
   // private fields
 }
@@ -72,6 +130,13 @@ pub fn LockTimeout::default() -> Self
 pub fn LockTimeout::millis(Self) -> Int32
 pub impl Default for LockTimeout
 
+#derive(Eq, @debug.Debug)
+pub(all) enum LogScanOutcome {
+  Complete(records~ : ReadOnlyArray[ScannedEventRecord], next_offset~ : Int64)
+  TornTail(records~ : ReadOnlyArray[ScannedEventRecord], valid_prefix_bytes~ : Int64, reason~ : String)
+  MidFileCorruption(line_number~ : Int32, byte_offset~ : Int64, reason~ : String)
+}
+
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub(all) enum RecoveryPolicy {
   RepairTornTail
@@ -87,6 +152,14 @@ pub fn SafeFileStem::for_projection(@eventing.ProjectionName) -> Self
 pub fn SafeFileStem::for_stream(@eventing.StreamId) -> Self
 pub impl Show for SafeFileStem
 
+#derive(Eq, @debug.Debug)
+pub struct ScannedEventRecord {
+  // private fields
+}
+pub fn ScannedEventRecord::byte_length(Self) -> Int32
+pub fn ScannedEventRecord::byte_offset(Self) -> Int64
+pub fn ScannedEventRecord::event(Self) -> @eventing.StoredEvent[@eventing.Payload]
+
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct StaleLockTtl {
   // private fields
@@ -95,6 +168,14 @@ pub fn StaleLockTtl::StaleLockTtl(Int32) -> Self raise JsonlConfigError
 pub fn StaleLockTtl::default() -> Self
 pub fn StaleLockTtl::millis(Self) -> Int32
 pub impl Default for StaleLockTtl
+
+#derive(Eq, @debug.Debug)
+pub struct StoreManifest {
+  // private fields
+}
+pub fn StoreManifest::StoreManifest(layout~ : JsonlLayout, format_version? : Int32) -> Self raise JsonlFormatError
+pub fn StoreManifest::format_version(Self) -> Int32
+pub fn StoreManifest::layout(Self) -> JsonlLayout
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub(all) enum SyncPolicy {
