@@ -18,8 +18,8 @@ Bead: `eventing-yo8.2`
 
 Bead: `eventing-yo8.3`
 
-- [ ] 3.1 Add `minor` subcommand to `scripts/versions.mbtx`, optional release asset support to `scripts/release.mbtx`, and telescope/mermaid import boundary guard to `scripts/validate-packages.mbtx`.
-- [ ] 3.2 Implement `scripts/site.mbtx` and `scripts/serve-site.mbtx` with inline tests, and add executable mise file tasks `.config/mise/tasks/{build/site,check/site,test/site,assemble/site,dev/site}`; verify with `mise run test:scripts`.
+- [x] 3.1 Add `minor` subcommand to `scripts/versions.mbtx`, optional release asset support to `scripts/release.mbtx`, and telescope/mermaid import boundary guard to `scripts/validate-packages.mbtx`.
+- [x] 3.2 Implement `scripts/site.mbtx` and `scripts/serve-site.mbtx` with inline tests, and add executable mise file tasks `.config/mise/tasks/{build/site,check/site,test/site,assemble/site,dev/site}`; verify with `mise run test:scripts`.
 
 ## 4. Landing page, guides, design docs, and package READMEs
 

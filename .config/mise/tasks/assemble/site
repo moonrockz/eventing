@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Assemble versioned minor-line release trees and next into _site/ for GitHub Pages"
+set -euo pipefail
+export PATH="$(mise where http:moonbit)/bin:$PATH"
+exec moonx scripts/toolchain.mbtx scripts/site.mbtx assemble "$@"

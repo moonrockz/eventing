@@ -90,6 +90,19 @@ async fn main {
       error("\{path} has no moon.pkg in its tree")
       continue
     }
+    let mod_text = @fs.read_file("\{path}/moon.mod").text()
+    if path != "apps/site" {
+      for forbidden in ["moonrockz/telescope", "bobzhang/beautiful_mermaid"] {
+        if mod_text.contains(forbidden) {
+          error(
+            "\{path}/moon.mod may not import site-only dependency \{forbidden}",
+          )
+        }
+      }
+    }
+    if path == "pkgs/eventing" && mod_text.contains("import {") {
+      error("pkgs/eventing/moon.mod must keep zero external dependencies")
+    }
     println("✓ \{path}")
   }
   for root in member_roots {
