@@ -1,0 +1,8 @@
+// Four-target property-based QuickCheck laws for moonrockz/eventing-jsonl/core.
+import {
+  "moonbitlang/core/int64",
+  "moonbitlang/core/quickcheck",
+  "moonrockz/eventing",
+  "moonrockz/eventing-jsonl/core" @jsonl_core,
+  "moonrockz/expect",
+} for "test"

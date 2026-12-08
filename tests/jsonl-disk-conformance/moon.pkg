@@ -1,0 +1,30 @@
+// Real-disk OS conformance suite running all 7 shared Phase 1 EventStore, CheckpointStore,
+// and SnapshotStore checks against moonrockz/eventing-jsonl for both SingleLog and PerStream
+// across native, wasm, and js (Node.js).
+import {
+  "moonbitlang/async",
+  "moonrockz/eventing",
+  "moonrockz/eventing/testing",
+  "moonrockz/eventing-jsonl" @jsonl,
+  "moonrockz/eventing-tests/event-store-conformance",
+  "moonrockz/expect",
+} for "test"
+
+#cfg(any(target="native", target="wasm"))
+import {
+  "moonbitlang/async/fs",
+} for "test"
+
+#cfg(target="js")
+import {
+  "moonbitlang/async/js_async",
+} for "test"
+
+supported_targets = "+native+wasm+js"
+
+options(
+  targets: {
+    "disk_native_wasm_test.mbt": [ "native", "wasm" ],
+    "disk_js_test.mbt": [ "js" ],
+  },
+)

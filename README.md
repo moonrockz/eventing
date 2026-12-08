@@ -14,6 +14,7 @@ and multi-target portability.
 moon add moonrockz/eventing@0.1.0           # Zero-dependency 4-target functional core
 moon add moonrockz/eventing-sqlite@0.1.0    # Optional embedded SQLite adapter (+native+js)
 moon add moonrockz/eventing-postgres@0.1.0  # Optional PostgreSQL adapter (+native+wasm; pure 4-target sql/)
+moon add moonrockz/eventing-jsonl@0.1.0     # Optional append-only JSONL adapter (+native+wasm+js; pure 4-target core/)
 ```
 
 ## Vision
@@ -47,6 +48,7 @@ Eventing separates pure domain logic from storage and infrastructure:
 | `pkgs/eventing` | `moonrockz/eventing` | Pure four-target core library (zero external dependencies) |
 | `pkgs/eventing-sqlite` | `moonrockz/eventing-sqlite` | Embedded SQLite `EventStore`, `CheckpointStore`, `SnapshotStore`, and inline projections (`+native+js`) |
 | `pkgs/eventing-postgres` | `moonrockz/eventing-postgres` | Marten-inspired PostgreSQL `EventStore`, checkpoints, snapshots, inline projections, and async coordination (`+native+wasm`, plus pure four-target `sql/`) |
+| `pkgs/eventing-jsonl` | `moonrockz/eventing-jsonl` | Append-only JSONL `EventStore`, `CheckpointStore`, and `SnapshotStore` (`SingleLog` and `PerStream`) with zero C stubs (`+native+wasm+js`, plus pure four-target `core/`) |
 | `tests` | `moonrockz/eventing-tests` | Private acceptance, property-law, and conformance suites |
 | `openspec/` | — | Committed specifications (`openspec/specs/`), change proposals (`openspec/changes/`), and the `moonrockz-design` schema |
 | `scripts/` | — | Cross-platform MoonBit `.mbtx` task scripts |
