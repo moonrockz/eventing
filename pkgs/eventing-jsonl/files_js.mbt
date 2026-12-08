@@ -233,16 +233,29 @@ extern "js" fn node_list_files(dir : String) -> @js_async.Promise[JsFsReply] =
   #|}
 
 ///|
+extern "js" fn node_new_lock_token(seq : String) -> String =
+  #|(seq) => `${process.pid}-${Date.now()}-${seq}-${Math.random().toString(36).slice(2)}`
+
+///|
 extern "js" fn node_try_create_wx_lock(
   lock_path : String,
+  token : String,
 ) -> @js_async.Promise[JsFsReply] =
-  #|async (lockPath) => {
+  #|async (lockPath, token) => {
   #|  let handle = null;
   #|  try {
   #|    const fs = await import("node:fs/promises");
   #|    const proc = await import("node:process");
+  #|    try {
+  #|      await fs.stat(`${lockPath}.reclaim`);
+  #|      return { ok: false, alreadyExists: true };
+  #|    } catch (se) {
+  #|      if (!(se && se.code === "ENOENT")) {
+  #|        return { ok: false, error: String(se) };
+  #|      }
+  #|    }
   #|    handle = await fs.open(lockPath, "wx");
-  #|    const lease = JSON.stringify({ pid: proc.pid, acquired_at_ms: Date.now() });
+  #|    const lease = JSON.stringify({ pid: proc.pid, acquired_at_ms: Date.now(), token });
   #|    await handle.writeFile(lease, "utf8");
   #|    return { ok: true };
   #|  } catch (e) {
@@ -254,17 +267,27 @@ extern "js" fn node_try_create_wx_lock(
   #|}
 
 ///|
-extern "js" fn node_try_reclaim_stale_lock(
+/// Serialize stale-lock reclamation through a sibling `"wx"` guard (`<lockPath>.reclaim`),
+/// re-verify staleness while holding the guard, and atomically replace `<lockPath>` with our
+/// own tokenized lease via `rename` so competing contenders can never delete a fresh owner's lock
+/// and removal/rename errors propagate cleanly instead of spinning forever.
+extern "js" fn node_try_takeover_stale_lock(
   lock_path : String,
+  token : String,
   stale_ttl_ms : Int32,
 ) -> @js_async.Promise[JsFsReply] =
-  #|async (lockPath, staleTtlMs) => {
-  #|  try {
-  #|    const fs = await import("node:fs/promises");
-  #|    const proc = await import("node:process");
-  #|    let isStale = false;
+  #|async (lockPath, token, staleTtlMs) => {
+  #|  let fs = null;
+  #|  let proc = null;
+  #|  const reclaimPath = `${lockPath}.reclaim`;
+  #|  const takeoverPath = `${lockPath}.takeover.${token}`;
+  #|  let reclaimHandle = null;
+  #|  let holdsReclaim = false;
+  #|  let takeoverCreated = false;
+  #|  let takeoverRenamed = false;
+  #|  const isLeaseStale = async (targetPath) => {
   #|    try {
-  #|      const raw = await fs.readFile(lockPath, "utf8");
+  #|      const raw = await fs.readFile(targetPath, "utf8");
   #|      const parsed = JSON.parse(raw);
   #|      const pid = typeof parsed.pid === "number" ? parsed.pid : -1;
   #|      const acquiredAt = typeof parsed.acquired_at_ms === "number" ? parsed.acquired_at_ms : 0;
@@ -272,37 +295,110 @@ extern "js" fn node_try_reclaim_stale_lock(
   #|        try {
   #|          proc.kill(pid, 0);
   #|        } catch (ke) {
-  #|          if (ke && ke.code === "ESRCH") isStale = true;
+  #|          if (ke && ke.code === "ESRCH") return "stale";
   #|        }
   #|      }
-  #|      if (!isStale && Date.now() - acquiredAt > staleTtlMs) {
-  #|        isStale = true;
+  #|      if (Date.now() - acquiredAt > staleTtlMs) {
+  #|        return "stale";
   #|      }
-  #|    } catch (_) {
+  #|      return "live";
+  #|    } catch (e) {
+  #|      if (e && e.code === "ENOENT") return "missing";
   #|      try {
-  #|        const st = await fs.stat(lockPath);
-  #|        if (Date.now() - st.mtimeMs > staleTtlMs) isStale = true;
+  #|        const st = await fs.stat(targetPath);
+  #|        if (Date.now() - st.mtimeMs > staleTtlMs) return "stale";
+  #|        return "live";
   #|      } catch (se) {
-  #|        if (se && se.code === "ENOENT") return { ok: true, reclaimed: true };
+  #|        if (se && se.code === "ENOENT") return "missing";
+  #|        throw se;
   #|      }
   #|    }
-  #|    if (isStale) {
-  #|      try { await fs.unlink(lockPath); } catch (_) {}
-  #|      return { ok: true, reclaimed: true };
+  #|  };
+  #|  try {
+  #|    fs = await import("node:fs/promises");
+  #|    proc = await import("node:process");
+  #|    try {
+  #|      reclaimHandle = await fs.open(reclaimPath, "wx");
+  #|      holdsReclaim = true;
+  #|      await reclaimHandle.writeFile(
+  #|        JSON.stringify({ pid: proc.pid, acquired_at_ms: Date.now(), token }),
+  #|        "utf8",
+  #|      );
+  #|      await reclaimHandle.close();
+  #|      reclaimHandle = null;
+  #|    } catch (e) {
+  #|      if (e && e.code === "EEXIST") {
+  #|        const guardState = await isLeaseStale(reclaimPath);
+  #|        if (guardState === "stale") {
+  #|          try {
+  #|            await fs.unlink(reclaimPath);
+  #|          } catch (ue) {
+  #|            if (!(ue && ue.code === "ENOENT")) {
+  #|              return { ok: false, error: String(ue) };
+  #|            }
+  #|          }
+  #|        }
+  #|        return { ok: true, reclaimed: false };
+  #|      }
+  #|      return { ok: false, error: String(e) };
   #|    }
-  #|    return { ok: true, reclaimed: false };
+  #|    const lockState = await isLeaseStale(lockPath);
+  #|    if (lockState !== "stale") {
+  #|      return { ok: true, reclaimed: false };
+  #|    }
+  #|    const tmpHandle = await fs.open(takeoverPath, "w");
+  #|    takeoverCreated = true;
+  #|    try {
+  #|      const freshLease = JSON.stringify({
+  #|        pid: proc.pid,
+  #|        acquired_at_ms: Date.now(),
+  #|        token,
+  #|      });
+  #|      await tmpHandle.writeFile(freshLease, "utf8");
+  #|    } finally {
+  #|      await tmpHandle.close();
+  #|    }
+  #|    await fs.rename(takeoverPath, lockPath);
+  #|    takeoverRenamed = true;
+  #|    return { ok: true, reclaimed: true };
   #|  } catch (e) {
   #|    return { ok: false, error: String(e) };
+  #|  } finally {
+  #|    if (reclaimHandle) { try { await reclaimHandle.close(); } catch (_) {} }
+  #|    if (takeoverCreated && !takeoverRenamed && fs) {
+  #|      try { await fs.unlink(takeoverPath); } catch (_) {}
+  #|    }
+  #|    if (holdsReclaim && fs) {
+  #|      try { await fs.unlink(reclaimPath); } catch (_) {}
+  #|    }
   #|  }
   #|}
 
 ///|
+/// Unlink `lock_path` only if it still carries `expected_token`, preventing a delayed owner whose
+/// lease expired and was taken over from deleting the new owner's active lockfile.
 extern "js" fn node_unlink_lock(
   lock_path : String,
+  expected_token : String,
 ) -> @js_async.Promise[JsFsReply] =
-  #|async (lockPath) => {
+  #|async (lockPath, expectedToken) => {
   #|  try {
   #|    const fs = await import("node:fs/promises");
+  #|    let raw = null;
+  #|    try {
+  #|      raw = await fs.readFile(lockPath, "utf8");
+  #|    } catch (e) {
+  #|      if (e && e.code === "ENOENT") return { ok: true };
+  #|      return { ok: false, error: String(e) };
+  #|    }
+  #|    try {
+  #|      const parsed = JSON.parse(raw);
+  #|      if (parsed && parsed.token !== expectedToken) {
+  #|        return { ok: true };
+  #|      }
+  #|    } catch (_) {
+  #|      return { ok: true };
+  #|    }
   #|    await fs.unlink(lockPath);
   #|    return { ok: true };
   #|  } catch (e) {
@@ -505,9 +601,10 @@ pub impl @core.JsonlFileSystem for OsFileSystem with fn with_lock(
 
   let wx_path = @core.FsPath("\{lock_path.as_string()}.exclusive")
   let wx_raw = wx_path.as_string()
+  let lease_token = node_new_lock_token(self.next_tmp_suffix().to_string())
   let mut attempt = 0
   while true {
-    let reply = node_try_create_wx_lock(wx_raw).wait() catch {
+    let reply = node_try_create_wx_lock(wx_raw, lease_token).wait() catch {
       err =>
         raise @core.JsonlFsError::IoFailure(
           operation="acquire_lock",
@@ -525,7 +622,11 @@ pub impl @core.JsonlFileSystem for OsFileSystem with fn with_lock(
         reason=reply.error_msg(),
       )
     }
-    let reclaim = node_try_reclaim_stale_lock(wx_raw, stale_ttl.millis()).wait() catch {
+    let reclaim = node_try_takeover_stale_lock(
+      wx_raw,
+      lease_token,
+      stale_ttl.millis(),
+    ).wait() catch {
       err =>
         raise @core.JsonlFsError::IoFailure(
           operation="reclaim_stale_lock",
@@ -533,8 +634,16 @@ pub impl @core.JsonlFileSystem for OsFileSystem with fn with_lock(
           reason=err.to_string(),
         )
     }
-    if reclaim.ok() && reclaim.reclaimed() {
-      continue
+    if !reclaim.ok() {
+      raise @core.JsonlFsError::IoFailure(
+        operation="reclaim_stale_lock",
+        path=wx_path,
+        reason=reclaim.error_msg(),
+      )
+    }
+    if reclaim.reclaimed() {
+      // Atomic takeover succeeded: lockPath already holds our lease_token.
+      break
     }
     let elapsed = (@async.now() - start_ms).to_int()
     if elapsed >= timeout_ms {
@@ -551,7 +660,9 @@ pub impl @core.JsonlFileSystem for OsFileSystem with fn with_lock(
 
   let mut unlinked = false
   defer (if !unlinked {
-    @async.protect_from_cancel(() => ignore(node_unlink_lock(wx_raw).wait())) catch {
+    @async.protect_from_cancel(() => {
+      ignore(node_unlink_lock(wx_raw, lease_token).wait())
+    }) catch {
       _ => ()
     }
   })
@@ -563,7 +674,7 @@ pub impl @core.JsonlFileSystem for OsFileSystem with fn with_lock(
 
   unlinked = true
   let unlink_reply = @async.protect_from_cancel(() => {
-    node_unlink_lock(wx_raw).wait()
+    node_unlink_lock(wx_raw, lease_token).wait()
   }) catch {
     err =>
       match body_err {

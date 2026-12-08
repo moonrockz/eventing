@@ -47,6 +47,24 @@ extern "js" fn js_current_pid() -> Int32 =
   #|() => process.pid
 
 ///|
+extern "js" fn js_chmod(path : String, mode : Int32) -> @js_async.Promise[Unit] =
+  #|async (path, mode) => {
+  #|  const fs = await import("node:fs/promises");
+  #|  await fs.chmod(path, mode);
+  #|}
+
+///|
+extern "js" fn js_file_exists(path : String) -> @js_async.Promise[Bool] =
+  #|async (path) => {
+  #|  const fs = await import("node:fs/promises");
+  #|  try { await fs.stat(path); return true; } catch (_) { return false; }
+  #|}
+
+///|
+extern "js" fn js_is_non_root_posix() -> Bool =
+  #|() => process.platform !== "win32" && typeof process.getuid === "function" && process.getuid() !== 0
+
+///|
 fn js_sample_event(id : String, step : Int32) -> @eventing.ProposedEvent raise {
   @eventing.ProposedEvent(
     event_id=@eventing.EventId(id),
@@ -134,5 +152,24 @@ async test "Node.js OsFileSystem persists, recovers torn tails, reclaims stale w
     _ => fail("expected StorageError on contended open handle")
   }
   assert_true(saw_op_timeout)
+
+  // Clean up active lockfile, verify reclaim guard is absent after stale takeover, and verify
+  // unremovable stale lockfile propagates IoError promptly instead of spinning indefinitely.
+  assert_false(js_file_exists("\{wx_path}.reclaim").wait())
+  if js_is_non_root_posix() {
+    js_write_text(wx_path, "{\"pid\":99999999,\"acquired_at_ms\":1}").wait()
+    js_chmod(dir, 0o555).wait()
+    defer (@async.protect_from_cancel(() => js_chmod(dir, 0o755).wait()) catch {
+      _ => ()
+    })
+    let mut saw_io_err = false
+    try ignore(@jsonl.JsonlStore::open(tight_cfg)) catch {
+      @jsonl.JsonlOpenError::IoError(..) => saw_io_err = true
+      other => fail("expected IoError, got \{@debug.to_string(other)}")
+    } noraise {
+      _ => fail("expected IoError on read-only directory stale lock")
+    }
+    assert_true(saw_io_err)
+  }
   ignore(@utf8.encode("ok"))
 }
