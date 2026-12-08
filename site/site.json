@@ -1,0 +1,74 @@
+{
+  "title": "Eventing",
+  "description": "Pure functional Event Sourcing, Decider, View, Reactor, and durable EventStore adapters for MoonBit.",
+  "base_path": "/eventing/",
+  "site_url": "https://moonrockz.github.io/eventing/",
+  "repo_url": "https://github.com/moonrockz/eventing",
+  "versions": {
+    "since": "0.2"
+  },
+  "packages": [
+    "eventing",
+    "eventing-sqlite",
+    "eventing-postgres",
+    "eventing-jsonl"
+  ],
+  "api": [
+    "pkgs/eventing",
+    "pkgs/eventing-sqlite",
+    "pkgs/eventing-postgres",
+    "pkgs/eventing-jsonl"
+  ],
+  "nav": [
+    {
+      "group": "Guides",
+      "items": [
+        "guides/"
+      ]
+    },
+    {
+      "group": "Design",
+      "items": [
+        "design/"
+      ]
+    },
+    {
+      "group": "Packages",
+      "items": [
+        "packages/"
+      ]
+    },
+    {
+      "group": "Contribute",
+      "items": [
+        "WRITING_FOR_THE_SITE.md"
+      ]
+    }
+  ],
+  "schema_version": 1,
+  "source_roots": [
+    "docs",
+    "site/pages",
+    "site/articles",
+    "pkgs",
+    "tests"
+  ],
+  "exclude": [
+    "docs/assets",
+    "apps/site",
+    ".dev",
+    "_build",
+    "_site",
+    ".mooncakes",
+    "node_modules",
+    "dist"
+  ],
+  "header_logo": "assets/brand/logo-64.png",
+  "favicon": "assets/brand/favicon.ico",
+  "static": [
+    {
+      "from": "site/assets",
+      "to": "assets"
+    }
+  ]
+}

@@ -25,8 +25,8 @@ Bead: `eventing-yo8.3`
 
 Bead: `eventing-yo8.4`
 
-- [ ] 4.1 Create `site/site.json`, `site/pages/index.html`, and `site/assets/landing.css` (using Smithy palette CSS variables, `.ev-*` scoped layout, `eventing-route://api-index`, mascot artwork, and cards for all four modules).
-- [ ] 4.2 Author `docs/WRITING_FOR_THE_SITE.md`, `docs/guides/getting-started.md`, `docs/guides/deciders-and-projections.md`, `docs/guides/storage-adapters.md`, and `docs/design/overview.md` (with Mermaid diagrams and `layers` blocks), and ensure all four `pkgs/*/README.mbt.md` files render cleanly as package guides.
+- [x] 4.1 Create `site/site.json`, `site/pages/index.html`, and `site/assets/landing.css` (using Smithy palette CSS variables, `.ev-*` scoped layout, `eventing-route://api-index`, mascot artwork, and cards for all four modules).
+- [x] 4.2 Author `docs/WRITING_FOR_THE_SITE.md`, `docs/guides/getting-started.md`, `docs/guides/deciders-and-projections.md`, `docs/guides/storage-adapters.md`, and `docs/design/overview.md` (with Mermaid diagrams and `layers` blocks), and ensure all four `pkgs/*/README.mbt.md` files render cleanly as package guides.
 
 ## 5. GitHub Actions workflows, Strict verification, and review
 

@@ -1,0 +1,99 @@
+<link rel="stylesheet" href="/assets/landing.css">
+<div class="ev-home">
+  <section class="ev-hero" aria-labelledby="landing-title">
+    <div class="ev-intro">
+      <p class="ev-eyebrow">Moonrockz · MoonBit ecosystem</p>
+      <h1 id="landing-title">Eventing.<br><em>Pure core. Durable stores.</em></h1>
+      <p class="ev-lead">Model decisions, views and reactors as pure MoonBit values with zero external dependencies, then persist streams on memory, SQLite, PostgreSQL or append-only JSONL.</p>
+      <div class="ev-actions">
+        <a class="ev-button ev-primary" href="/docs/">Read the docs <span aria-hidden="true">→</span></a>
+        <!-- The native compatibility adapter resolves this to the active tree's /api/. -->
+        <a class="ev-button" href="eventing-route://api-index">Explore the API</a>
+      </div>
+      <ul class="ev-facts" aria-label="Project facts">
+        <li>wasm · wasm-gc · js · native</li>
+        <li>Zero-dep core</li>
+        <li>Apache-2.0</li>
+      </ul>
+      <div class="ev-install">
+        <p>Add the pure core to your MoonBit module</p>
+        <div class="code-block"><pre><code>moon add moonrockz/eventing</code></pre></div>
+        <p class="ev-install-note">Pair with opt-in storage adapters: <code>eventing-sqlite</code>, <code>eventing-postgres</code> or <code>eventing-jsonl</code>.</p>
+      </div>
+    </div>
+    <div class="ev-art">
+      <img src="/assets/brand/mascot.png" width="512" height="512"
+        alt="The pink Moonrockz bunny dispatching glowing indigo and gold event capsules along a chronicle console" fetchpriority="high" decoding="async">
+    </div>
+  </section>
+
+  <section class="ev-section" aria-labelledby="core-title">
+    <p class="ev-eyebrow">Core architecture</p>
+    <h2 id="core-title">Functional core, explicit shells.</h2>
+    <p class="ev-section-lead">Write domain logic once as immutable types and pure transitions. Pass clocks, ID generators and storage explicitly at the edges.</p>
+    <div class="ev-modules">
+      <a class="ev-card" href="/docs/guides/getting-started/">
+        <span class="ev-card-label">Guide · 01</span>
+        <h3>Getting started</h3>
+        <p>Install the workspace modules, model your first stream and append events with optimistic concurrency and Given-When-Then tests.</p>
+        <span class="ev-card-link">Getting started <span aria-hidden="true">→</span></span>
+      </a>
+      <a class="ev-card" href="/docs/guides/deciders-and-projections/">
+        <span class="ev-card-label">Guide · 02</span>
+        <h3>Deciders, Views &amp; Reactors</h3>
+        <p>Compose pure Deciders, Views, Reactors, EventCodecs and ordered read-time Upcasters with Live and Checkpointed projection runners.</p>
+        <span class="ev-card-link">Domain modeling guide <span aria-hidden="true">→</span></span>
+      </a>
+      <a class="ev-card" href="/docs/guides/storage-adapters/">
+        <span class="ev-card-label">Guide · 03</span>
+        <h3>Storage adapters</h3>
+        <p>Compare InMemory, SQLite, PostgreSQL and JSONL backends across target matrices, locking semantics, inline projections and conformance.</p>
+        <span class="ev-card-link">Storage guide <span aria-hidden="true">→</span></span>
+      </a>
+    </div>
+  </section>
+
+  <section class="ev-section" aria-labelledby="modules-title">
+    <p class="ev-eyebrow">Composable modules</p>
+    <h2 id="modules-title">Bring only the storage you need.</h2>
+    <p class="ev-section-lead">Every storage adapter passes the same shared Phase 1 EventStore conformance suite while keeping the core module zero-dependency.</p>
+    <div class="ev-modules">
+      <a class="ev-card" href="/docs/packages/eventing/">
+        <span class="ev-card-label">moonrockz/eventing</span>
+        <h3>Core &amp; Testing</h3>
+        <p>Zero-dependency primitives, Decider, View, Reactor, EventCodec, Upcaster, InMemory stores, CatchUpRunner, BDD kit and conformance suite on all four targets.</p>
+        <span class="ev-card-link">Core guide <span aria-hidden="true">→</span></span>
+      </a>
+      <a class="ev-card" href="/docs/packages/eventing-sqlite/">
+        <span class="ev-card-label">moonrockz/eventing-sqlite</span>
+        <h3>SQLite Adapter</h3>
+        <p>Embedded SQLite on native and js with STRICT tables, WAL durability, BEGIN IMMEDIATE transactions, code 2067 normalization and inline projections.</p>
+        <span class="ev-card-link">SQLite guide <span aria-hidden="true">→</span></span>
+      </a>
+      <a class="ev-card" href="/docs/packages/eventing-postgres/">
+        <span class="ev-card-label">moonrockz/eventing-postgres</span>
+        <h3>PostgreSQL Adapter</h3>
+        <p>Marten-inspired PostgreSQL on native and wasm with transactional inline projections, LISTEN/NOTIFY gap-aware catch-up and advisory lock leader leases.</p>
+        <span class="ev-card-link">PostgreSQL guide <span aria-hidden="true">→</span></span>
+      </a>
+      <a class="ev-card" href="/docs/packages/eventing-jsonl/">
+        <span class="ev-card-label">moonrockz/eventing-jsonl</span>
+        <h3>JSONL Adapter</h3>
+        <p>Human- and git-readable append-only SingleLog and PerStream JSONL stores with zero C stubs, cross-process locking and atomic torn-tail recovery on native, wasm and js.</p>
+        <span class="ev-card-link">JSONL guide <span aria-hidden="true">→</span></span>
+      </a>
+    </div>
+  </section>
+
+  <section class="ev-next" aria-labelledby="next-title">
+    <div>
+      <p class="ev-eyebrow">Architecture and guarantees</p>
+      <h2 id="next-title">See how the layers fit.</h2>
+      <p>Walk through the monorepo architecture from validated domain primitives to four-target cores and target-gated storage shells.</p>
+    </div>
+    <div class="ev-actions">
+      <a class="ev-button ev-primary" href="/docs/design/overview/">Read the architecture</a>
+      <a class="ev-button" href="/docs/guides/getting-started/">Getting started</a>
+    </div>
+  </section>
+</div>
