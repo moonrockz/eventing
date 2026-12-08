@@ -87,14 +87,22 @@ jobs:
       - run: moon build --target native --release
       - run: moonx scripts/test.mbtx native
 
+  site:
+    name: Site asset
+    needs: [validate]
+    uses: ./.github/workflows/site-asset.yml
+    with:
+      ref: ${{ needs.validate.outputs.sha }}
+
   publish:
     name: Publish libraries and GitHub release
     if: ${{ !inputs.dry_run }}
-    needs: [validate, windows]
+    needs: [validate, windows, site]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: write
+      actions: write
     steps:
       - uses: actions/checkout@v6
         with:
@@ -103,6 +111,11 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download the site asset
+        uses: actions/download-artifact@v4
+        with:
+          name: site-asset
+          path: ${{ runner.temp }}/site-asset
       - name: Verify requested version again
         env:
           RELEASE_VERSION: ${{ inputs.version }}
@@ -116,4 +129,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_VERSION: ${{ inputs.version }}
-        run: mise run release:github -- "$RELEASE_VERSION"
+          SITE_ASSET_PATH: ${{ runner.temp }}/site-asset/${{ needs.site.outputs.asset }}
+        run: mise run release:github -- "$RELEASE_VERSION" "$SITE_ASSET_PATH"
+      - name: Deploy the docs site with the new release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run site.yml --ref main

@@ -32,5 +32,5 @@ Bead: `eventing-yo8.4`
 
 Bead: `eventing-yo8.5`
 
-- [ ] 5.1 Add `.github/workflows/site.yml`, `.github/workflows/site-build.yml`, and `.github/workflows/site-asset.yml`, wire `site` into `ci.yml` (`needs` of `ci-ok`), and wire `site-asset.yml` + asset attachment + `site.yml` dispatch into `release.yml`.
-- [ ] 5.2 Run full Strict verification (`mise run check`, `mise run test:scripts`, `mise run build:site -- --main --tree next`, `mise run check:site -- --tree next`, `mise run test:site -- --tree next`), confirm `pkgs/eventing/moon.mod` stays zero-dependency, and complete read-only `code-review` checklist.
+- [x] 5.1 Add `.github/workflows/site.yml`, `.github/workflows/site-build.yml`, and `.github/workflows/site-asset.yml`, wire `site` into `ci.yml` (`needs` of `ci-ok`), and wire `site-asset.yml` + asset attachment + `site.yml` dispatch into `release.yml`.
+- [x] 5.2 Run full Strict verification (`mise run check`, `mise run test:scripts`, `mise run build:site -- --main --tree next`, `mise run check:site -- --tree next`, `mise run test:site -- --tree next`), confirm `pkgs/eventing/moon.mod` stays zero-dependency, and complete read-only `code-review` checklist.
