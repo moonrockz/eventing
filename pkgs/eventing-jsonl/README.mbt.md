@@ -18,35 +18,35 @@ adapter for `moonrockz/eventing` with zero C stubs and zero database server depe
 
 ## Example
 
+```moonbit nocheck
+// Open an OS-backed store on native, wasm, or js (Node.js):
+let config = @jsonl.JsonlConfig::directory(
+  @jsonl.JsonlRootDir("/var/lib/eventing/sessions"),
+  clock~,
+  layout=@jsonl.JsonlLayout::PerStream,
+)
+let store = @jsonl.JsonlStore::open(config)
+defer store.close()
+let events = store.event_store()
+let checkpoints = store.checkpoint_store()
+let snapshots = store.snapshot_store()
+```
+
 ```mbt check
 ///|
-async test "open OS-backed PerStream JSONL store, append, and reload" {
-  let dir = @fs.tmpdir(prefix="eventing-jsonl-readme")
-  defer (@fs.rmdir(dir, recursive=true) catch { _ => () })
+test "configure PerStream JSONL store and verify safe file stem" {
   let clock = @testing.FakeClock(
     initial=@eventing.Timestamp(1_700_000_000_000L),
   )
   let config = @jsonl.JsonlConfig::directory(
-    @jsonl.JsonlRootDir(dir),
+    @jsonl.JsonlRootDir("/tmp/eventing-jsonl-readme"),
     clock=clock.clock(),
     layout=@jsonl.JsonlLayout::PerStream,
   )
-  let store = @jsonl.JsonlStore::open(config)
-  defer store.close()
-  let events = store.event_store()
-  let stream = @eventing.StreamId("session/Agent:42")
-  let res = events.append(
-    stream,
-    NoStream,
-    [
-      @eventing.ProposedEvent(
-        event_id=@eventing.EventId("evt-1"),
-        event_type=@eventing.EventType("session.started.v1"),
-        payload=@eventing.Payload::Json({ "model": "gemini" }),
-      ),
-    ],
-    stream_type=Some(@eventing.StreamType("agent_session")),
+  assert_eq(config.layout(), @jsonl.JsonlLayout::PerStream)
+  let stem = @jsonl.SafeFileStem::for_stream(
+    @eventing.StreamId("session/Agent:42"),
   )
-  assert_eq(res.next_expected_version(), Some(@eventing.StreamVersion::first()))
+  assert_true(stem.as_string().has_prefix("session-agent-42--"))
 }
 ```

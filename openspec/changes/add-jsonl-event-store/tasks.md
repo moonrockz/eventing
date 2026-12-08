@@ -35,8 +35,8 @@ Bead: `eventing-dbe.4`
 
 Bead: `eventing-dbe.5`
 
-- [ ] 5.1 Implement the self-contained Node.js `node:fs/promises` adapter and `files_js.mbt` target-gated to `["js"]` using `@js_async.Promise::wait` with data-only error replies, atomic `tmp + sync + rename`, 64 KiB streaming `repair_prefix`, and atomic `"wx"` lease lockfile (`{pid, acquired_at_ms}`) with jittered retry until `LockTimeout`, dead-PID (`ESRCH`) detection, and `StaleLockTtl` reclaim; verify with unit tests covering stale-lock reclaim and lock timeouts on `js`.
-- [ ] 5.2 Wire real-disk `SingleLog` and `PerStream` conformance tests for `js` in `tests/jsonl-conformance/` and verify all seven Phase 1 conformance checks pass under Node.js (`moon test tests/jsonl-conformance --target js`).
+- [x] 5.1 Implement the self-contained Node.js `node:fs/promises` adapter and `files_js.mbt` target-gated to `["js"]` using `@js_async.Promise::wait` with data-only error replies, atomic `tmp + sync + rename`, 64 KiB streaming `repair_prefix`, and atomic `"wx"` lease lockfile (`{pid, acquired_at_ms}`) with jittered retry until `LockTimeout`, dead-PID (`ESRCH`) detection, and `StaleLockTtl` reclaim; verify with unit tests covering stale-lock reclaim and lock timeouts on `js`.
+- [x] 5.2 Wire real-disk `SingleLog` and `PerStream` conformance tests for `js` in `tests/jsonl-disk-conformance/` and verify all seven Phase 1 conformance checks pass under Node.js (`moon test tests/jsonl-disk-conformance --target js`).
 
 ## 6. Acceptance suite, workspace documentation, and full Strict verification
 

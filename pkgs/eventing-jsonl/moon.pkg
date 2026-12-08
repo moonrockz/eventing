@@ -1,28 +1,49 @@
-// Target gate: OS filesystem runtime currently targets native and wasm via
-// moonbitlang/async@0.22.11/fs (with zero C stubs), isolating wasm-gc from OS I/O.
-// Group 5 extends supported_targets to "+native+wasm+js" with the Node.js adapter.
+// Target gate: OS filesystem runtime targets native and wasm (via moonbitlang/async@0.22.11/fs)
+// and js (via Node.js node:fs/promises and moonbitlang/async/js_async), with zero C stubs.
+// Excludes wasm-gc, which has no standard OS filesystem host ABI; wasm-gc callers use
+// moonrockz/eventing-jsonl/core with a custom JsonlFileSystem.
 import {
   "moonbitlang/async",
-  "moonbitlang/async/fs",
-  "moonbitlang/async/os_error",
   "moonrockz/eventing",
   "moonrockz/eventing-jsonl/core",
 }
 
+#cfg(any(target="native", target="wasm"))
+import {
+  "moonbitlang/async/fs",
+  "moonbitlang/async/os_error",
+}
+
+#cfg(target="js")
+import {
+  "moonbitlang/async/js_async",
+}
+
 import {
   "moonbitlang/async",
-  "moonbitlang/async/fs",
   "moonbitlang/core/debug",
   "moonbitlang/core/encoding/utf8",
   "moonrockz/eventing/testing",
   "moonrockz/eventing-jsonl" @jsonl,
 } for "test"
 
-supported_targets = "+native+wasm"
+#cfg(any(target="native", target="wasm"))
+import {
+  "moonbitlang/async/fs",
+} for "test"
+
+#cfg(target="js")
+import {
+  "moonbitlang/async/js_async",
+} for "test"
+
+supported_targets = "+native+wasm+js"
 
 options(
   targets: {
     "files_native_wasm.mbt": [ "native", "wasm" ],
+    "files_js.mbt": [ "js" ],
     "jsonl_native_wasm_test.mbt": [ "native", "wasm" ],
+    "jsonl_js_test.mbt": [ "js" ],
   },
 )
