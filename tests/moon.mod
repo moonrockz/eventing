@@ -2,13 +2,13 @@ name = "moonrockz/eventing-tests"
 
 private = true
 
-version = "0.1.0"
+version = "0.2.0"
 
 import {
-  "moonrockz/eventing@0.1.0",
-  "moonrockz/eventing-sqlite@0.1.0",
-  "moonrockz/eventing-postgres@0.1.0",
-  "moonrockz/eventing-jsonl@0.1.0",
+  "moonrockz/eventing@0.2.0",
+  "moonrockz/eventing-sqlite@0.2.0",
+  "moonrockz/eventing-postgres@0.2.0",
+  "moonrockz/eventing-jsonl@0.2.0",
   "moonrockz/moonspec@0.13.0",
   "moonrockz/expect@0.8.0",
   "moonrockz/testcontainers@0.1.0",

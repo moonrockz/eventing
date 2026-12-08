@@ -6,6 +6,24 @@ is 0.x, a minor release can contain breaking changes.
 
 <!-- git-cliff: end of header -->
 
+
+## [0.2.0] - 2026-12-08
+
+Adds the opt-in append-only JSONL storage adapter `moonrockz/eventing-jsonl@0.2.0` alongside synced `0.2.0` releases of `moonrockz/eventing`, `moonrockz/eventing-sqlite`, and `moonrockz/eventing-postgres`:
+
+- **`moonrockz/eventing-jsonl@0.2.0`** — Human- and git-readable append-only JSONL `EventStore`, `CheckpointStore`, and `SnapshotStore` adapter with zero C stubs and zero database server dependencies, passing the shared Phase 1 `EventStore` conformance suite on both `SingleLog` (`events.jsonl`) and canonical `PerStream` (`streams/<SafeFileStem>.jsonl`) layouts.
+  - **Pure four-target engine (`moonrockz/eventing-jsonl/core`, `wasm`, `wasm-gc`, `js`, `native`):** Validated configuration and filesystem domain types (`JsonlRootDir`, `LockTimeout`, `StaleLockTtl`, `JsonlConfig`, `SafeFileStem`, `FsPath`, `ByteOffset`, `ByteLength`, `BatchPosition`, `StoreManifest`), externally tagged JSON wire unions (`{"json": ...}` / `{"binary": {"content_type": ..., "data_base64": ...}}`), grouped `"batch": {"index", "size"}` framing, lossless 64-bit `Int64` JSON numbers, torn-tail vs. mid-file corruption scanner (`scan_log_bytes`), `manifest.json` layout/version guards, shared incremental byte-offset `LogIndex` with lazy range reads, open `JsonlFileSystem` port, and deterministic `InMemoryFileSystem`.
+  - **Cross-platform OS runtime (`+native+wasm+js`):** Two-tier `@async.Mutex` + OS advisory `File::lock` on persistent `<root>/store.lock` via `moonbitlang/async/fs` on `native` and `wasm`; serialized ownership-safe `"wx"` lease lockfiles with dead-PID (`ESRCH`) and `StaleLockTtl` takeover via `node:fs/promises` on `js`; uniform 64 KiB streaming atomic torn-tail prefix repair under `RecoveryPolicy::RepairTornTail` (`Strict` rejects without modifying disk); and cross-process incremental tail synchronization.
+- **`moonrockz/eventing@0.2.0`**, **`moonrockz/eventing-sqlite@0.2.0`**, and **`moonrockz/eventing-postgres@0.2.0`** — Version-aligned workspace release preserving zero external dependencies on `moonrockz/eventing`.
+
+### 🚀 Features
+
+- *(jsonl)* Add moonrockz/eventing-jsonl storage adapter ([#24](https://github.com/moonrockz/eventing/pull/24)) by @DamianReeves
+
+**Full changelog**: https://github.com/moonrockz/eventing/compare/v0.1.0...v0.2.0
+
+
+
 ## [0.1.0] - 2026-12-07
 
 Initial release of Eventing for MoonBit, shipping the pure four-target Event Sourcing core alongside opt-in embedded SQLite and Marten-inspired PostgreSQL storage adapters:
