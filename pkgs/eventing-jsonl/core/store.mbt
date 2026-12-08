@@ -1,67 +1,69 @@
 ///|
-fn join_store_path(base : String, rel : String) -> String {
-  if base.has_suffix("/") || base.has_suffix("\\") {
-    "\{base}\{rel}"
+fn child_path(base : FsPath, segment : String) -> FsPath {
+  let raw_base = base.as_string()
+  let joined = if raw_base.has_suffix("/") || raw_base.has_suffix("\\") {
+    "\{raw_base}\{segment}"
   } else {
-    "\{base}/\{rel}"
+    "\{raw_base}/\{segment}"
   }
+  FsPath::{ value: joined, }
 }
 
 ///|
-fn manifest_path(root : JsonlRootDir) -> String {
-  join_store_path(root.as_string(), "manifest.json")
+fn manifest_path(root : JsonlRootDir) -> FsPath {
+  child_path(FsPath::from_root_dir(root), "manifest.json")
 }
 
 ///|
-fn lock_file_path(root : JsonlRootDir) -> String {
-  join_store_path(root.as_string(), "store.lock")
+fn lock_file_path(root : JsonlRootDir) -> FsPath {
+  child_path(FsPath::from_root_dir(root), "store.lock")
 }
 
 ///|
-fn single_log_path(root : JsonlRootDir) -> String {
-  join_store_path(root.as_string(), "events.jsonl")
+fn single_log_path(root : JsonlRootDir) -> FsPath {
+  child_path(FsPath::from_root_dir(root), "events.jsonl")
 }
 
 ///|
-fn streams_dir_path(root : JsonlRootDir) -> String {
-  join_store_path(root.as_string(), "streams")
+fn streams_dir_path(root : JsonlRootDir) -> FsPath {
+  child_path(FsPath::from_root_dir(root), "streams")
 }
 
 ///|
 fn stream_file_path(
   root : JsonlRootDir,
   stream_id : @eventing.StreamId,
-) -> String {
+) -> FsPath {
   let stem = SafeFileStem::for_stream(stream_id).as_string()
-  join_store_path(streams_dir_path(root), "\{stem}.jsonl")
+  child_path(streams_dir_path(root), "\{stem}.jsonl")
 }
 
 ///|
-fn checkpoints_dir_path(root : JsonlRootDir) -> String {
-  join_store_path(root.as_string(), "checkpoints")
+fn checkpoints_dir_path(root : JsonlRootDir) -> FsPath {
+  child_path(FsPath::from_root_dir(root), "checkpoints")
 }
 
 ///|
 fn checkpoint_file_path(
   root : JsonlRootDir,
   projection : @eventing.ProjectionName,
-) -> String {
+) -> FsPath {
   let stem = SafeFileStem::for_projection(projection).as_string()
-  join_store_path(checkpoints_dir_path(root), "\{stem}.json")
+  child_path(checkpoints_dir_path(root), "\{stem}.json")
 }
 
 ///|
-fn snapshots_dir_path(root : JsonlRootDir) -> String {
-  join_store_path(root.as_string(), "snapshots")
+fn snapshots_dir_path(root : JsonlRootDir) -> FsPath {
+  child_path(FsPath::from_root_dir(root), "snapshots")
 }
 
 ///|
 fn snapshot_file_path(
   root : JsonlRootDir,
   stream_id : @eventing.StreamId,
-) -> String {
+) -> FsPath {
   let stem = SafeFileStem::for_stream(stream_id).as_string()
-  join_store_path(snapshots_dir_path(root), "\{stem}.json")
+  child_path(snapshots_dir_path(root), "\{stem}.json")
 }
 
 ///|
@@ -72,9 +74,9 @@ priv struct IndexedRecord {
   stream_type : @eventing.StreamType?
   stream_version : @eventing.StreamVersion
   event_id : @eventing.EventId
-  file_path : String
-  byte_offset : Int64
-  byte_length : Int32
+  file_path : FsPath
+  byte_offset : ByteOffset
+  byte_length : ByteLength
 }
 
 ///|
@@ -86,7 +88,7 @@ priv struct StreamIndex {
 ///|
 /// Shared incremental byte-offset index serving both `SingleLog` (1 file) and `PerStream` (N files).
 priv struct LogIndex {
-  watermarks : Map[String, Int64]
+  watermarks : Map[FsPath, ByteOffset]
   streams : Map[@eventing.StreamId, StreamIndex]
   known_event_ids : Map[@eventing.EventId, Unit]
   known_positions : Map[@eventing.GlobalPosition, Unit]
@@ -203,42 +205,74 @@ fn fs_error_to_store_error(err : JsonlFsError) -> @eventing.EventStoreError {
 
 ///|
 fn fs_error_to_open_error(err : JsonlFsError) -> JsonlOpenError {
-  JsonlOpenError::IoError(reason=@debug.to_string(err))
+  match err {
+    JsonlFsError::LockTimeoutExceeded(lock_path~, timeout~) =>
+      JsonlOpenError::LockTimeoutExceeded(lock_path~, timeout~)
+    other => JsonlOpenError::IoError(reason=@debug.to_string(other))
+  }
 }
 
 ///|
-/// Execute `action` while holding the `JsonlFileSystem` lock in `mode`, always releasing the lock
-/// even when `action` fails.
+priv suberror SyncError {
+  CorruptLog(path~ : FsPath, reason~ : String)
+  Fs(err~ : JsonlFsError)
+}
+
+///|
+fn sync_error_to_store_error(err : SyncError) -> @eventing.EventStoreError {
+  match err {
+    SyncError::CorruptLog(path~, reason~) =>
+      @eventing.EventStoreError::StorageError(
+        reason="corrupt log '\{path}': \{reason}",
+      )
+    SyncError::Fs(err~) => fs_error_to_store_error(err)
+  }
+}
+
+///|
+fn sync_error_to_open_error(err : SyncError) -> JsonlOpenError {
+  match err {
+    SyncError::CorruptLog(path~, reason~) =>
+      JsonlOpenError::CorruptLog(path~, reason~)
+    SyncError::Fs(err~) => fs_error_to_open_error(err)
+  }
+}
+
+///|
+/// Execute `action` while holding the `JsonlFileSystem` lock in `mode`.
+///
+/// Lock cleanup is owned by `JsonlFileSystem::with_lock`, guaranteeing cancellation-safe release.
 async fn[FS : JsonlFileSystem, R] with_fs_lock(
   fs : FS,
   config : JsonlConfig,
   mode~ : LockMode,
   action : async () -> R raise @eventing.EventStoreError,
 ) -> R raise @eventing.EventStoreError {
-  let guard_handle = fs.acquire_lock(
+  let mut action_err : @eventing.EventStoreError? = None
+  let mut result : R? = None
+  fs.with_lock(
     lock_file_path(config.root_dir()),
     mode~,
     timeout=config.lock_timeout(),
     stale_ttl=config.stale_lock_ttl(),
+    body=() => {
+      try {
+        result = Some(action())
+      } catch {
+        err => action_err = Some(err)
+      }
+    },
   ) catch {
-    err => raise fs_error_to_store_error(err)
+    err =>
+      match action_err {
+        Some(store_err) => raise store_err
+        None => raise fs_error_to_store_error(err)
+      }
   }
-  let mut action_err : @eventing.EventStoreError? = None
-  let mut result : R? = None
-  try {
-    result = Some(action())
-  } catch {
-    err => action_err = Some(err)
-  }
-  let mut unlock_err : JsonlFsError? = None
-  guard_handle.release() catch {
-    err => unlock_err = Some(err)
-  }
-  match (action_err, unlock_err, result) {
-    (Some(err), _, _) => raise err
-    (None, Some(err), _) => raise fs_error_to_store_error(err)
-    (None, None, Some(val)) => val
-    (None, None, None) =>
+  match (action_err, result) {
+    (Some(err), _) => raise err
+    (None, Some(val)) => val
+    (None, None) =>
       raise @eventing.EventStoreError::StorageError(
         reason="locked operation produced no result",
       )
@@ -250,6 +284,14 @@ async fn[FS : JsonlFileSystem, R] with_fs_lock(
 priv enum SyncResult {
   Synced
   NeedsExclusiveRepair
+}
+
+///|
+priv struct StagedFileUpdate {
+  path : FsPath
+  new_watermark : ByteOffset
+  repair_to : ByteOffset?
+  records : Array[IndexedRecord]
 }
 
 ///|
@@ -273,93 +315,102 @@ pub async fn[FS : JsonlFileSystem] JsonlStore::open(
   config : JsonlConfig,
 ) -> JsonlStore[FS] raise JsonlOpenError {
   let root = config.root_dir()
-  fs.mkdir_all(root.as_string()) catch {
-    err => raise fs_error_to_open_error(err)
-  }
-  let guard_handle = fs.acquire_lock(
-    lock_file_path(root),
-    mode=LockMode::Exclusive,
-    timeout=config.lock_timeout(),
-    stale_ttl=config.stale_lock_ttl(),
-  ) catch {
+  fs.mkdir_all(FsPath::from_root_dir(root)) catch {
     err => raise fs_error_to_open_error(err)
   }
   let mut open_err : JsonlOpenError? = None
   let mut created : JsonlStore[FS]? = None
-  try {
-    let m_path = manifest_path(root)
-    let m_size = fs.file_size(m_path) catch {
-      err => raise fs_error_to_open_error(err)
-    }
-    match m_size {
-      None => {
-        let manifest = StoreManifest(
-          layout=config.layout(),
-          format_version=current_format_version,
-        ) catch {
-          err =>
-            raise JsonlOpenError::CorruptManifest(reason=@debug.to_string(err))
-        }
-        let encoded = @utf8.encode(encode_manifest(manifest))
-        fs.write_atomic(m_path, encoded, sync=config.sync_policy()) catch {
+  fs.with_lock(
+    lock_file_path(root),
+    mode=LockMode::Exclusive,
+    timeout=config.lock_timeout(),
+    stale_ttl=config.stale_lock_ttl(),
+    body=() => {
+      try {
+        let m_path = manifest_path(root)
+        let m_size = fs.file_size(m_path) catch {
           err => raise fs_error_to_open_error(err)
         }
+        match m_size {
+          None => {
+            let manifest = StoreManifest(
+              layout=config.layout(),
+              format_version=current_format_version,
+            ) catch {
+              err =>
+                raise JsonlOpenError::CorruptManifest(
+                  reason=@debug.to_string(err),
+                )
+            }
+            let encoded = @utf8.encode(encode_manifest(manifest))
+            fs.write_atomic(m_path, encoded, sync=config.sync_policy()) catch {
+              err => raise fs_error_to_open_error(err)
+            }
+          }
+          Some(_) => {
+            let raw = fs.read_range(
+              m_path,
+              offset=ByteOffset::zero(),
+              length=None,
+            ) catch {
+              err => raise fs_error_to_open_error(err)
+            }
+            let text = @utf8.decode(raw) catch {
+              err =>
+                raise JsonlOpenError::CorruptManifest(
+                  reason="invalid UTF-8 in manifest.json: \{@debug.to_string(err)}",
+                )
+            }
+            let existing = decode_manifest(text) catch {
+              err =>
+                raise JsonlOpenError::CorruptManifest(
+                  reason=@debug.to_string(err),
+                )
+            }
+            if existing.format_version() > current_format_version {
+              raise JsonlOpenError::UnsupportedFormatVersion(
+                found=existing.format_version(),
+                max_supported=current_format_version,
+              )
+            }
+            if existing.layout() != config.layout() {
+              raise JsonlOpenError::LayoutMismatch(
+                expected=config.layout(),
+                found=existing.layout(),
+              )
+            }
+          }
+        }
+        if config.layout() is JsonlLayout::PerStream {
+          fs.mkdir_all(streams_dir_path(root)) catch {
+            err => raise fs_error_to_open_error(err)
+          }
+        }
+        let store = JsonlStore::{
+          fs,
+          config,
+          index: LogIndex::empty(),
+          closed: false,
+        }
+        let _ = store.sync_index_locked(allow_repair=true) catch {
+          err => raise sync_error_to_open_error(err)
+        }
+        created = Some(store)
+      } catch {
+        err => open_err = Some(err)
       }
-      Some(_) => {
-        let raw = fs.read_range(m_path, offset=0L, length=None) catch {
-          err => raise fs_error_to_open_error(err)
-        }
-        let text = @utf8.decode(raw) catch {
-          err =>
-            raise JsonlOpenError::CorruptManifest(
-              reason="invalid UTF-8 in manifest.json: \{@debug.to_string(err)}",
-            )
-        }
-        let existing = decode_manifest(text) catch {
-          err =>
-            raise JsonlOpenError::CorruptManifest(reason=@debug.to_string(err))
-        }
-        if existing.format_version() > current_format_version {
-          raise JsonlOpenError::UnsupportedFormatVersion(
-            found=existing.format_version(),
-            max_supported=current_format_version,
-          )
-        }
-        if existing.layout() != config.layout() {
-          raise JsonlOpenError::LayoutMismatch(
-            expected=config.layout(),
-            found=existing.layout(),
-          )
-        }
+    },
+  ) catch {
+    err =>
+      match open_err {
+        Some(existing) => raise existing
+        None => raise fs_error_to_open_error(err)
       }
-    }
-    if config.layout() is JsonlLayout::PerStream {
-      fs.mkdir_all(streams_dir_path(root)) catch {
-        err => raise fs_error_to_open_error(err)
-      }
-    }
-    let store = JsonlStore::{
-      fs,
-      config,
-      index: LogIndex::empty(),
-      closed: false,
-    }
-    let _ = store.sync_index_locked(allow_repair=true) catch {
-      err => raise JsonlOpenError::IoError(reason=@debug.to_string(err))
-    }
-    created = Some(store)
-  } catch {
-    err => open_err = Some(err)
   }
-  let mut unlock_err : JsonlFsError? = None
-  guard_handle.release() catch {
-    err => unlock_err = Some(err)
-  }
-  match (open_err, unlock_err, created) {
-    (Some(err), _, _) => raise err
-    (None, Some(err), _) => raise fs_error_to_open_error(err)
-    (None, None, Some(store)) => store
-    (None, None, None) =>
+  match (open_err, created) {
+    (Some(err), _) => raise err
+    (None, Some(store)) => store
+    (None, None) =>
       raise JsonlOpenError::IoError(reason="store initialization failed")
   }
 }
@@ -377,19 +428,19 @@ pub fn[FS] JsonlStore::is_closed(self : JsonlStore[FS]) -> Bool {
 }
 
 ///|
-/// Close this `JsonlStore` idempotently after waiting for any active locked operation to complete.
+/// Close this `JsonlStore` idempotently after waiting for any active in-process operation
+/// holding the local store gate to complete.
 ///
-/// Subsequent operations on derived `EventStore`, `CheckpointStore`, or `SnapshotStore` handles
-/// raise `EventStoreError::StorageError`.
+/// Does not acquire cross-process locks or apply `LockTimeout`. Subsequent operations on
+/// derived `EventStore`, `CheckpointStore`, or `SnapshotStore` handles raise
+/// `EventStoreError::StorageError`.
 pub async fn[FS : JsonlFileSystem] JsonlStore::close(
   self : JsonlStore[FS],
 ) -> Unit {
   if self.closed {
     return
   }
-  let _ = with_fs_lock(self.fs, self.config, mode=LockMode::Exclusive, () => {
-    self.closed = true
-  }) catch {
+  self.fs.with_in_process_gate(body=() => self.closed = true) catch {
     _ => self.closed = true
   }
 }
@@ -432,19 +483,20 @@ fn[FS] JsonlStore::ensure_open(
 ///|
 async fn[FS : JsonlFileSystem] JsonlStore::active_log_files(
   self : JsonlStore[FS],
-) -> Array[String] raise @eventing.EventStoreError {
+) -> Array[FsPath] raise SyncError {
   let root = self.config.root_dir()
   match self.config.layout() {
     SingleLog => [single_log_path(root)]
     PerStream => {
       let dir = streams_dir_path(root)
       let names = self.fs.list_files(dir) catch {
-        err => raise fs_error_to_store_error(err)
+        err => raise SyncError::Fs(err~)
       }
-      let out : Array[String] = []
+      let out : Array[FsPath] = []
       for name in names {
         if name.has_suffix(".jsonl") {
-          out.push(join_store_path(dir, name))
+          let joined = dir.join(name) catch { err => raise SyncError::Fs(err~) }
+          out.push(joined)
         }
       }
       out
@@ -456,21 +508,22 @@ async fn[FS : JsonlFileSystem] JsonlStore::active_log_files(
 /// Synchronize `self.index` with all active log files on disk.
 ///
 /// Must be called while holding either `Shared` (`allow_repair=false`) or `Exclusive`
-/// (`allow_repair=true`) lock. If any file shrank relative to its cached watermark, rebuilds
-/// `self.index` cleanly from offset `0`.
+/// (`allow_repair=true`) lock. Stages all scanned records across all files before mutating
+/// `self.index`, ensuring `NeedsExclusiveRepair` and corruption errors never leave partial or
+/// unsorted index state behind.
 async fn[FS : JsonlFileSystem] JsonlStore::sync_index_locked(
   self : JsonlStore[FS],
   allow_repair~ : Bool,
-) -> SyncResult raise @eventing.EventStoreError {
+) -> SyncResult raise SyncError {
   let files = self.active_log_files()
 
   // Check if any tracked file shrank or disappeared (external repair/replacement).
   let mut needs_full_rebuild = false
-  let file_sizes : Array[(String, Int64)] = []
+  let file_sizes : Array[(FsPath, ByteOffset)] = []
   for path in files {
     let size = (self.fs.file_size(path) catch {
-      err => raise fs_error_to_store_error(err)
-    }).unwrap_or(0L)
+      err => raise SyncError::Fs(err~)
+    }).unwrap_or(ByteOffset::zero())
     file_sizes.push((path, size))
     match self.index.watermarks.get(path) {
       Some(prev) => if size < prev { needs_full_rebuild = true }
@@ -479,7 +532,7 @@ async fn[FS : JsonlFileSystem] JsonlStore::sync_index_locked(
   }
   if !needs_full_rebuild {
     for tracked_path, prev_size in self.index.watermarks {
-      if prev_size > 0L {
+      if prev_size > ByteOffset::zero() {
         let mut still_present = false
         for pair in file_sizes {
           if pair.0 == tracked_path {
@@ -494,25 +547,27 @@ async fn[FS : JsonlFileSystem] JsonlStore::sync_index_locked(
       }
     }
   }
-  if needs_full_rebuild {
-    self.index.clear()
-  }
 
-  let mut inserted_any = false
+  let staged : Array[StagedFileUpdate] = []
   for pair in file_sizes {
     let (path, size) = pair
-    let prev_offset = self.index.watermarks.get(path).unwrap_or(0L)
+    let prev_offset = if needs_full_rebuild {
+      ByteOffset::zero()
+    } else {
+      self.index.watermarks.get(path).unwrap_or(ByteOffset::zero())
+    }
     if size == prev_offset {
       continue
     }
     let tail_bytes = self.fs.read_range(path, offset=prev_offset, length=None) catch {
-      err => raise fs_error_to_store_error(err)
+      err => raise SyncError::Fs(err~)
     }
     match scan_log_bytes(tail_bytes, base_offset=prev_offset) {
       LogScanOutcome::Complete(records~, next_offset~) => {
+        let parsed : Array[IndexedRecord] = []
         for rec in records {
           let ev = rec.event()
-          self.index.insert_record(IndexedRecord::{
+          parsed.push(IndexedRecord::{
             global_position: ev.global_position(),
             stream_id: ev.stream_id(),
             stream_type: ev.stream_type(),
@@ -522,30 +577,29 @@ async fn[FS : JsonlFileSystem] JsonlStore::sync_index_locked(
             byte_offset: rec.byte_offset(),
             byte_length: rec.byte_length(),
           })
-          inserted_any = true
         }
-        self.index.watermarks[path] = next_offset
+        staged.push(StagedFileUpdate::{
+          path,
+          new_watermark: next_offset,
+          repair_to: None,
+          records: parsed,
+        })
       }
       LogScanOutcome::TornTail(records~, valid_prefix_bytes~, reason~) =>
         match self.config.recovery_policy() {
           RecoveryPolicy::Strict =>
-            raise @eventing.EventStoreError::StorageError(
-              reason="torn tail in '\{path}' under Strict recovery policy: \{reason}",
+            raise SyncError::CorruptLog(
+              path~,
+              reason="torn tail under Strict recovery policy: \{reason}",
             )
           RecoveryPolicy::RepairTornTail => {
             if !allow_repair {
               return SyncResult::NeedsExclusiveRepair
             }
-            self.fs.repair_prefix(
-              path,
-              valid_length=valid_prefix_bytes,
-              sync=self.config.sync_policy(),
-            ) catch {
-              err => raise fs_error_to_store_error(err)
-            }
+            let parsed : Array[IndexedRecord] = []
             for rec in records {
               let ev = rec.event()
-              self.index.insert_record(IndexedRecord::{
+              parsed.push(IndexedRecord::{
                 global_position: ev.global_position(),
                 stream_id: ev.stream_id(),
                 stream_type: ev.stream_type(),
@@ -555,16 +609,60 @@ async fn[FS : JsonlFileSystem] JsonlStore::sync_index_locked(
                 byte_offset: rec.byte_offset(),
                 byte_length: rec.byte_length(),
               })
-              inserted_any = true
             }
-            self.index.watermarks[path] = valid_prefix_bytes
+            staged.push(StagedFileUpdate::{
+              path,
+              new_watermark: valid_prefix_bytes,
+              repair_to: Some(valid_prefix_bytes),
+              records: parsed,
+            })
           }
         }
       LogScanOutcome::MidFileCorruption(line_number~, byte_offset~, reason~) =>
-        raise @eventing.EventStoreError::StorageError(
-          reason="mid-file corruption in '\{path}' at line \{line_number} (byte \{byte_offset}): \{reason}",
+        raise SyncError::CorruptLog(
+          path~,
+          reason="mid-file corruption at line \{line_number} (byte \{byte_offset.as_int64()}): \{reason}",
         )
     }
+  }
+
+  // Apply disk repairs only after every file scanned cleanly without mid-file corruption.
+  for update in staged {
+    if update.repair_to is Some(valid_length) {
+      self.fs.repair_prefix(
+        update.path,
+        valid_length~,
+        sync=self.config.sync_policy(),
+      ) catch {
+        err => raise SyncError::Fs(err~)
+      }
+    }
+  }
+
+  // Commit staged updates atomically to self.index; clear on invariant violation so partial state
+  // never persists.
+  if needs_full_rebuild {
+    self.index.clear()
+  }
+  let mut inserted_any = false
+  for update in staged {
+    for rec in update.records {
+      self.index.insert_record(rec) catch {
+        @eventing.EventStoreError::StorageError(reason~) => {
+          self.index.clear()
+          raise SyncError::CorruptLog(path=update.path, reason~)
+        }
+        other => {
+          self.index.clear()
+          raise SyncError::CorruptLog(
+            path=update.path,
+            reason=@debug.to_string(other),
+          )
+        }
+      }
+      inserted_any = true
+    }
+    self.index.watermarks[update.path] = update.new_watermark
   }
   if inserted_any && self.config.layout() is JsonlLayout::PerStream {
     self.index.sort_global_records()
@@ -582,7 +680,10 @@ async fn[FS : JsonlFileSystem, R] JsonlStore::with_synced_read(
 ) -> R raise @eventing.EventStoreError {
   let attempt : R? = with_fs_lock(self.fs, self.config, mode=LockMode::Shared, () => {
     self.ensure_open()
-    match self.sync_index_locked(allow_repair=false) {
+    let sync_res = self.sync_index_locked(allow_repair=false) catch {
+      err => raise sync_error_to_store_error(err)
+    }
+    match sync_res {
       SyncResult::Synced => Some(action())
       SyncResult::NeedsExclusiveRepair => None
     }
@@ -592,7 +693,9 @@ async fn[FS : JsonlFileSystem, R] JsonlStore::with_synced_read(
     None =>
       with_fs_lock(self.fs, self.config, mode=LockMode::Exclusive, () => {
         self.ensure_open()
-        let _ = self.sync_index_locked(allow_repair=true)
+        let _ = self.sync_index_locked(allow_repair=true) catch {
+          err => raise sync_error_to_store_error(err)
+        }
         action()
       })
   }
@@ -614,13 +717,13 @@ async fn[FS : JsonlFileSystem] JsonlStore::read_indexed_record(
   let text = @utf8.decode(raw) catch {
     err =>
       raise @eventing.EventStoreError::StorageError(
-        reason="corrupt UTF-8 at \{rec.file_path}:\{rec.byte_offset}: \{@debug.to_string(err)}",
+        reason="corrupt UTF-8 at \{rec.file_path}:\{rec.byte_offset.as_int64()}: \{@debug.to_string(err)}",
       )
   }
   let decoded = decode_event_line(text) catch {
     err =>
       raise @eventing.EventStoreError::StorageError(
-        reason="corrupt JSONL record at \{rec.file_path}:\{rec.byte_offset}: \{@debug.to_string(err)}",
+        reason="corrupt JSONL record at \{rec.file_path}:\{rec.byte_offset.as_int64()}: \{@debug.to_string(err)}",
       )
   }
   decoded.event()
@@ -739,11 +842,14 @@ async fn[FS : JsonlFileSystem] JsonlEventStore::append_impl(
   events : ReadOnlyArray[@eventing.ProposedEvent],
   stream_type : @eventing.StreamType?,
 ) -> @eventing.AppendResult raise @eventing.EventStoreError {
-  check_batch_unique_event_ids(stream_id, events)
   let store = self.store
+  store.ensure_open()
+  check_batch_unique_event_ids(stream_id, events)
   with_fs_lock(store.fs, store.config, mode=LockMode::Exclusive, () => {
     store.ensure_open()
-    let _ = store.sync_index_locked(allow_repair=true)
+    let _ = store.sync_index_locked(allow_repair=true) catch {
+      err => raise sync_error_to_store_error(err)
+    }
     let (actual_version, last_stream_position, existing_type) = store.index.stream_head(
       stream_id,
     )
@@ -835,7 +941,9 @@ async fn[FS : JsonlFileSystem] JsonlEventStore::append_impl(
         stream_file_path(store.config.root_dir(), stream_id)
       }
     }
-    let start_offset = store.index.watermarks.get(target_path).unwrap_or(0L)
+    let start_offset = store.index.watermarks
+      .get(target_path)
+      .unwrap_or(ByteOffset::zero())
     store.fs.append_bytes(
       target_path,
       batch_bytes,
@@ -867,13 +975,16 @@ async fn[FS : JsonlFileSystem] JsonlEventStore::append_impl(
         stream_version: ev.stream_version(),
         event_id: ev.event_id(),
         file_path: target_path,
-        byte_offset: start_offset + line_start.to_int64(),
-        byte_length: lf - line_start,
+        byte_offset: ByteOffset::{
+          value: start_offset.as_int64() + line_start.to_int64(),
+        },
+        byte_length: ByteLength::{ value: lf - line_start, },
       })
       offset_cursor = lf + 1
     }
-    store.index.watermarks[target_path] = start_offset +
-      batch_bytes.length().to_int64()
+    store.index.watermarks[target_path] = ByteOffset::{
+      value: start_offset.as_int64() + batch_bytes.length().to_int64(),
+    }
 
     @eventing.AppendResult(
       stream_id~,
@@ -987,8 +1098,6 @@ async fn[FS : JsonlFileSystem] JsonlEventStore::stream_version_impl(
 }
 
 ///|
-
-///|
 /// Atomically append a batch of proposed events to `stream_id` if `expected_version` matches.
 pub async fn[FS : JsonlFileSystem] JsonlEventStore::append(
   self : JsonlEventStore[FS],
@@ -1085,7 +1194,7 @@ pub async fn[FS : JsonlFileSystem] JsonlCheckpointStore::load(
       err => raise fs_error_to_store_error(err)
     }
     guard size is Some(_) else { return None }
-    let raw = store.fs.read_range(path, offset=0L, length=None) catch {
+    let raw = store.fs.read_range(path, offset=ByteOffset::zero(), length=None) catch {
       err => raise fs_error_to_store_error(err)
     }
     let text = @utf8.decode(raw) catch {
@@ -1171,7 +1280,7 @@ pub async fn[FS : JsonlFileSystem] JsonlSnapshotStore::load(
       err => raise fs_error_to_store_error(err)
     }
     guard size is Some(_) else { return None }
-    let raw = store.fs.read_range(path, offset=0L, length=None) catch {
+    let raw = store.fs.read_range(path, offset=ByteOffset::zero(), length=None) catch {
       err => raise fs_error_to_store_error(err)
     }
     let text = @utf8.decode(raw) catch {

@@ -29,7 +29,7 @@ pub fn encode_manifest(StoreManifest) -> String
 
 pub fn encode_snapshot(@eventing.Snapshot) -> String
 
-pub fn scan_log_bytes(BytesView, base_offset? : Int64) -> LogScanOutcome
+pub fn scan_log_bytes(BytesView, base_offset? : ByteOffset) -> LogScanOutcome
 
 // Errors
 #derive(Eq, @debug.Debug)
@@ -57,9 +57,12 @@ pub(all) suberror JsonlFormatError {
 
 #derive(Eq, @debug.Debug)
 pub(all) suberror JsonlFsError {
-  NotFound(path~ : String)
-  LockTimeoutExceeded(lock_path~ : String, timeout_ms~ : Int32)
-  IoFailure(operation~ : String, path~ : String, reason~ : String)
+  NotFound(path~ : FsPath)
+  InvalidPath(raw~ : String, reason~ : String)
+  InvalidOffset(value~ : Int64)
+  InvalidLength(value~ : Int32)
+  LockTimeoutExceeded(lock_path~ : FsPath, timeout~ : LockTimeout)
+  IoFailure(operation~ : String, path~ : FsPath, reason~ : String)
 }
 
 #derive(Eq, @debug.Debug)
@@ -67,6 +70,8 @@ pub(all) suberror JsonlOpenError {
   LayoutMismatch(expected~ : JsonlLayout, found~ : JsonlLayout)
   UnsupportedFormatVersion(found~ : Int32, max_supported~ : Int32)
   CorruptManifest(reason~ : String)
+  CorruptLog(path~ : FsPath, reason~ : String)
+  LockTimeoutExceeded(lock_path~ : FsPath, timeout~ : LockTimeout)
   IoError(reason~ : String)
 }
 
@@ -78,6 +83,22 @@ pub struct BatchPosition {
 pub fn BatchPosition::BatchPosition(index~ : Int32, size~ : Int32) -> Self raise JsonlFormatError
 pub fn BatchPosition::index(Self) -> Int32
 pub fn BatchPosition::size(Self) -> Int32
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct ByteLength {
+  // private fields
+}
+pub fn ByteLength::ByteLength(Int32) -> Self raise JsonlFsError
+pub fn ByteLength::as_int32(Self) -> Int32
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct ByteOffset {
+  // private fields
+}
+pub fn ByteOffset::ByteOffset(Int64) -> Self raise JsonlFsError
+pub fn ByteOffset::advance(Self, ByteLength) -> Self
+pub fn ByteOffset::as_int64(Self) -> Int64
+pub fn ByteOffset::zero() -> Self
 
 #derive(Eq, @debug.Debug)
 pub struct CheckpointRecord {
@@ -95,11 +116,15 @@ pub struct DecodedEventLine {
 pub fn DecodedEventLine::batch(Self) -> BatchPosition?
 pub fn DecodedEventLine::event(Self) -> @eventing.StoredEvent[@eventing.Payload]
 
-pub struct FsLockGuard {
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct FsPath {
   // private fields
 }
-pub fn FsLockGuard::FsLockGuard(release~ : async () -> Unit raise JsonlFsError) -> Self
-pub async fn FsLockGuard::release(Self) -> Unit raise JsonlFsError
+pub fn FsPath::FsPath(String) -> Self raise JsonlFsError
+pub fn FsPath::as_string(Self) -> String
+pub fn FsPath::from_root_dir(JsonlRootDir) -> Self
+pub fn FsPath::join(Self, String) -> Self raise JsonlFsError
+pub impl Show for FsPath
 
 pub struct InMemoryFileSystem {
   // private fields
@@ -199,9 +224,9 @@ pub impl Default for LockTimeout
 
 #derive(Eq, @debug.Debug)
 pub(all) enum LogScanOutcome {
-  Complete(records~ : ReadOnlyArray[ScannedEventRecord], next_offset~ : Int64)
-  TornTail(records~ : ReadOnlyArray[ScannedEventRecord], valid_prefix_bytes~ : Int64, reason~ : String)
-  MidFileCorruption(line_number~ : Int32, byte_offset~ : Int64, reason~ : String)
+  Complete(records~ : ReadOnlyArray[ScannedEventRecord], next_offset~ : ByteOffset)
+  TornTail(records~ : ReadOnlyArray[ScannedEventRecord], valid_prefix_bytes~ : ByteOffset, reason~ : String)
+  MidFileCorruption(line_number~ : Int32, byte_offset~ : ByteOffset, reason~ : String)
 }
 
 #derive(Compare, Eq, Hash, @debug.Debug)
@@ -223,8 +248,8 @@ pub impl Show for SafeFileStem
 pub struct ScannedEventRecord {
   // private fields
 }
-pub fn ScannedEventRecord::byte_length(Self) -> Int32
-pub fn ScannedEventRecord::byte_offset(Self) -> Int64
+pub fn ScannedEventRecord::byte_length(Self) -> ByteLength
+pub fn ScannedEventRecord::byte_offset(Self) -> ByteOffset
 pub fn ScannedEventRecord::event(Self) -> @eventing.StoredEvent[@eventing.Payload]
 
 #derive(Compare, Eq, Hash, @debug.Debug)
@@ -255,12 +280,13 @@ pub(all) enum SyncPolicy {
 
 // Traits
 pub(open) trait JsonlFileSystem {
-  async fn mkdir_all(Self, String) -> Unit raise JsonlFsError
-  async fn file_size(Self, String) -> Int64? raise JsonlFsError
-  async fn read_range(Self, String, offset~ : Int64, length~ : Int32?) -> Bytes raise JsonlFsError
-  async fn append_bytes(Self, String, Bytes, sync~ : SyncPolicy) -> Unit raise JsonlFsError
-  async fn repair_prefix(Self, String, valid_length~ : Int64, sync~ : SyncPolicy) -> Unit raise JsonlFsError
-  async fn write_atomic(Self, String, Bytes, sync~ : SyncPolicy) -> Unit raise JsonlFsError
-  async fn list_files(Self, String) -> ReadOnlyArray[String] raise JsonlFsError
-  async fn acquire_lock(Self, String, mode~ : LockMode, timeout~ : LockTimeout, stale_ttl~ : StaleLockTtl) -> FsLockGuard raise JsonlFsError
+  async fn mkdir_all(Self, FsPath) -> Unit raise JsonlFsError
+  async fn file_size(Self, FsPath) -> ByteOffset? raise JsonlFsError
+  async fn read_range(Self, FsPath, offset~ : ByteOffset, length~ : ByteLength?) -> Bytes raise JsonlFsError
+  async fn append_bytes(Self, FsPath, Bytes, sync~ : SyncPolicy) -> Unit raise JsonlFsError
+  async fn repair_prefix(Self, FsPath, valid_length~ : ByteOffset, sync~ : SyncPolicy) -> Unit raise JsonlFsError
+  async fn write_atomic(Self, FsPath, Bytes, sync~ : SyncPolicy) -> Unit raise JsonlFsError
+  async fn list_files(Self, FsPath) -> ReadOnlyArray[String] raise JsonlFsError
+  async fn with_lock(Self, FsPath, mode~ : LockMode, timeout~ : LockTimeout, stale_ttl~ : StaleLockTtl, body~ : async () -> Unit raise JsonlFsError) -> Unit raise JsonlFsError
+  async fn with_in_process_gate(Self, body~ : async () -> Unit raise JsonlFsError) -> Unit raise JsonlFsError
 }

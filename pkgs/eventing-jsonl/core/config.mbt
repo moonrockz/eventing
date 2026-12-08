@@ -52,7 +52,11 @@ pub(all) suberror JsonlOpenError {
   UnsupportedFormatVersion(found~ : Int32, max_supported~ : Int32)
   /// An existing `manifest.json` could not be parsed or violated manifest invariants.
   CorruptManifest(reason~ : String)
-  /// An underlying filesystem or log-recovery I/O error occurred while opening the store.
+  /// An existing log file failed strict torn-tail validation or had mid-file corruption during open.
+  CorruptLog(path~ : FsPath, reason~ : String)
+  /// Directory lock acquisition exceeded `LockTimeout` while opening the store.
+  LockTimeoutExceeded(lock_path~ : FsPath, timeout~ : LockTimeout)
+  /// An underlying filesystem or I/O error occurred while opening the store.
   IoError(reason~ : String)
 }
 

@@ -54,11 +54,15 @@ pub impl @core.JsonlFileSystem for OsFileSystem
 // Type aliases
 pub using @core {type BatchPosition}
 
+pub using @core {type ByteLength}
+
+pub using @core {type ByteOffset}
+
 pub using @core {type CheckpointRecord}
 
 pub using @core {type DecodedEventLine}
 
-pub using @core {type FsLockGuard}
+pub using @core {type FsPath}
 
 pub using @core {type InMemoryFileSystem}
 

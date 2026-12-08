@@ -49,7 +49,7 @@ pub fn InMemoryFileSystem::InMemoryFileSystem() -> InMemoryFileSystem {
 }
 
 ///|
-/// Configure whether subsequent `acquire_lock` calls fail with `JsonlFsError::LockTimeoutExceeded`.
+/// Configure whether subsequent `with_lock` calls fail with `JsonlFsError::LockTimeoutExceeded`.
 pub fn InMemoryFileSystem::set_force_lock_timeout(
   self : InMemoryFileSystem,
   enabled : Bool,
@@ -118,6 +118,7 @@ pub fn InMemoryFileSystem::all_file_paths(
 }
 
 ///|
+/// Return whether `path` was created as a directory in this in-memory filesystem.
 pub fn InMemoryFileSystem::has_dir(
   self : InMemoryFileSystem,
   path : String,
@@ -127,13 +128,13 @@ pub fn InMemoryFileSystem::has_dir(
 
 ///|
 pub impl JsonlFileSystem for InMemoryFileSystem with fn mkdir_all(self, dir) {
-  self.dirs[normalize_mem_path(dir)] = ()
+  self.dirs[normalize_mem_path(dir.as_string())] = ()
 }
 
 ///|
 pub impl JsonlFileSystem for InMemoryFileSystem with fn file_size(self, path) {
-  match self.files.get(normalize_mem_path(path)) {
-    Some(bytes) => Some(bytes.length().to_int64())
+  match self.files.get(normalize_mem_path(path.as_string())) {
+    Some(bytes) => Some(ByteOffset(bytes.length().to_int64()))
     None => None
   }
 }
@@ -146,35 +147,30 @@ pub impl JsonlFileSystem for InMemoryFileSystem with fn read_range(
   length~,
 ) {
   self.read_range_calls += 1
-  let norm = normalize_mem_path(path)
+  let norm = normalize_mem_path(path.as_string())
   guard self.files.get(norm) is Some(bytes) else {
-    raise JsonlFsError::NotFound(path=norm)
+    raise JsonlFsError::NotFound(path~)
   }
+  let raw_offset = offset.as_int64()
   let total = bytes.length().to_int64()
-  if offset < 0L || offset > total {
+  if raw_offset > total {
     raise JsonlFsError::IoFailure(
       operation="read_range",
-      path=norm,
-      reason="offset \{offset} out of bounds for file size \{total}",
+      path~,
+      reason="offset \{raw_offset} out of bounds for file size \{total}",
     )
   }
-  let start = offset.to_int()
+  let start = raw_offset.to_int()
   let end = match length {
-    Some(len) =>
-      if len < 0 {
-        raise JsonlFsError::IoFailure(
-          operation="read_range",
-          path=norm,
-          reason="negative read length \{len}",
-        )
+    Some(len) => {
+      let remaining = bytes.length() - start
+      let want = len.as_int32()
+      if want < remaining {
+        start + want
       } else {
-        let candidate = start + len
-        if candidate > bytes.length() {
-          bytes.length()
-        } else {
-          candidate
-        }
+        bytes.length()
       }
+    }
     None => bytes.length()
   }
   let buf = Buffer()
@@ -190,7 +186,7 @@ pub impl JsonlFileSystem for InMemoryFileSystem with fn append_bytes(
   sync~,
 ) {
   ignore(sync)
-  let norm = normalize_mem_path(path)
+  let norm = normalize_mem_path(path.as_string())
   let existing = self.files.get(norm).unwrap_or(b"")
   let buf = Buffer()
   buf.write_bytesview(existing)
@@ -207,20 +203,21 @@ pub impl JsonlFileSystem for InMemoryFileSystem with fn repair_prefix(
 ) {
   ignore(sync)
   self.repair_calls += 1
-  let norm = normalize_mem_path(path)
+  let norm = normalize_mem_path(path.as_string())
   guard self.files.get(norm) is Some(bytes) else {
-    raise JsonlFsError::NotFound(path=norm)
+    raise JsonlFsError::NotFound(path~)
   }
+  let raw_valid = valid_length.as_int64()
   let total = bytes.length().to_int64()
-  if valid_length < 0L || valid_length > total {
+  if raw_valid > total {
     raise JsonlFsError::IoFailure(
       operation="repair_prefix",
-      path=norm,
-      reason="valid_length \{valid_length} out of bounds for file size \{total}",
+      path~,
+      reason="valid_length \{raw_valid} out of bounds for file size \{total}",
     )
   }
   let buf = Buffer()
-  buf.write_bytesview(bytes[:valid_length.to_int()])
+  buf.write_bytesview(bytes[:raw_valid.to_int()])
   self.files[norm] = buf.to_bytes()
 }
 
@@ -232,19 +229,19 @@ pub impl JsonlFileSystem for InMemoryFileSystem with fn write_atomic(
   sync~,
 ) {
   ignore(sync)
-  let norm = normalize_mem_path(path)
+  let norm = normalize_mem_path(path.as_string())
   self.files[norm] = data
 }
 
 ///|
 pub impl JsonlFileSystem for InMemoryFileSystem with fn list_files(self, dir) {
-  let norm_dir = normalize_mem_path(dir)
+  let norm_dir = normalize_mem_path(dir.as_string())
   let prefix = if norm_dir == "/" { "/" } else { "\{norm_dir}/" }
   let out : Array[String] = []
   for file_path, _ in self.files {
     if file_path.has_prefix(prefix) {
       let rest = file_path[prefix.length():].to_owned()
-      if !rest.is_empty() && !rest.contains("/") {
+      if !rest.is_empty() && !rest.contains("/") && !rest.has_prefix(".") {
         out.push(rest)
       }
     }
@@ -254,20 +251,27 @@ pub impl JsonlFileSystem for InMemoryFileSystem with fn list_files(self, dir) {
 }
 
 ///|
-pub impl JsonlFileSystem for InMemoryFileSystem with fn acquire_lock(
+pub impl JsonlFileSystem for InMemoryFileSystem with fn with_lock(
   self,
   lock_path,
   mode~,
   timeout~,
   stale_ttl~,
+  body~,
 ) {
   ignore(mode)
   ignore(stale_ttl)
   if self.force_lock_timeout {
-    raise JsonlFsError::LockTimeoutExceeded(
-      lock_path~,
-      timeout_ms=timeout.millis(),
-    )
+    raise JsonlFsError::LockTimeoutExceeded(lock_path~, timeout~)
   }
-  FsLockGuard(release=() => ())
+  body()
+}
+
+///|
+pub impl JsonlFileSystem for InMemoryFileSystem with fn with_in_process_gate(
+  self,
+  body~,
+) {
+  ignore(self)
+  body()
 }

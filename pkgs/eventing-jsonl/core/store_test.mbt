@@ -258,7 +258,7 @@ test "RecoveryPolicy::RepairTornTail repairs torn EOF tail while Strict and MidF
         ),
       )
     catch {
-      @core.JsonlOpenError::IoError(..) => saw_strict_err = true
+      @core.JsonlOpenError::CorruptLog(..) => saw_strict_err = true
       other => fail("unexpected error: \{@debug.to_string(other)}")
     } noraise {
       _ => fail("expected Strict open failure")
@@ -290,7 +290,7 @@ test "RecoveryPolicy::RepairTornTail repairs torn EOF tail while Strict and MidF
     fs.inject_raw_file(log_path, corrupt_mid)
     let mut saw_mid_err = false
     try ignore(@core.JsonlStore::open(fs, cfg_repair)) catch {
-      @core.JsonlOpenError::IoError(..) => saw_mid_err = true
+      @core.JsonlOpenError::CorruptLog(..) => saw_mid_err = true
       other => fail("unexpected error: \{@debug.to_string(other)}")
     } noraise {
       _ => fail("expected mid-file corruption error")
@@ -298,6 +298,164 @@ test "RecoveryPolicy::RepairTornTail repairs torn EOF tail while Strict and MidF
     assert_true(saw_mid_err)
     // File was not modified on mid-file corruption.
     assert_eq(fs.repair_calls(), 1)
+  })
+}
+
+///|
+test "FsPath, ByteOffset, and ByteLength enforce boundaries and InMemoryFileSystem handles Int32::MAX_VALUE read length" {
+  @testing.run_async_now(() => {
+    // FsPath boundaries
+    assert_eq(@core.FsPath("/a/b").as_string(), "/a/b")
+    assert_true(
+      try {
+        ignore(@core.FsPath(""))
+        false
+      } catch {
+        @core.JsonlFsError::InvalidPath(..) => true
+        _ => false
+      },
+    )
+    assert_true(
+      try {
+        ignore(@core.FsPath(" /a"))
+        false
+      } catch {
+        @core.JsonlFsError::InvalidPath(..) => true
+        _ => false
+      },
+    )
+    assert_true(
+      try {
+        ignore(@core.FsPath("/a\u{00}b"))
+        false
+      } catch {
+        @core.JsonlFsError::InvalidPath(..) => true
+        _ => false
+      },
+    )
+    assert_true(
+      try {
+        ignore(@core.FsPath("/a").join("b/c"))
+        false
+      } catch {
+        @core.JsonlFsError::InvalidPath(..) => true
+        _ => false
+      },
+    )
+
+    // ByteOffset and ByteLength boundaries
+    assert_eq(@core.ByteOffset(0L).as_int64(), 0L)
+    assert_true(
+      try {
+        ignore(@core.ByteOffset(-1L))
+        false
+      } catch {
+        @core.JsonlFsError::InvalidOffset(value=-1L) => true
+        _ => false
+      },
+    )
+    assert_eq(@core.ByteLength(0).as_int32(), 0)
+    assert_true(
+      try {
+        ignore(@core.ByteLength(-1))
+        false
+      } catch {
+        @core.JsonlFsError::InvalidLength(value=-1) => true
+        _ => false
+      },
+    )
+
+    // InMemoryFileSystem::read_range must not overflow Int32 on offset + @int.MAX_VALUE
+    let fs = @core.InMemoryFileSystem()
+    let p = @core.FsPath("/overflow/test.bin")
+    fs.inject_raw_file("/overflow/test.bin", b"0123456789abcdef")
+    let sliced = @core.JsonlFileSystem::read_range(
+      fs,
+      p,
+      offset=@core.ByteOffset(10L),
+      length=Some(@core.ByteLength(2_147_483_647)),
+    )
+    assert_eq(sliced, b"abcdef")
+  })
+}
+
+///|
+test "PerStream read_all preserves GlobalPosition sort order when Shared sync upgrades to Exclusive repair" {
+  @testing.run_async_now(() => {
+    let fs = @core.InMemoryFileSystem()
+    let clock = @testing.FakeClock(
+      initial=@eventing.Timestamp(1_700_000_000_000L),
+    )
+    let cfg = @core.JsonlConfig::directory(
+      @core.JsonlRootDir("/store/per-repair-sort"),
+      clock=clock.clock(),
+      layout=@core.JsonlLayout::PerStream,
+    )
+    let reader = @core.JsonlStore::open(fs, cfg)
+    let writer = @core.JsonlStore::open(fs, cfg)
+
+    // Stream names chosen so lexicographical file order differs from commit order, plus a 3rd torn file.
+    let s_a = @eventing.StreamId("aaa-stream")
+    let s_b = @eventing.StreamId("bbb-stream")
+    let s_c = @eventing.StreamId("zzz-torn")
+
+    // Writer commits b first (gp=1), then a (gp=2), then c (gp=3).
+    ignore(
+      writer.event_store().append(s_b, NoStream, [make_proposed("ev-b1", 1)]),
+    )
+    ignore(
+      writer.event_store().append(s_a, NoStream, [make_proposed("ev-a2", 2)]),
+    )
+    ignore(
+      writer.event_store().append(s_c, NoStream, [make_proposed("ev-c3", 3)]),
+    )
+    writer.close()
+
+    // Inject torn trailing bytes onto zzz-torn so reader's Shared sync hits NeedsExclusiveRepair
+    // AFTER scanning aaa-stream (gp=2) and bbb-stream (gp=1).
+    let stem_c = @core.SafeFileStem::for_stream(s_c).as_string()
+    fs.inject_raw_append(
+      "/store/per-repair-sort/streams/\{stem_c}.jsonl",
+      b"{\"v\":1,\"torn",
+    )
+
+    let all = reader.event_store().read_all()
+    assert_eq(all.map(e => e.event_id().as_string()), [
+      "ev-b1", "ev-a2", "ev-c3",
+    ])
+    assert_eq(all.map(e => e.global_position().to_int64()), [1L, 2L, 3L])
+    reader.close()
+  })
+}
+
+///|
+test "Closed store rejects append with duplicate intra-batch EventIds as StorageError" {
+  @testing.run_async_now(() => {
+    let fs = @core.InMemoryFileSystem()
+    let clock = @testing.FakeClock(
+      initial=@eventing.Timestamp(1_700_000_000_000L),
+    )
+    let store = @core.JsonlStore::open(
+      fs,
+      @core.JsonlConfig::directory(
+        @core.JsonlRootDir("/store/closed-dup"),
+        clock=clock.clock(),
+        layout=@core.JsonlLayout::SingleLog,
+      ),
+    )
+    let es = store.event_store()
+    store.close()
+    let dup = make_proposed("dup-id", 1)
+    let mut saw_storage_err = false
+    try
+      ignore(es.append(@eventing.StreamId("s1"), NoStream, [dup, dup]))
+    catch {
+      @eventing.EventStoreError::StorageError(..) => saw_storage_err = true
+      other => fail("expected StorageError, got \{@debug.to_string(other)}")
+    } noraise {
+      _ => fail("expected StorageError on closed store")
+    }
+    assert_true(saw_storage_err)
   })
 }
 

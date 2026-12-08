@@ -166,3 +166,61 @@ test "manifest, checkpoint, and snapshot codecs round-trip cleanly" {
   assert_true(sb.contains("\"payload\":{\"binary\":"))
   assert_eq(@core.decode_snapshot(sb), snap_bin_val)
 }
+
+///|
+test "BatchPosition and StoreManifest smart constructors enforce boundary rules" {
+  // Valid BatchPosition boundaries: size == 2 with index == 0 and index == 1.
+  let b0 = @core.BatchPosition(index=0, size=2)
+  assert_eq(b0.index(), 0)
+  assert_eq(b0.size(), 2)
+  let b1 = @core.BatchPosition(index=1, size=2)
+  assert_eq(b1.index(), 1)
+  assert_eq(b1.size(), 2)
+
+  // Invalid BatchPosition boundaries: size < 2, index < 0, index >= size.
+  let invalid_batches : Array[(Int32, Int32)] = [
+    (0, 1),
+    (0, 0),
+    (-1, 2),
+    (2, 2),
+    (3, 2),
+  ]
+  for pair in invalid_batches {
+    let (idx, sz) = pair
+    assert_true(
+      try {
+        ignore(@core.BatchPosition(index=idx, size=sz))
+        false
+      } catch {
+        @core.JsonlFormatError::InvalidBatchFraming(..) => true
+        _ => false
+      },
+    )
+  }
+
+  // Valid StoreManifest boundary: format_version == 1.
+  let m1 = @core.StoreManifest(
+    layout=@core.JsonlLayout::SingleLog,
+    format_version=1,
+  )
+  assert_eq(m1.format_version(), 1)
+  assert_eq(m1.layout(), @core.JsonlLayout::SingleLog)
+
+  // Invalid StoreManifest boundaries: format_version <= 0.
+  for bad_ver in [0, -1] {
+    assert_true(
+      try {
+        ignore(
+          @core.StoreManifest(
+            layout=@core.JsonlLayout::SingleLog,
+            format_version=bad_ver,
+          ),
+        )
+        false
+      } catch {
+        @core.JsonlFormatError::InvalidField(field="format_version", ..) => true
+        _ => false
+      },
+    )
+  }
+}

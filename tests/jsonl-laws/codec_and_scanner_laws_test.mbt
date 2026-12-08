@@ -129,18 +129,16 @@ test "Law: Truncating any encoded batch before final byte yields TornTail at off
       let torn = encoded[:cut]
       let outcome = @jsonl_core.scan_log_bytes(torn)
       let is_clean_torn_at_zero = match outcome {
-        @jsonl_core.LogScanOutcome::TornTail(
-          records~,
-          valid_prefix_bytes=0L,
-          ..
-        ) => records.is_empty()
+        @jsonl_core.LogScanOutcome::TornTail(records~, valid_prefix_bytes~, ..) =>
+          records.is_empty() && valid_prefix_bytes.as_int64() == 0L
         _ => false
       }
       @expect.expect(is_clean_torn_at_zero).to_be_true()
       let full_outcome = @jsonl_core.scan_log_bytes(encoded)
       let is_full_ok = match full_outcome {
         @jsonl_core.LogScanOutcome::Complete(records~, next_offset~) =>
-          records.length() == 2 && next_offset == encoded.length().to_int64()
+          records.length() == 2 &&
+          next_offset.as_int64() == encoded.length().to_int64()
         _ => false
       }
       @expect.expect(is_full_ok).to_be_true()

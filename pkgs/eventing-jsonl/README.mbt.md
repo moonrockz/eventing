@@ -18,23 +18,39 @@ adapter for `moonrockz/eventing` with zero C stubs and zero database server depe
 
 ## Example
 
-```moonbit nocheck
-// Open an OS-backed store on native, wasm, or js (Node.js):
-let config = @jsonl.JsonlConfig::directory(
-  @jsonl.JsonlRootDir("/var/lib/eventing/sessions"),
-  clock~,
-  layout=@jsonl.JsonlLayout::PerStream,
-)
-let store = @jsonl.JsonlStore::open(config)
-defer store.close()
-let events = store.event_store()
-let checkpoints = store.checkpoint_store()
-let snapshots = store.snapshot_store()
-```
-
 ```mbt check
 ///|
+async fn open_and_append_example(
+  root : @jsonl.JsonlRootDir,
+  clock : @eventing.Clock,
+) -> @eventing.AppendResult {
+  let config = @jsonl.JsonlConfig::directory(
+    root,
+    clock~,
+    layout=@jsonl.JsonlLayout::PerStream,
+  )
+  let store = @jsonl.JsonlStore::open(config)
+  defer store.close()
+  let events = store.event_store()
+  let _checkpoints = store.checkpoint_store()
+  let _snapshots = store.snapshot_store()
+  events.append(
+    @eventing.StreamId("session/Agent:42"),
+    NoStream,
+    [
+      @eventing.ProposedEvent(
+        event_id=@eventing.EventId("evt-1"),
+        event_type=@eventing.EventType("session.started.v1"),
+        payload=@eventing.Payload::Json({ "agent": "planner" }),
+      ),
+    ],
+    stream_type=Some(@eventing.StreamType("session")),
+  )
+}
+
+///|
 test "configure PerStream JSONL store and verify safe file stem" {
+  ignore(open_and_append_example)
   let clock = @testing.FakeClock(
     initial=@eventing.Timestamp(1_700_000_000_000L),
   )

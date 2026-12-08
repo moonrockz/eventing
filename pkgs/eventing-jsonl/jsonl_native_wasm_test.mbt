@@ -54,7 +54,7 @@ async test "OsFileSystem persists and recovers torn EOF tails and rejects Strict
       ),
     )
   catch {
-    @jsonl.JsonlOpenError::IoError(..) => saw_strict_fail = true
+    @jsonl.JsonlOpenError::CorruptLog(..) => saw_strict_fail = true
     other => fail("unexpected error: \{@debug.to_string(other)}")
   } noraise {
     _ => fail("expected Strict open failure")
@@ -84,7 +84,7 @@ async test "OsFileSystem persists and recovers torn EOF tails and rejects Strict
   @fs.write_file(log_path, corrupt, create_mode=CreateOrTruncate)
   let mut saw_mid_fail = false
   try ignore(@jsonl.JsonlStore::open(cfg)) catch {
-    @jsonl.JsonlOpenError::IoError(..) => saw_mid_fail = true
+    @jsonl.JsonlOpenError::CorruptLog(..) => saw_mid_fail = true
     other => fail("unexpected error: \{@debug.to_string(other)}")
   } noraise {
     _ => fail("expected mid-file corruption failure")
@@ -134,6 +134,12 @@ async test "OsFileSystem synchronizes concurrent handles on PerStream and enforc
     Some(@eventing.StreamVersion(1L)),
   )
 
+  // Open a tight-timeout handle before taking the external lock to verify both open() and
+  // already-open append() fail within LockTimeout.
+  let tight_cfg = cfg.with_lock_timeout(@jsonl.LockTimeout(50))
+  let open_handle = @jsonl.JsonlStore::open(tight_cfg)
+  defer open_handle.close()
+
   // Hold OS exclusive lock externally on store.lock and confirm LockTimeout(50) fails fast.
   let ext_lock = @fs.open(
     "\{dir}/store.lock",
@@ -144,13 +150,27 @@ async test "OsFileSystem synchronizes concurrent handles on PerStream and enforc
   ext_lock.lock(Exclusive)
   defer ext_lock.unlock()
 
-  let tight_cfg = cfg.with_lock_timeout(@jsonl.LockTimeout(50))
   let mut saw_timeout = false
   try ignore(@jsonl.JsonlStore::open(tight_cfg)) catch {
-    @jsonl.JsonlOpenError::IoError(..) => saw_timeout = true
+    @jsonl.JsonlOpenError::LockTimeoutExceeded(..) => saw_timeout = true
     other => fail("unexpected error: \{@debug.to_string(other)}")
   } noraise {
     _ => fail("expected lock timeout failure")
   }
   assert_true(saw_timeout)
+
+  let mut saw_op_timeout = false
+  try
+    ignore(
+      open_handle
+      .event_store()
+      .append(s1, Any, [sample_event("blocked-op", 9)], stream_type=None),
+    )
+  catch {
+    @eventing.EventStoreError::StorageError(..) => saw_op_timeout = true
+    other => fail("unexpected error: \{@debug.to_string(other)}")
+  } noraise {
+    _ => fail("expected StorageError on contended open handle")
+  }
+  assert_true(saw_op_timeout)
 }

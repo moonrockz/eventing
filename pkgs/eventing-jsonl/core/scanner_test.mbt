@@ -25,14 +25,17 @@ test "scan_log_bytes classifies complete single and multi-event batches with exa
   let b2 = @core.encode_event_batch([e2, e3])
   let combined = Bytes::from_array(b1.to_array() + b2.to_array())
 
-  match @core.scan_log_bytes(combined, base_offset=100L) {
+  match @core.scan_log_bytes(combined, base_offset=@core.ByteOffset(100L)) {
     @core.LogScanOutcome::Complete(records~, next_offset~) => {
       assert_eq(records.length(), 3)
       assert_eq(records[0].event(), e1)
       assert_eq(records[1].event(), e2)
       assert_eq(records[2].event(), e3)
-      assert_eq(records[0].byte_offset(), 100L)
-      assert_eq(next_offset, 100L + combined.length().to_int64())
+      assert_eq(records[0].byte_offset(), @core.ByteOffset(100L))
+      assert_eq(
+        next_offset,
+        @core.ByteOffset(100L + combined.length().to_int64()),
+      )
     }
     other => fail("expected Complete, got \{@debug.to_string(other)}")
   }
@@ -43,7 +46,7 @@ test "scan_log_bytes classifies truncated line, invalid UTF-8 tail, and incomple
   let e1 = make_stored_event("s1", 1L, 1L, "e1")
   let e2 = make_stored_event("s1", 2L, 2L, "e2")
   let valid_prefix = @core.encode_event_batch([e1])
-  let valid_len = valid_prefix.length().to_int64()
+  let valid_len = @core.ByteOffset(valid_prefix.length().to_int64())
 
   // 1. Unterminated truncated JSON at EOF
   let truncated = Bytes::from_array(

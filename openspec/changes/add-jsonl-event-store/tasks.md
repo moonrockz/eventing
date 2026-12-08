@@ -42,8 +42,8 @@ Bead: `eventing-dbe.5`
 
 Bead: `eventing-dbe.6`
 
-- [ ] 6.1 Create `tests/jsonl-acceptance/` (`supported_targets = "native+wasm+js"`) with Gherkin `.feature` files and `moonrockz/moonspec` step definitions covering reopen durability for `SingleLog` and `PerStream`, `manifest.json` layout/version guards, `RepairTornTail` vs. `Strict` recovery, mid-file corruption rejection, multi-handle incremental tail sync, cross-platform `SafeFileStem` identifiers, and `LockTimeout` failures; verify on `native`, `wasm`, and `js`.
-- [ ] 6.2 Update root `README.md` and `tests/README.md` to document `moonrockz/eventing-jsonl` and the `jsonl-laws`, `jsonl-conformance`, and `jsonl-acceptance` suites, confirm `pkgs/eventing/moon.mod` remains zero-dependency, and run full Strict verification (`mise run check` across `wasm`, `wasm-gc`, `js`, `native` plus `mise run test:scripts`) with zero warnings and non-zero tests on every target leg.
+- [x] 6.1 Create `tests/jsonl-acceptance/` (`supported_targets = "+native+wasm+js"`) with Gherkin `.feature` files and `moonrockz/moonspec` step definitions covering reopen durability for `SingleLog` and `PerStream`, `manifest.json` layout/version guards, `RepairTornTail` vs. `Strict` recovery, mid-file corruption rejection, multi-handle incremental tail sync, cross-platform `SafeFileStem` identifiers, and `LockTimeout` failures; verify on `native`, `wasm`, and `js`.
+- [x] 6.2 Update root `README.md` and `tests/README.md` to document `moonrockz/eventing-jsonl` and the `jsonl-laws`, `jsonl-conformance`, and `jsonl-acceptance` suites, confirm `pkgs/eventing/moon.mod` remains zero-dependency, and run full Strict verification (`mise run check` across `wasm`, `wasm-gc`, `js`, `native` plus `mise run test:scripts`) with zero warnings and non-zero tests on every target leg.
 
 ## Workflow follow-up
 

@@ -4,8 +4,8 @@
 #derive(Eq, Debug)
 pub struct ScannedEventRecord {
   priv event : @eventing.StoredEvent[@eventing.Payload]
-  priv byte_offset : Int64
-  priv byte_length : Int32
+  priv byte_offset : ByteOffset
+  priv byte_length : ByteLength
 }
 
 ///|
@@ -17,14 +17,14 @@ pub fn ScannedEventRecord::event(
 }
 
 ///|
-/// Return the absolute starting byte offset of this JSON line in the log file.
-pub fn ScannedEventRecord::byte_offset(self : ScannedEventRecord) -> Int64 {
+/// Return the validated absolute starting byte offset of this JSON line in the log file.
+pub fn ScannedEventRecord::byte_offset(self : ScannedEventRecord) -> ByteOffset {
   self.byte_offset
 }
 
 ///|
-/// Return the UTF-8 byte length of this JSON line (excluding trailing `\r`/`\n`).
-pub fn ScannedEventRecord::byte_length(self : ScannedEventRecord) -> Int32 {
+/// Return the validated UTF-8 byte length of this JSON line (excluding trailing `\r`/`\n`).
+pub fn ScannedEventRecord::byte_length(self : ScannedEventRecord) -> ByteLength {
   self.byte_length
 }
 
@@ -33,18 +33,21 @@ pub fn ScannedEventRecord::byte_length(self : ScannedEventRecord) -> Int32 {
 #derive(Eq, Debug)
 pub(all) enum LogScanOutcome {
   /// All bytes formed complete valid committed batches with no trailing corruption.
-  Complete(records~ : ReadOnlyArray[ScannedEventRecord], next_offset~ : Int64)
+  Complete(
+    records~ : ReadOnlyArray[ScannedEventRecord],
+    next_offset~ : ByteOffset,
+  )
   /// A valid committed prefix was followed at EOF by a truncated line, malformed final line,
   /// invalid UTF-8 tail, or an incomplete multi-event batch.
   TornTail(
     records~ : ReadOnlyArray[ScannedEventRecord],
-    valid_prefix_bytes~ : Int64,
+    valid_prefix_bytes~ : ByteOffset,
     reason~ : String,
   )
   /// A corrupt line or broken batch framing occurred before the end of the file.
   MidFileCorruption(
     line_number~ : Int32,
-    byte_offset~ : Int64,
+    byte_offset~ : ByteOffset,
     reason~ : String,
   )
 }
@@ -66,7 +69,7 @@ priv struct PendingBatchState {
 /// only advance `valid_prefix_bytes` once the final record (`index == size - 1`) is committed.
 pub fn scan_log_bytes(
   bytes : BytesView,
-  base_offset~ : Int64 = 0L,
+  base_offset~ : ByteOffset = ByteOffset::zero(),
 ) -> LogScanOutcome {
   let total_len = bytes.length()
   if total_len == 0 {
@@ -104,8 +107,12 @@ pub fn scan_log_bytes(
       lf_pos
     }
     let line_bytes = bytes[line_start:content_end]
-    let line_start_abs = base_offset + line_start.to_int64()
-    let line_end_abs = base_offset + next_pos.to_int64()
+    let line_start_abs = ByteOffset::{
+      value: base_offset.as_int64() + line_start.to_int64(),
+    }
+    let line_end_abs = ByteOffset::{
+      value: base_offset.as_int64() + next_pos.to_int64(),
+    }
 
     let line_text = @utf8.decode(line_bytes) catch {
       err => {
@@ -148,7 +155,7 @@ pub fn scan_log_bytes(
     let rec = ScannedEventRecord::{
       event: decoded.event(),
       byte_offset: line_start_abs,
-      byte_length: content_end - line_start,
+      byte_length: ByteLength::{ value: content_end - line_start, },
     }
 
     match (pending, decoded.batch()) {

@@ -32,9 +32,9 @@ The OS filesystem runtime SHALL serialize concurrent async tasks within one proc
 - **WHEN** a `js` process encounters an existing `"wx"` lockfile belonging to a dead PID or older than `StaleLockTtl`
 - **THEN** the runtime reclaims the stale lockfile cleanly and completes its operation instead of deadlocking permanently
 
-#### Scenario: Lock contention past LockTimeout raises StorageError
-- **WHEN** an operation cannot acquire the cross-process lock within the configured `LockTimeout`
-- **THEN** the operation aborts and raises `EventStoreError::StorageError` without modifying store files
+#### Scenario: Lock contention past LockTimeout raises typed lock failure
+- **WHEN** an open or store operation cannot acquire the cross-process lock within the configured `LockTimeout`
+- **THEN** opening raises `JsonlOpenError::LockTimeoutExceeded`, post-open operations raise `EventStoreError::StorageError`, and no store files are modified
 
 ### Requirement: Cross-process incremental tail synchronization
 When an already-open `JsonlStore` acquires the lock for a read or write, the system SHALL compare each tracked log file's current byte size (and discover newly created stream files in `PerStream` mode) against its in-memory watermarks, SHALL incrementally tail only newly appended bytes when a file grew, and SHALL reload cleanly if a file was replaced or shrank.
@@ -52,11 +52,11 @@ When the store encounters a torn trailing line or incomplete trailing batch at E
 
 #### Scenario: Strict recovery policy refuses to modify a torn file
 - **WHEN** a log file with a torn trailing line is opened with `RecoveryPolicy::Strict`
-- **THEN** opening fails with `EventStoreError::StorageError` and the file bytes on disk remain unchanged
+- **THEN** opening fails with `JsonlOpenError::CorruptLog` (and post-open reads fail with `EventStoreError::StorageError`) while the file bytes on disk remain unchanged
 
 #### Scenario: Mid-file corruption always fails regardless of RecoveryPolicy
 - **WHEN** a log file contains a corrupt line followed by subsequent valid event lines and is opened under either `RepairTornTail` or `Strict`
-- **THEN** opening fails with `EventStoreError::StorageError` without truncating or discarding committed events
+- **THEN** opening fails with `JsonlOpenError::CorruptLog` (and post-open reads fail with `EventStoreError::StorageError`) without truncating or discarding committed events
 
 ### Requirement: Shared Phase 1 conformance, property laws, and acceptance verification
 The workspace test suites SHALL verify `moonrockz/eventing-jsonl` with four-target property laws (`tests/jsonl-laws/`), the shared Phase 1 `EventStore` Conformance Suite (`tests/jsonl-conformance/`) on all four targets in memory and on disk across `native`, `wasm`, and `js` for both layouts, and Gherkin acceptance tests (`tests/jsonl-acceptance/`).

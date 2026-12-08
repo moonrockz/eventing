@@ -1,9 +1,11 @@
 ///|
 pub using @core {
   type BatchPosition,
+  type ByteLength,
+  type ByteOffset,
   type CheckpointRecord,
   type DecodedEventLine,
-  type FsLockGuard,
+  type FsPath,
   type InMemoryFileSystem,
   type JsonlConfig,
   type JsonlConfigError,

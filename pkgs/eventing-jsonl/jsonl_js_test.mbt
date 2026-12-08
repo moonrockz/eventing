@@ -106,19 +106,33 @@ async test "Node.js OsFileSystem persists, recovers torn tails, reclaims stale w
   )
   after_ttl.close()
 
-  // Active non-stale wx lockfile owned by current PID causes LockTimeout failure.
+  // Active non-stale wx lockfile owned by current PID causes LockTimeout on open and StorageError on append.
+  let tight_cfg = cfg.with_lock_timeout(@jsonl.LockTimeout(60))
+  let open_handle = @jsonl.JsonlStore::open(tight_cfg)
+  defer open_handle.close()
   js_write_text(wx_path, "{\"pid\":\{my_pid},\"acquired_at_ms\":9999999999999}").wait()
   let mut saw_timeout = false
-  try
-    ignore(
-      @jsonl.JsonlStore::open(cfg.with_lock_timeout(@jsonl.LockTimeout(60))),
-    )
-  catch {
-    @jsonl.JsonlOpenError::IoError(..) => saw_timeout = true
+  try ignore(@jsonl.JsonlStore::open(tight_cfg)) catch {
+    @jsonl.JsonlOpenError::LockTimeoutExceeded(..) => saw_timeout = true
     other => fail("unexpected error: \{@debug.to_string(other)}")
   } noraise {
     _ => fail("expected lock timeout on active wx lockfile")
   }
   assert_true(saw_timeout)
+
+  let mut saw_op_timeout = false
+  try
+    ignore(
+      open_handle
+      .event_store()
+      .append(sid, Any, [js_sample_event("js-blocked", 9)], stream_type=None),
+    )
+  catch {
+    @eventing.EventStoreError::StorageError(..) => saw_op_timeout = true
+    other => fail("unexpected error: \{@debug.to_string(other)}")
+  } noraise {
+    _ => fail("expected StorageError on contended open handle")
+  }
+  assert_true(saw_op_timeout)
   ignore(@utf8.encode("ok"))
 }

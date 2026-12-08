@@ -84,14 +84,11 @@ extern "js" fn node_read_range(
   #|    handle = await fs.open(path, "r");
   #|    const st = await handle.stat();
   #|    const total = st.size;
-  #|    if (offset < 0 || offset > total) {
+  #|    if (offset > total) {
   #|      return { ok: false, error: `offset ${offset} out of bounds for file size ${total}` };
   #|    }
   #|    const rem = total - offset;
-  #|    const toRead = hasLength ? (length < 0 ? -1 : Math.min(length, rem)) : rem;
-  #|    if (toRead < 0) {
-  #|      return { ok: false, error: `negative read length ${length}` };
-  #|    }
+  #|    const toRead = hasLength ? Math.min(length, rem) : rem;
   #|    const out = new Uint8Array(toRead);
   #|    let pos = 0;
   #|    while (pos < toRead) {
@@ -143,14 +140,15 @@ extern "js" fn node_repair_prefix(
   sync_mode : Int32,
 ) -> @js_async.Promise[JsFsReply] =
   #|async (path, tmpPath, validLength, syncMode) => {
-  #|  const fs = await import("node:fs/promises");
+  #|  let fs = null;
   #|  let src = null;
   #|  let dst = null;
   #|  let renamed = false;
   #|  try {
+  #|    fs = await import("node:fs/promises");
   #|    src = await fs.open(path, "r");
   #|    const st = await src.stat();
-  #|    if (validLength < 0 || validLength > st.size) {
+  #|    if (validLength > st.size) {
   #|      return { ok: false, error: `valid_length ${validLength} out of bounds for file size ${st.size}` };
   #|    }
   #|    dst = await fs.open(tmpPath, "w");
@@ -182,7 +180,7 @@ extern "js" fn node_repair_prefix(
   #|  } finally {
   #|    if (src) { try { await src.close(); } catch (_) {} }
   #|    if (dst) { try { await dst.close(); } catch (_) {} }
-  #|    if (!renamed) { try { await fs.unlink(tmpPath); } catch (_) {} }
+  #|    if (!renamed && fs) { try { await fs.unlink(tmpPath); } catch (_) {} }
   #|  }
   #|}
 
@@ -194,10 +192,11 @@ extern "js" fn node_write_atomic(
   sync_mode : Int32,
 ) -> @js_async.Promise[JsFsReply] =
   #|async (path, tmpPath, data, syncMode) => {
-  #|  const fs = await import("node:fs/promises");
+  #|  let fs = null;
   #|  let handle = null;
   #|  let renamed = false;
   #|  try {
+  #|    fs = await import("node:fs/promises");
   #|    handle = await fs.open(tmpPath, "w");
   #|    let written = 0;
   #|    while (written < data.length) {
@@ -214,7 +213,7 @@ extern "js" fn node_write_atomic(
   #|    return { ok: false, error: String(e) };
   #|  } finally {
   #|    if (handle) { try { await handle.close(); } catch (_) {} }
-  #|    if (!renamed) { try { await fs.unlink(tmpPath); } catch (_) {} }
+  #|    if (!renamed && fs) { try { await fs.unlink(tmpPath); } catch (_) {} }
   #|  }
   #|}
 
@@ -223,7 +222,8 @@ extern "js" fn node_list_files(dir : String) -> @js_async.Promise[JsFsReply] =
   #|async (dir) => {
   #|  try {
   #|    const fs = await import("node:fs/promises");
-  #|    const names = await fs.readdir(dir);
+  #|    const rawNames = await fs.readdir(dir);
+  #|    const names = rawNames.filter((n) => !n.startsWith("."));
   #|    names.sort();
   #|    return { ok: true, names };
   #|  } catch (e) {
@@ -315,7 +315,7 @@ extern "js" fn node_unlink_lock(
 fn check_js_reply(
   reply : JsFsReply,
   operation : String,
-  path : String,
+  path : @core.FsPath,
 ) -> Unit raise @core.JsonlFsError {
   if reply.ok() {
     return
@@ -332,7 +332,7 @@ fn check_js_reply(
 
 ///|
 pub impl @core.JsonlFileSystem for OsFileSystem with fn mkdir_all(_self, dir) {
-  let reply = node_mkdir_all(dir).wait() catch {
+  let reply = node_mkdir_all(dir.as_string()).wait() catch {
     err =>
       raise @core.JsonlFsError::IoFailure(
         operation="mkdir_all",
@@ -345,7 +345,7 @@ pub impl @core.JsonlFileSystem for OsFileSystem with fn mkdir_all(_self, dir) {
 
 ///|
 pub impl @core.JsonlFileSystem for OsFileSystem with fn file_size(_self, path) {
-  let reply = node_file_size(path).wait() catch {
+  let reply = node_file_size(path.as_string()).wait() catch {
     err =>
       raise @core.JsonlFsError::IoFailure(
         operation="file_size",
@@ -357,7 +357,7 @@ pub impl @core.JsonlFileSystem for OsFileSystem with fn file_size(_self, path) {
     return None
   }
   check_js_reply(reply, "file_size", path)
-  Some(reply.size_double().to_int64())
+  Some(@core.ByteOffset(reply.size_double().to_int64()))
 }
 
 ///|
@@ -368,10 +368,15 @@ pub impl @core.JsonlFileSystem for OsFileSystem with fn read_range(
   length~,
 ) {
   let (len_arg, has_len) = match length {
-    Some(n) => (n, true)
+    Some(n) => (n.as_int32(), true)
     None => (0, false)
   }
-  let reply = node_read_range(path, offset.to_double(), len_arg, has_len).wait() catch {
+  let reply = node_read_range(
+    path.as_string(),
+    offset.as_int64().to_double(),
+    len_arg,
+    has_len,
+  ).wait() catch {
     err =>
       raise @core.JsonlFsError::IoFailure(
         operation="read_range",
@@ -390,7 +395,7 @@ pub impl @core.JsonlFileSystem for OsFileSystem with fn append_bytes(
   data,
   sync~,
 ) {
-  let reply = node_append_bytes(path, data, sync_code(sync)).wait() catch {
+  let reply = node_append_bytes(path.as_string(), data, sync_code(sync)).wait() catch {
     err =>
       raise @core.JsonlFsError::IoFailure(
         operation="append_bytes",
@@ -409,11 +414,12 @@ pub impl @core.JsonlFileSystem for OsFileSystem with fn repair_prefix(
   sync~,
 ) {
   let seq = self.next_tmp_suffix()
-  let tmp_path = "\{path}.recover.\{seq}.tmp"
+  let raw_path = path.as_string()
+  let tmp_path = "\{raw_path}.recover.\{seq}.tmp"
   let reply = node_repair_prefix(
-    path,
+    raw_path,
     tmp_path,
-    valid_length.to_double(),
+    valid_length.as_int64().to_double(),
     sync_code(sync),
   ).wait() catch {
     err =>
@@ -434,8 +440,9 @@ pub impl @core.JsonlFileSystem for OsFileSystem with fn write_atomic(
   sync~,
 ) {
   let seq = self.next_tmp_suffix()
-  let tmp_path = "\{path}.tmp.\{seq}"
-  let reply = node_write_atomic(path, tmp_path, data, sync_code(sync)).wait() catch {
+  let raw_path = path.as_string()
+  let tmp_path = "\{raw_path}.tmp.\{seq}"
+  let reply = node_write_atomic(raw_path, tmp_path, data, sync_code(sync)).wait() catch {
     err =>
       raise @core.JsonlFsError::IoFailure(
         operation="write_atomic",
@@ -448,7 +455,7 @@ pub impl @core.JsonlFileSystem for OsFileSystem with fn write_atomic(
 
 ///|
 pub impl @core.JsonlFileSystem for OsFileSystem with fn list_files(_self, dir) {
-  let reply = node_list_files(dir).wait() catch {
+  let reply = node_list_files(dir.as_string()).wait() catch {
     err =>
       raise @core.JsonlFsError::IoFailure(
         operation="list_files",
@@ -462,20 +469,22 @@ pub impl @core.JsonlFileSystem for OsFileSystem with fn list_files(_self, dir) {
 
 ///|
 /// Acquire Tier 1 in-process `@async.Mutex` and Tier 2 atomic `"wx"` lease lockfile at
-/// `<lock_path>.exclusive` with dead-PID (`ESRCH`) and `StaleLockTtl` reclaim.
-pub impl @core.JsonlFileSystem for OsFileSystem with fn acquire_lock(
+/// `<lock_path>.exclusive` with dead-PID (`ESRCH`) and `StaleLockTtl` reclaim, releasing both
+/// unconditionally via cancellation-safe `defer` cleanup.
+pub impl @core.JsonlFileSystem for OsFileSystem with fn with_lock(
   self,
   lock_path,
   mode~,
   timeout~,
   stale_ttl~,
+  body~,
 ) {
   ignore(mode)
   let timeout_ms = timeout.millis()
   let start_ms = @async.now()
   if timeout_ms == 0 {
     if !self.gate.try_acquire() {
-      raise @core.JsonlFsError::LockTimeoutExceeded(lock_path~, timeout_ms~)
+      raise @core.JsonlFsError::LockTimeoutExceeded(lock_path~, timeout~)
     }
   } else {
     let acquired_gate = @async.with_timeout_opt(timeout_ms, () => {
@@ -489,16 +498,16 @@ pub impl @core.JsonlFileSystem for OsFileSystem with fn acquire_lock(
         )
     }
     guard acquired_gate is Some(_) else {
-      raise @core.JsonlFsError::LockTimeoutExceeded(lock_path~, timeout_ms~)
+      raise @core.JsonlFsError::LockTimeoutExceeded(lock_path~, timeout~)
     }
   }
-  let mut guard_handed_off = false
-  errdefer (if !guard_handed_off { self.gate.release() })
+  defer self.gate.release()
 
-  let wx_path = "\{lock_path}.exclusive"
+  let wx_path = @core.FsPath("\{lock_path.as_string()}.exclusive")
+  let wx_raw = wx_path.as_string()
   let mut attempt = 0
   while true {
-    let reply = node_try_create_wx_lock(wx_path).wait() catch {
+    let reply = node_try_create_wx_lock(wx_raw).wait() catch {
       err =>
         raise @core.JsonlFsError::IoFailure(
           operation="acquire_lock",
@@ -516,7 +525,7 @@ pub impl @core.JsonlFileSystem for OsFileSystem with fn acquire_lock(
         reason=reply.error_msg(),
       )
     }
-    let reclaim = node_try_reclaim_stale_lock(wx_path, stale_ttl.millis()).wait() catch {
+    let reclaim = node_try_reclaim_stale_lock(wx_raw, stale_ttl.millis()).wait() catch {
       err =>
         raise @core.JsonlFsError::IoFailure(
           operation="reclaim_stale_lock",
@@ -529,10 +538,7 @@ pub impl @core.JsonlFileSystem for OsFileSystem with fn acquire_lock(
     }
     let elapsed = (@async.now() - start_ms).to_int()
     if elapsed >= timeout_ms {
-      raise @core.JsonlFsError::LockTimeoutExceeded(
-        lock_path=wx_path,
-        timeout_ms~,
-      )
+      raise @core.JsonlFsError::LockTimeoutExceeded(lock_path=wx_path, timeout~)
     }
     attempt += 1
     let delay = 10 + attempt % 4 * 5
@@ -543,19 +549,46 @@ pub impl @core.JsonlFileSystem for OsFileSystem with fn acquire_lock(
     }
   }
 
-  guard_handed_off = true
-  @core.FsLockGuard(release=() => {
-    let res = node_unlink_lock(wx_path).wait() catch {
-      err => {
-        self.gate.release()
-        raise @core.JsonlFsError::IoFailure(
-          operation="release_lock",
-          path=wx_path,
-          reason=err.to_string(),
-        )
-      }
+  let mut unlinked = false
+  defer (if !unlinked {
+    @async.protect_from_cancel(() => ignore(node_unlink_lock(wx_raw).wait())) catch {
+      _ => ()
     }
-    self.gate.release()
-    check_js_reply(res, "release_lock", wx_path)
   })
+
+  let mut body_err : @core.JsonlFsError? = None
+  body() catch {
+    err => body_err = Some(err)
+  }
+
+  unlinked = true
+  let unlink_reply = @async.protect_from_cancel(() => {
+    node_unlink_lock(wx_raw).wait()
+  }) catch {
+    err =>
+      match body_err {
+        Some(existing) => raise existing
+        None =>
+          raise @core.JsonlFsError::IoFailure(
+            operation="release_lock",
+            path=wx_path,
+            reason=err.to_string(),
+          )
+      }
+  }
+  match body_err {
+    Some(existing) => raise existing
+    None => check_js_reply(unlink_reply, "release_lock", wx_path)
+  }
+}
+
+///|
+/// Execute `body` while holding only the in-process `@async.Mutex` gate (no timeout, no wx lockfile).
+pub impl @core.JsonlFileSystem for OsFileSystem with fn with_in_process_gate(
+  self,
+  body~,
+) {
+  self.gate.acquire()
+  defer self.gate.release()
+  body()
 }
