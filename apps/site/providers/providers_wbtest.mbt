@@ -50,12 +50,12 @@ test "layers use the shared renderer and escape text" {
   let result = @extensions.render_fence(
     registry(),
     input(
-      "layers", "Apps | CLI, web <rabbita> and desktop\nLibraries | okf, ears, mdc",
+      "layers", "Adapters | SQLite, PostgreSQL <async> and JSONL\nCore | eventing, memory, testing",
     ),
   )
   guard result is Ok(result) else { fail("valid layers failed") }
   assert_true(result.body_html.contains("<figure class=\"layer-stack\"><ol>"))
-  assert_true(result.body_html.contains("&lt;rabbita&gt;"))
+  assert_true(result.body_html.contains("&lt;async&gt;"))
   assert_eq(result.body_html.split("<li>").count(), 3)
 }
 

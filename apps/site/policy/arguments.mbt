@@ -18,7 +18,7 @@ pub extend ArgumentRule with @debug.Debug::{to_repr}
 ///|
 fn ArgumentRule::message(self : ArgumentRule) -> String {
   match self {
-    PathSyntax => "path must be nonempty and contain no NUL"
+    PathSyntax => "path must be nonempty and contain no control characters"
     PortDigits => "port must contain decimal digits"
     PortRange => "port must be between 1 and 65535"
     TreeSyntax => "tree must be empty, next/ or v/<major>.<minor>/"
@@ -57,7 +57,13 @@ pub struct LocalPath {
 ///|
 /// Parse a local path before native I/O.
 pub fn LocalPath::LocalPath(text : String) -> LocalPath raise ArgumentError {
-  guard text != "" && !text.contains("\u{0}") else {
+  guard text != "" &&
+    text
+    .iter()
+    .all(c => {
+      let code = c.to_int()
+      code >= 0x20 && code != 0x7f
+    }) else {
     raise InvalidArgument(text, PathSyntax)
   }
   { value: text, }
@@ -103,6 +109,15 @@ pub struct TreePrefix {
 }
 
 ///|
+/// Whether `part` is a canonical non-negative minor-line segment (no leading zeros, max 9 digits).
+fn is_canonical_segment(part : String) -> Bool {
+  part.length() >= 1 &&
+  part.length() <= 9 &&
+  (part.length() == 1 || !part.has_prefix("0")) &&
+  part.iter().all(c => c >= '0' && c <= '9')
+}
+
+///|
 /// Parse the allowed root, main or released-minor tree syntax.
 pub fn TreePrefix::TreePrefix(text : String) -> TreePrefix raise ArgumentError {
   if text == "" || text == "next/" {
@@ -112,9 +127,8 @@ pub fn TreePrefix::TreePrefix(text : String) -> TreePrefix raise ArgumentError {
   if parts is ["v", line, ""] {
     let version = line.split(".").collect()
     if version is [major, minor] &&
-      major != "" &&
-      minor != "" &&
-      (major + minor).iter().all(c => c >= '0' && c <= '9') {
+      is_canonical_segment(major.to_owned()) &&
+      is_canonical_segment(minor.to_owned()) {
       return { value: text, }
     }
   }
@@ -180,22 +194,46 @@ pub fn Command::Command(args : Array[String]) -> Command raise ArgumentError {
   let mut i = 0
   while i < rest.length() {
     let key = rest[i]
-    if key == "--main" && command == "build" {
-      main_build = true
-      i += 1
-      continue
-    }
-    guard i + 1 < rest.length() else { raise InvalidArgument(key, OptionValue) }
-    let value = rest[i + 1]
     match key {
-      "--root" => root = value
-      "--out" | "--dir" => out = value
-      "--tree-path" if command == "build" => tree = value
-      "--base" if command == "check" => base = Some(value)
-      "--port" if command == "serve" => port = value
+      "--main" if command == "build" => {
+        main_build = true
+        i += 1
+      }
+      "--root" | "--out" | "--dir" => {
+        guard i + 1 < rest.length() else {
+          raise InvalidArgument(key, OptionValue)
+        }
+        let value = rest[i + 1]
+        if key == "--root" {
+          root = value
+        } else {
+          out = value
+        }
+        i += 2
+      }
+      "--tree-path" if command == "build" => {
+        guard i + 1 < rest.length() else {
+          raise InvalidArgument(key, OptionValue)
+        }
+        tree = rest[i + 1]
+        i += 2
+      }
+      "--base" if command == "check" => {
+        guard i + 1 < rest.length() else {
+          raise InvalidArgument(key, OptionValue)
+        }
+        base = Some(rest[i + 1])
+        i += 2
+      }
+      "--port" if command == "serve" => {
+        guard i + 1 < rest.length() else {
+          raise InvalidArgument(key, OptionValue)
+        }
+        port = rest[i + 1]
+        i += 2
+      }
       _ => raise InvalidArgument(key, UnknownOption)
     }
-    i += 2
   }
   let root = LocalPath(root)
   let out = LocalPath(out)

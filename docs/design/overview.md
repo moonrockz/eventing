@@ -57,4 +57,5 @@ time, global mutable state or ambient I/O.
 Opt-in storage adapters isolate their pure SQL or JSONL format engines into
 four-target subpackages (`eventing-postgres/sql`, `eventing-jsonl/core`) while
 target-gating driver I/O at the module root. Every adapter verifies behavioral
-equivalence against the shared conformance suite in `moonrockz/eventing/testing`.
+equivalence against the shared conformance suite in
+`tests/event-store-conformance`.

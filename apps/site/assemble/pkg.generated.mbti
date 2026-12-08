@@ -8,10 +8,14 @@ import {
 // Values
 
 // Errors
+type AssembleUsageError
+
 #derive(Eq, @debug.Debug)
 type VersionError
 
 // Types and methods
+type AssembleOptions
+
 #derive(Compare, Eq, Hash, @debug.Debug)
 type MinorLine
 

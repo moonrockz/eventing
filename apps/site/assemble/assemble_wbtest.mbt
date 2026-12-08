@@ -147,18 +147,52 @@ test "versions.since comes from site.json" {
 }
 
 ///|
-async fn test_dir(name : String) -> String {
-  let dir = "_build/assemble-\{name}"
-  if @fs.exists(dir) {
-    @fs.rmdir(dir, recursive=true)
+test "assemble options parse typed local paths and reject unknown or incomplete flags" {
+  let defaults = parse_assemble_options([])
+  assert_eq(defaults.root.text(), "../..")
+  assert_eq(defaults.site.text(), "../../_site")
+  assert_true(defaults.releases is None)
+  let custom = parse_assemble_options([
+    "--root", ".", "--site", "_site", "--releases", "releases.tsv",
+  ])
+  assert_eq(custom.root.text(), ".")
+  assert_eq(custom.site.text(), "_site")
+  assert_eq(custom.releases.map(p => p.text()), Some("releases.tsv"))
+  let unknown = try {
+    ignore(parse_assemble_options(["--rooot", "."]))
+    false
+  } catch {
+    UnknownOption("--rooot") => true
+    _ => false
   }
-  @fs.mkdir(dir, recursive=true)
-  dir
+  assert_true(unknown)
+  let incomplete = try {
+    ignore(parse_assemble_options(["--releases"]))
+    false
+  } catch {
+    OptionValue("--releases") => true
+    _ => false
+  }
+  assert_true(incomplete)
+  let bad_path = try {
+    ignore(parse_assemble_options(["--site", "bad\npath"]))
+    false
+  } catch {
+    InvalidPath(@policy.InvalidArgument(_, PathSyntax)) => true
+    _ => false
+  }
+  assert_true(bad_path)
+}
+
+///|
+async fn test_dir(name : String) -> String {
+  @fs.tmpdir(prefix="ev-assemble-\{name}")
 }
 
 ///|
 async test "fixture archive unpacks, and a corrupt one names the release" {
   let dir = test_dir("archive")
+  defer @fs.rmdir(dir, recursive=true)
   write_text("\{dir}/tree/index.html", "<p>0.3</p>")
   let (code, _, _) = @process.collect_output("tar", [
     "-czf",
@@ -182,7 +216,7 @@ async test "fixture archive unpacks, and a corrupt one names the release" {
 
 ///|
 fn tree_page(base : String, link : String) -> String {
-  "<!DOCTYPE html><html data-base=\"\{base}\" data-site-root=\"/mc/\"><head><title>T</title><link href=\"\{base}assets/site.css\" rel=\"stylesheet\"></head><body><div class=\"version-banner\"></div><a href=\"\{base}\{link}\">x</a></body></html>"
+  "<!DOCTYPE html><html data-base=\"\{base}\" data-site-root=\"/eventing/\"><head><title>T</title><link href=\"\{base}assets/site.css\" rel=\"stylesheet\"></head><body><div class=\"version-banner\"></div><a href=\"\{base}\{link}\">x</a></body></html>"
 }
 
 ///|
@@ -191,7 +225,7 @@ async fn write_tree(
   path : String,
   routes : Array[String],
 ) -> Unit {
-  let base = "/mc/\{path}"
+  let base = "/eventing/\{path}"
   for route in routes {
     write_text("\{dir}/\{path}\{route}index.html", tree_page(base, route))
   }
@@ -202,11 +236,16 @@ async fn write_tree(
 ///|
 async test "No release" {
   let dir = test_dir("no-release")
+  defer @fs.rmdir(dir, recursive=true)
   write_tree(dir, "next/", ["", "docs/"])
-  assemble_site(dir, { base: "/mc/", site_url: "https://e.org/mc/", lines: [], })
+  assemble_site(dir, {
+    base: "/eventing/",
+    site_url: "https://example.test/eventing/",
+    lines: [],
+  })
   let root = @fs.read_file("\{dir}/index.html").text()
-  assert_true(root.contains("data-base=\"/mc/\""))
-  assert_true(root.contains("href=\"/mc/assets/site.css\""))
+  assert_true(root.contains("data-base=\"/eventing/\""))
+  assert_true(root.contains("href=\"/eventing/assets/site.css\""))
   assert_true(
     root.contains(
       "<div class=\"version-banner\"><p>Pre-release docs. No versioned site release is published yet. These pages show <code>main</code>.</p></div>",
@@ -215,7 +254,7 @@ async test "No release" {
   assert_false(root.contains("rel=\"canonical\""))
   let next = @fs.read_file("\{dir}/next/docs/index.html").text()
   assert_true(next.contains("Pre-release docs."))
-  assert_true(next.contains("href=\"/mc/next/docs/\""))
+  assert_true(next.contains("href=\"/eventing/next/docs/\""))
   assert_false(@fs.exists("\{dir}/latest"))
   assert_eq(
     @fs.read_file("\{dir}/versions.json").text(),
@@ -226,41 +265,46 @@ async test "No release" {
 ///|
 async test "Old version page and Page in latest" {
   let dir = test_dir("two-trees")
+  defer @fs.rmdir(dir, recursive=true)
   write_tree(dir, "next/", ["", "docs/design/overview/"])
   write_tree(dir, "v/0.4/", ["", "docs/design/overview/"])
   write_tree(dir, "v/0.3/", ["", "docs/design/overview/", "docs/old/"])
   assemble_site(dir, {
-    base: "/mc/",
-    site_url: "https://e.org/mc/",
+    base: "/eventing/",
+    site_url: "https://example.test/eventing/",
     lines: [MinorLine("0.4"), MinorLine("0.3")],
   })
   let old = @fs.read_file("\{dir}/v/0.3/docs/design/overview/index.html").text()
   assert_true(
     old.contains(
-      "<p>You are reading 0.3 docs. The latest is 0.4. <a href=\"/mc/latest/docs/design/overview/\">Open the latest docs</a>.</p>",
+      "<p>You are reading 0.3 docs. The latest is 0.4. <a href=\"/eventing/latest/docs/design/overview/\">Open the latest docs</a>.</p>",
     ),
   )
   assert_true(
     old.contains(
-      "<link rel=\"canonical\" href=\"https://e.org/mc/latest/docs/design/overview/\"></head>",
+      "<link rel=\"canonical\" href=\"https://example.test/eventing/latest/docs/design/overview/\"></head>",
     ),
   )
   let gone = @fs.read_file("\{dir}/v/0.3/docs/old/index.html").text()
-  assert_true(gone.contains("<a href=\"/mc/latest/\">Open the latest docs</a>"))
+  assert_true(
+    gone.contains("<a href=\"/eventing/latest/\">Open the latest docs</a>"),
+  )
   assert_false(gone.contains("rel=\"canonical\""))
   let newest = @fs.read_file("\{dir}/v/0.4/index.html").text()
   assert_true(newest.contains("<div class=\"version-banner\"></div>"))
-  assert_true(newest.contains("href=\"https://e.org/mc/latest/\""))
+  assert_true(newest.contains("href=\"https://example.test/eventing/latest/\""))
   let latest = @fs.read_file("\{dir}/latest/docs/design/overview/index.html").text()
-  assert_true(latest.contains("data-base=\"/mc/latest/\""))
-  assert_true(latest.contains("href=\"/mc/latest/docs/design/overview/\""))
+  assert_true(latest.contains("data-base=\"/eventing/latest/\""))
+  assert_true(
+    latest.contains("href=\"/eventing/latest/docs/design/overview/\""),
+  )
   assert_false(latest.contains("rel=\"canonical\""))
   let root = @fs.read_file("\{dir}/docs/design/overview/index.html").text()
-  assert_true(root.contains("data-base=\"/mc/\""))
+  assert_true(root.contains("data-base=\"/eventing/\""))
   assert_true(root.contains("<div class=\"version-banner\"></div>"))
   assert_true(
     root.contains(
-      "<link rel=\"canonical\" href=\"https://e.org/mc/latest/docs/design/overview/\">",
+      "<link rel=\"canonical\" href=\"https://example.test/eventing/latest/docs/design/overview/\">",
     ),
   )
   let next = @fs.read_file("\{dir}/next/index.html").text()

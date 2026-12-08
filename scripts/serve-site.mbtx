@@ -21,10 +21,8 @@ import {
 /// Run it from the workspace root.
 
 ///|
-/// The exit codes of the task scripts: 0 for success, 1 for a failure and 2
-/// for a usage error. A script that succeeds ends `main` normally. Each script
-/// keeps this copy, and `scripts/test-scripts.mbtx` checks that the copies are
-/// equal.
+/// The exit codes of this script: 0 for success, 1 for a runtime failure, and 2
+/// for a usage error. A script that succeeds ends `main` normally.
 enum ExitCode {
   Failure
   Usage
@@ -63,25 +61,51 @@ let watched : Array[String] = ["docs", "site", "apps/site"]
 let skipped : Array[String] = ["_build", "node_modules", ".mooncakes"]
 
 ///|
+/// A validated loopback port in the inclusive range 1..=65535.
+#derive(Eq, Debug)
+struct Port {
+  value : Int32
+}
+
+///|
+fn Port::Port(text : String) -> Port raise SiteError {
+  guard text != "" && text.iter().all(c => c >= '0' && c <= '9') else {
+    raise SiteError("bad port `\{text}`; expected 1 through 65535. \{usage}")
+  }
+  let value = @string.parse_int(text) catch {
+    _ =>
+      raise SiteError("bad port `\{text}`; expected 1 through 65535. \{usage}")
+  }
+  guard value >= 1 && value <= 65535 else {
+    raise SiteError("bad port `\{text}`; expected 1 through 65535. \{usage}")
+  }
+  { value, }
+}
+
+///|
+let default_port : Port = { value: 4173, }
+
+///|
 /// The options of the script.
 #derive(Eq, Debug)
 struct Options {
-  port : Int32
+  port : Port
   watch : Bool
 }
 
 ///|
 fn parse_options(args : Array[String]) -> Options raise SiteError {
-  let mut port = 4173
+  let mut port = default_port
   let mut watch = true
   let mut i = 0
   while i < args.length() {
     match args[i] {
       "--no-watch" => watch = false
-      "--port" if i + 1 < args.length() => {
-        port = @string.parse_int(args[i + 1]) catch {
-          _ => raise SiteError("bad port `\{args[i + 1]}`. \{usage}")
+      "--port" => {
+        guard i + 1 < args.length() else {
+          raise SiteError("`--port` needs a port number. \{usage}")
         }
+        port = Port(args[i + 1])
         i += 1
       }
       arg => raise SiteError("unknown option `\{arg}`. \{usage}")
@@ -245,7 +269,7 @@ async fn main {
   let driver = @fs.realpath(
     "_build/native/release/build/moonrockz/eventing-site/driver/driver.exe",
   )
-  println("🌐 Site: http://127.0.0.1:\{options.port}\{base}")
+  println("🌐 Site: http://127.0.0.1:\{options.port.value}\{base}")
   @async.with_task_group() <| group => {
     if options.watch {
       group.spawn_bg(watch_sources)
@@ -259,7 +283,7 @@ async fn main {
         "--out",
         site_dir,
         "--port",
-        options.port.to_string(),
+        options.port.value.to_string(),
       ],
       stdout=@stdio.stdout,
       stderr=@stdio.stderr,
@@ -272,10 +296,14 @@ async fn main {
 
 ///|
 test "options" {
-  assert_eq(parse_options([]), { port: 4173, watch: true, })
-  assert_eq(parse_options(["--port", "4174", "--no-watch"]), {
-    port: 4174,
+  assert_eq(parse_options([]), { port: default_port, watch: true, })
+  assert_eq(parse_options(["--port", "1", "--no-watch"]), {
+    port: Port("1"),
     watch: false,
+  })
+  assert_eq(parse_options(["--port", "65535"]), {
+    port: Port("65535"),
+    watch: true,
   })
   let message = try parse_options(["--watch"]) catch {
     SiteError(message) => message
@@ -283,6 +311,21 @@ test "options" {
     _ => ""
   }
   assert_eq(message, "unknown option `--watch`. \{usage}")
+  let missing_port = try parse_options(["--port"]) catch {
+    SiteError(message) => message
+  } noraise {
+    _ => ""
+  }
+  assert_eq(missing_port, "`--port` needs a port number. \{usage}")
+  for bad in ["", "0", "65536", "-1", "+1", "x", "9999999999999999999999"] {
+    let failed = try {
+      ignore(parse_options(["--port", bad]))
+      false
+    } catch {
+      SiteError(_) => true
+    }
+    assert_true(failed)
+  }
 }
 
 ///|

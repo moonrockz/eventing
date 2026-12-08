@@ -1,13 +1,14 @@
 ///|
-test "local paths reject empty and NUL input" {
+test "local paths reject empty and control-character input" {
   assert_eq(@policy.LocalPath(".").text(), ".")
   assert_eq(@policy.LocalPath("/tmp/site").text(), "/tmp/site")
-  for value in ["", "a\u{0}b"] {
+  for value in ["", "a\u{0}b", "a\nb", "a\rb", "a\u{1f}b", "a\u{7f}b"] {
     let failed = try {
       ignore(@policy.LocalPath(value))
       false
     } catch {
-      _ => true
+      @policy.InvalidArgument(_, PathSyntax) => true
+      _ => false
     }
     assert_true(failed)
   }
@@ -35,7 +36,8 @@ test "tree prefixes are root, next or one minor line" {
   }
   for
     value in [
-      "next", "latest/", "v/1/", "v/1.2.3/", "v/a.2/", "../", "v/.2/", "v/1./",
+      "next", "latest/", "v/1/", "v/1.2.3/", "v/a.2/", "../", "v/.2/", "v/1./", "v/00.01/",
+      "v/0.03/", "v/1000000000.0/",
     ] {
     let failed = try {
       ignore(@policy.TreePrefix(value))
@@ -81,6 +83,22 @@ test "command parsing returns typed values and rejects unknown or incomplete opt
     fail("expected serve")
   }
   assert_eq(port.number(), 1)
+  let trailing_unknown = try {
+    ignore(@policy.Command(["check", "--main"]))
+    false
+  } catch {
+    @policy.InvalidArgument("--main", UnknownOption) => true
+    _ => false
+  }
+  assert_true(trailing_unknown)
+  let missing_value = try {
+    ignore(@policy.Command(["build", "--out"]))
+    false
+  } catch {
+    @policy.InvalidArgument("--out", OptionValue) => true
+    _ => false
+  }
+  assert_true(missing_value)
   for
     args in [
       [],

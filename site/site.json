@@ -5,7 +5,7 @@
   "site_url": "https://moonrockz.github.io/eventing/",
   "repo_url": "https://github.com/moonrockz/eventing",
   "versions": {
-    "since": "0.2"
+    "since": "0.3"
   },
   "packages": [
     "eventing",

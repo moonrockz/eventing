@@ -51,8 +51,8 @@ async fn fixture() -> String {
     #|```
     #|
     #|```layers
-    #|Apps | CLI, web and desktop
-    #|Libraries | okf, ears, mdc
+    #|Adapters | SQLite, PostgreSQL and JSONL
+    #|Core | eventing, memory, testing
     #|```
     #|
     #|```mermaid

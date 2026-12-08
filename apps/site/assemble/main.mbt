@@ -1,12 +1,63 @@
 ///|
-/// The value after `name` in `args`, or `default` when `args` has no such option.
-fn option(args : Array[String], name : String, default : String) -> String {
-  for i in 0..<(args.length() - 1) {
-    if args[i] == name {
-      return args[i + 1]
+/// Usage errors reported when parsing CLI arguments for `assemble`.
+suberror AssembleUsageError {
+  OptionValue(String)
+  UnknownOption(String)
+  InvalidPath(@policy.ArgumentError)
+}
+
+///|
+fn AssembleUsageError::message(self : AssembleUsageError) -> String {
+  match self {
+    OptionValue(key) => "Invalid argument `\{key}`: option needs a value"
+    UnknownOption(key) => "Invalid argument `\{key}`: unknown option"
+    InvalidPath(error) => error.message()
+  }
+}
+
+///|
+/// Validated CLI options for the versioned site assembler.
+struct AssembleOptions {
+  root : @policy.LocalPath
+  site : @policy.LocalPath
+  releases : @policy.LocalPath?
+}
+
+///|
+/// Parse CLI arguments (excluding argv[0]) into validated local paths.
+fn parse_assemble_options(
+  args : Array[String],
+) -> AssembleOptions raise AssembleUsageError {
+  let mut root = "../.."
+  let mut site : String? = None
+  let mut releases : String? = None
+  let mut i = 0
+  while i < args.length() {
+    let key = args[i]
+    match key {
+      "--root" | "--site" | "--releases" => {
+        guard i + 1 < args.length() else { raise OptionValue(key) }
+        let value = args[i + 1]
+        match key {
+          "--root" => root = value
+          "--site" => site = Some(value)
+          _ => releases = Some(value)
+        }
+        i += 2
+      }
+      _ => raise UnknownOption(key)
     }
   }
-  default
+  let root = @policy.LocalPath(root) catch { error => raise InvalidPath(error) }
+  let site = @policy.LocalPath(site.unwrap_or("\{root.text()}/_site")) catch {
+    error => raise InvalidPath(error)
+  }
+  let releases = match releases {
+    Some(path) =>
+      Some(@policy.LocalPath(path) catch { error => raise InvalidPath(error) })
+    None => None
+  }
+  { root, site, releases, }
 }
 
 ///|
@@ -102,11 +153,17 @@ async fn download(root : String, release : Release, dir : String) -> String {
 /// `next/`. The releases come from `gh api --paginate`, or from `--releases`, a file in the same
 /// format. The site assets are downloaded below `<root>/_build/site-assets/`.
 async fn main {
-  let args = @env.args()
-  let root = option(args, "--root", "../..")
-  let site = option(args, "--site", "\{root}/_site")
-  let releases_file = option(args, "--releases", "")
-  let selected = run(root, site, releases_file) catch {
+  let options = parse_assemble_options(@env.args()[1:].to_owned()) catch {
+    error => {
+      eprintln("error: \{error.message()}")
+      eprintln(
+        "Usage: assemble [--root <dir>] [--site <dir>] [--releases <file>]",
+      )
+      @env.exit(2)
+      return
+    }
+  }
+  let selected = run(options) catch {
     @model.Invalid(problems) => {
       for p in problems {
         eprintln("error: \{p.render()}")
@@ -133,12 +190,10 @@ async fn main {
 }
 
 ///|
-/// Assemble the site in `site` for the repository at `root`, and return the selected releases.
-async fn run(
-  root : String,
-  site : String,
-  releases_file : String,
-) -> Array[Release] {
+/// Assemble the site for `options` and return the selected releases.
+async fn run(options : AssembleOptions) -> Array[Release] {
+  let root = options.root.text()
+  let site = options.site.text()
   let assets_dir = "\{root}/_build/site-assets"
   let site_json = @fs.read_file("\{root}/site/site.json").text()
   let config = @model.SiteConfig::parse("site/site.json", site_json)
@@ -150,10 +205,9 @@ async fn run(
       ),
     ])
   }
-  let text = if releases_file == "" {
-    read_releases(root)
-  } else {
-    @fs.read_file(releases_file).text()
+  let text = match options.releases {
+    None => read_releases(root)
+    Some(releases_file) => @fs.read_file(releases_file.text()).text()
   }
   let selected = select_releases(parse_releases(text), since)
   let missing = missing_assets(selected)

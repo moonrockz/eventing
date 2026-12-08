@@ -26,10 +26,8 @@ import {
 /// Run it from the workspace root.
 
 ///|
-/// The exit codes of the task scripts: 0 for success, 1 for a failure and 2
-/// for a usage error. A script that succeeds ends `main` normally. Each script
-/// keeps this copy, and `scripts/test-scripts.mbtx` checks that the copies are
-/// equal.
+/// The exit codes of this script: 0 for success, 1 for a runtime failure, and 2
+/// for a usage error. A script that succeeds ends `main` normally.
 enum ExitCode {
   Failure
   Usage
@@ -50,6 +48,11 @@ fn ExitCode::exit(self : ExitCode) -> Unit {
 ///|
 suberror SiteError {
   SiteError(String)
+}
+
+///|
+suberror RuntimeError {
+  RuntimeError(String)
 }
 
 ///|
@@ -111,15 +114,15 @@ fn tree_path(tree : String, line~ : String) -> String raise SiteError {
 
 ///|
 /// The minor line of the root `moon.mod`, from `scripts/versions.mbtx minor`.
-async fn root_line() -> String raise SiteError {
+async fn root_line() -> String raise RuntimeError {
   let (code, out) = @process.collect_stdout("moonx", [
     "scripts/versions.mbtx", "minor",
   ]) catch {
-    error => raise SiteError("scripts/versions.mbtx does not run: \{error}")
+    error => raise RuntimeError("scripts/versions.mbtx does not run: \{error}")
   }
   let line = (out.text() catch { _ => "" }).trim().to_owned()
   guard code == 0 && is_minor_line(line) else {
-    raise SiteError("scripts/versions.mbtx minor gives no minor line")
+    raise RuntimeError("scripts/versions.mbtx minor gives no minor line")
   }
   line
 }
@@ -127,7 +130,7 @@ async fn root_line() -> String raise SiteError {
 ///|
 /// The tree path of the arguments of a command, or `""` without `--tree`. Only a minor line needs the
 /// version of the root `moon.mod`.
-async fn tree_of(tree : String?) -> String raise SiteError {
+async fn tree_of(tree : String?) -> String {
   match tree {
     None => ""
     Some("next") => "next/"
@@ -244,12 +247,12 @@ let browser_test_script : String = "apps/site/scripts/browser-test.ts"
 
 ///|
 /// The base path in the text of `site/site.json`.
-fn site_base(text : String) -> String raise SiteError {
+fn site_base(text : String) -> String raise RuntimeError {
   let json = @json.parse(text) catch {
-    error => raise SiteError("site/site.json: not valid JSON: \{error}")
+    error => raise RuntimeError("site/site.json: not valid JSON: \{error}")
   }
   guard json is Object(fields) && fields.get("base_path") is Some(String(base)) else {
-    raise SiteError("site/site.json: missing string field `base_path`")
+    raise RuntimeError("site/site.json: missing string field `base_path`")
   }
   base
 }
@@ -655,6 +658,11 @@ async fn main {
     SiteError(message) => {
       eprintln("❌ \{message}")
       ExitCode::Usage.exit()
+      return
+    }
+    RuntimeError(message) => {
+      eprintln("❌ \{message}")
+      ExitCode::Failure.exit()
       return
     }
     error => {

@@ -1,4 +1,5 @@
 import {
+  "moonrockz/eventing-site/policy",
   "moonrockz/telescope/model",
   "moonrockz/telescope/host",
   "moonbitlang/async",
