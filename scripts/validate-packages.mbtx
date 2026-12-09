@@ -21,7 +21,7 @@ import {
 
 ///|
 /// Directories whose children are workspace members.
-let member_roots : Array[String] = ["pkgs", "apps", "cmd"]
+let member_roots : Array[String] = ["pkgs", "apps", "cmd", "bindings"]
 
 ///|
 /// Parse the active members out of `moon.work`, without a leading `./`.
@@ -95,6 +95,18 @@ fn imported_modules(mod_text : String) -> Array[String] {
 }
 
 ///|
+/// Whether `moon.mod` declares top-level `private = true`.
+fn is_private_module(mod_text : String) -> Bool {
+  for raw in mod_text.split("\n") {
+    let line = raw.trim(chars=" \t\r").to_owned()
+    if line == "private = true" {
+      return true
+    }
+  }
+  false
+}
+
+///|
 /// Validate module dependency boundary rules for `moon.mod` at `path` ("." for root).
 fn validate_module_deps(path : String, mod_text : String) -> Array[String] {
   let problems = []
@@ -111,6 +123,15 @@ fn validate_module_deps(path : String, mod_text : String) -> Array[String] {
   }
   if path == "pkgs/eventing" && !imports.is_empty() {
     problems.push("pkgs/eventing/moon.mod must keep zero external dependencies")
+  }
+  if path.has_prefix("bindings/") && !is_private_module(mod_text) {
+    problems.push("\{label} under bindings/ must set private = true")
+  }
+  if path.has_prefix("pkgs/") &&
+    imports.contains("moonrockz/eventing-js-bridge") {
+    problems.push(
+      "\{label} may not import private bridge moonrockz/eventing-js-bridge",
+    )
   }
   problems
 }
@@ -205,5 +226,25 @@ test "validate_module_deps restricts site dependencies to apps/site and keeps co
       "pkgs/eventing", "name = \"moonrockz/eventing\"\nimport {\n  \"moonbitlang/async@0.22.11\",\n}\n",
     ),
     ["pkgs/eventing/moon.mod must keep zero external dependencies"],
+  )
+  assert_eq(
+    validate_module_deps(
+      "bindings/js", "name = \"moonrockz/eventing-js-bridge\"\nversion = \"0.4.0\"\n",
+    ),
+    ["bindings/js/moon.mod under bindings/ must set private = true"],
+  )
+  assert_eq(
+    validate_module_deps(
+      "bindings/js", "name = \"moonrockz/eventing-js-bridge\"\nprivate = true\nversion = \"0.4.0\"\n",
+    ),
+    [],
+  )
+  assert_eq(
+    validate_module_deps(
+      "pkgs/eventing-jsonl", "name = \"moonrockz/eventing-jsonl\"\nimport {\n  \"moonrockz/eventing-js-bridge@0.4.0\",\n}\n",
+    ),
+    [
+      "pkgs/eventing-jsonl/moon.mod may not import private bridge moonrockz/eventing-js-bridge",
+    ],
   )
 }

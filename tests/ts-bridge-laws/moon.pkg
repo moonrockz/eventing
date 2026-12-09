@@ -1,0 +1,5 @@
+// Four-target wire codec and golden-vector laws for moonrockz/eventing-js-bridge/wire.
+import {
+  "moonrockz/eventing",
+  "moonrockz/eventing-js-bridge/wire",
+} for "test"

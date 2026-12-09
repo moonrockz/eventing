@@ -1,0 +1,13 @@
+import {
+  "moonrockz/eventing",
+  "moonrockz/eventing/memory",
+  "moonrockz/eventing-js-bridge/wire",
+}
+
+supported_targets = "js"
+
+pkgtype(kind: "foreign_library")
+
+options(
+  link: { "js": { "format": "esm" } },
+)

@@ -5,6 +5,7 @@ members = [
   "./pkgs/eventing-postgres",
   "./pkgs/eventing-jsonl",
   "./pkgs/eventing-indexeddb",
+  "./bindings/js",
   "./apps/site",
   "./tests",
 ]
