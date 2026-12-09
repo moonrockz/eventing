@@ -8,6 +8,7 @@
   ],
   "devDependencies": {
     "@moonrockz/eventing": "workspace:*",
+    "@moonrockz/eventing-indexeddb": "workspace:*",
     "@sqlite.org/sqlite-wasm": "3.54.1-build1",
     "@types/node": "22.15.3",
     "fake-indexeddb": "6.2.9",

@@ -1,0 +1,4 @@
+import {
+  "moonrockz/eventing-indexeddb/core" @idb_core,
+  "moonrockz/eventing-js-bridge/wire",
+}

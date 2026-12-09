@@ -79,7 +79,7 @@ export function cloneAndFreezeJson(
         });
       }
       seen.add(v);
-      const out: Record<string, JsonValue> = Object.create(null);
+      const out: Record<string, JsonValue> = {};
       for (const [k, child] of Object.entries(v as Record<string, unknown>)) {
         const walked = walk(child, `${path}.${k}`);
         if (Result.isErr(walked)) {

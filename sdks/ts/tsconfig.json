@@ -2,6 +2,7 @@
   "files": [],
   "references": [
     { "path": "./packages/eventing" },
+    { "path": "./packages/eventing-indexeddb" },
     { "path": "./tests" }
   ]
 }

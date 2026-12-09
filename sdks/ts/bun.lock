@@ -6,6 +6,7 @@
       "name": "@moonrockz/eventing-ts-workspace",
       "devDependencies": {
         "@moonrockz/eventing": "workspace:*",
+        "@moonrockz/eventing-indexeddb": "workspace:*",
         "@sqlite.org/sqlite-wasm": "3.54.1-build1",
         "@types/node": "22.15.3",
         "fake-indexeddb": "6.2.9",
@@ -17,9 +18,21 @@
       "name": "@moonrockz/eventing",
       "version": "0.4.0",
     },
+    "packages/eventing-indexeddb": {
+      "name": "@moonrockz/eventing-indexeddb",
+      "version": "0.4.0",
+      "devDependencies": {
+        "@moonrockz/eventing": "workspace:*",
+      },
+      "peerDependencies": {
+        "@moonrockz/eventing": "0.4.0",
+      },
+    },
   },
   "packages": {
     "@moonrockz/eventing": ["@moonrockz/eventing@workspace:packages/eventing"],
+
+    "@moonrockz/eventing-indexeddb": ["@moonrockz/eventing-indexeddb@workspace:packages/eventing-indexeddb"],
 
     "@sqlite.org/sqlite-wasm": ["@sqlite.org/sqlite-wasm@3.54.1-build1", "", {}, "sha512-foW427VBLJ3G87bsnvQTZCc9zYe0Fq1wH0pz1I6BlKLKXcArIAyTkHtq0iT2llmhcMQt9T/p6l5PpQQh+6O8uQ=="],
 

@@ -1,0 +1,16 @@
+import {
+  "moonbitlang/async/js_async",
+  "moonrockz/eventing",
+  "moonrockz/eventing-indexeddb" @idb,
+  "moonrockz/eventing-indexeddb/core" @idb_core,
+  "moonrockz/eventing-js-bridge/indexeddb_wire" @idb_wire,
+  "moonrockz/eventing-js-bridge/wire",
+}
+
+supported_targets = "js"
+
+pkgtype(kind: "foreign_library")
+
+options(
+  link: { "js": { "format": "esm" } },
+)
