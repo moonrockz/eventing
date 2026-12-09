@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the private MoonBit native C-ABI foreign-library bridge module (`bindings/native/`, `moonrockz/eventing-native-bridge`) that exposes `moonrockz/eventing`, `moonrockz/eventing-jsonl`, `moonrockz/eventing-sqlite`, and `moonrockz/eventing-postgres` to JVM (JDK 22+ Panama FFM) and Scala Native 0.5 hosts through a single unified native artifact, a dedicated single-threaded MoonBit async runtime actor, a zero-upcall event-queue C ABI, and versioned externally tagged camelCase wire envelopes while keeping `pkgs/eventing/` zero-dependency and four-target.
+Defines the private MoonBit native C-ABI foreign-library bridge module (`bindings/native/`, `moonrockz/eventing-native-bridge`) that exposes `moonrockz/eventing`, `moonrockz/eventing-jsonl`, `moonrockz/eventing-sqlite`, and `moonrockz/eventing-postgres` to JVM (JDK 22+ Panama FFM) and Scala Native 0.5 hosts through a unified symbol-filtered native library, a dedicated single-threaded MoonBit runtime actor, per-session zero-upcall event queues, unified non-blocking inline projections, and versioned externally tagged wire envelopes.
 
 ## ADDED Requirements
 
@@ -17,38 +17,41 @@ The repository SHALL include a private MoonBit workspace module `bindings/native
 - **WHEN** `scripts/release.mbtx` and `scripts/publish.mbtx` enumerate public MoonBit modules
 - **THEN** `moonrockz/eventing-native-bridge` is excluded from the mooncakes publication list
 
-### Requirement: Four-target PostgreSQL wire codecs and canonical golden wire vectors
-`bindings/native/postgres_wire/` SHALL compile and test on all four targets (`wasm`, `wasm-gc`, `js`, `native`), SHALL reuse `moonrockz/eventing-js-bridge/wire` externally tagged camelCase JSON encoding (`{"variant": {}}` for unit variants; `{"ok": null}` for unit success), and SHALL encode and decode all PostgreSQL config, query, parameter, notification, gap-policy, lease, and error types with canonical golden vectors in `bindings/js/wire/vectors.json` and `vectors_data.mbt`.
+### Requirement: Four-target PostgreSQL wire codecs, native root mappers, and golden wire vectors
+`bindings/native/postgres_wire/` SHALL compile and test on all four targets (`wasm`, `wasm-gc`, `js`, `native`), importing only four-target packages (`wire`, `eventing-postgres/sql`, `moondb`, `json`). It SHALL encode all `@sql` types, `@moondb` rows/values, and pure DTOs for root PostgreSQL types in externally tagged camelCase JSON (`{"variant": {}}`; `{"ok": null}`), while `bindings/native/bridge/` maps root `+native+wasm` types to those DTOs.
 
 #### Scenario: PostgreSQL golden wire vectors round-trip identically across four MoonBit targets and Scala
-- **WHEN** four-target property tests in `tests/scala-bridge-laws/` and Scala wire tests across JVM, Scala.js, and Scala Native validate the `"postgres"` and core sections of `bindings/js/wire/vectors.json`
-- **THEN** every externally tagged PostgreSQL config, parameter, notification, gap status, and error value encodes and decodes identically with `wireVersion == 1`
+- **WHEN** four-target QuickCheck property tests in `tests/scala-bridge-laws/` and Scala wire tests across JVM, Scala.js, and Scala Native validate every vector in `bindings/js/wire/vectors.json` (including its canonical `"postgres"` section synced to `vectors_data.mbt`)
+- **THEN** every committed PostgreSQL (`LeaseAcquisitionDto`, `NotificationPollResultDto`, `GapCatchUpSummaryDto`, `PgCoordinatorErrorDto`, `PgListenerErrorDto`, `@sql` config/query/notification/gap types, and `@moondb` values) and core vector decodes and re-encodes with canonical structural and wire equality at `wireVersion == 1`
 
 ### Requirement: Single unified native library with filtered symbol exports
-`bindings/native/bridge/` SHALL build one unified `native`-only `foreign_library` static archive (`libeventing_native.a` for Scala Native) and one position-independent shared library (`libeventing_native.{so,dylib,dll}` for JVM Panama FFM) combining core, JSONL, SQLite, and PostgreSQL adapters. Shared-library linking SHALL export only the `eventing_native_*` C-ABI symbols and SHALL hide internal MoonBit, mimalloc, and vendored SQLite symbols.
+`bindings/native/bridge/` SHALL build one unified `native`-only `foreign_library` static archive (`libeventing_native.a` under `static/<os>-<arch>/`) and one shared library (`libeventing_native.{so,dylib,dll}` under `shared/<os>-<arch>/`) combining core, JSONL, SQLite, and PostgreSQL adapters. Shared-library linking on all platforms and static-archive localization on Linux and macOS SHALL export only `eventing_native_*` symbols.
 
-#### Scenario: Shared and static native artifacts link cleanly with minimal OS dependencies
-- **WHEN** `bindings/native/bridge/` builds in release mode for the host platform
-- **THEN** `libeventing_native.a` links statically into a Scala Native binary without duplicate `moonbit_init` symbols, and `libeventing_native.{so,dylib,dll}` loads via JDK Panama FFM exporting only `eventing_native_*` symbols and requiring no external SQLite or OpenSSL link-time dependencies
+#### Scenario: Shared and static native artifacts link cleanly with isolated symbols and minimal OS dependencies
+- **WHEN** `bindings/native/bridge/` builds in release mode for a supported platform
+- **THEN** `libeventing_native.a` links statically into a Scala Native binary exporting only `eventing_native_*` (on Linux/macOS) without colliding on `moonbit_init`, `sqlite3_*`, or `mi_*`, and `libeventing_native.{so,dylib,dll}` loads via JDK Panama FFM exporting only `eventing_native_*` symbols and requiring no external SQLite or OpenSSL link-time dependencies
 
-### Requirement: Dedicated single-threaded MoonBit runtime actor with zero-upcall C ABI
-The native C shim SHALL run `moonbit_init()` and the `moonbitlang/async` event loop on one dedicated background OS thread, waking via an OS pipe on request submission and catching every MoonBit error before `run_async_main` can terminate the process. Requests SHALL deep-copy ingress JSON and binary sidecar slices on submit and deliver responses through a mutex-guarded event queue freed deterministically after host copy, with zero foreign-thread managed upcalls.
+### Requirement: Dedicated single-threaded MoonBit runtime actor with ExternalEventLoop and signal hygiene
+The native C shim SHALL run `moonbit_init()` and the `moonbitlang/async` event loop on one dedicated OS thread (minimum 4 MB stack) driven via `@async.set_external_event_loop` over a cross-platform mutex and condition variable. Before starting the loop, it SHALL call `@signal.set_global_cancellation_signals([])` and install a non-panicking `@async.set_deadlock_handler`, and every spawned task SHALL catch all MoonBit errors.
 
-#### Scenario: Concurrent multi-threaded host requests execute safely on the single MoonBit runtime thread
-- **WHEN** multiple JVM or Scala Native threads concurrently submit JSONL, SQLite, and PostgreSQL operations with binary payloads and immediately free caller buffers after submit returns
-- **THEN** every request completes asynchronously with intact payload bytes and zero non-atomic reference-count corruption, zero GC safepoint deadlocks, and zero uncaught process exits
+#### Scenario: Host signals remain intact and requests run safely on the single MoonBit thread
+- **WHEN** multiple host threads concurrently submit JSONL, SQLite, PostgreSQL, and `OP_CORE_VALIDATE_PRIMITIVE` operations and a host JVM process receives `SIGTERM`
+- **THEN** all operations complete asynchronously with zero non-atomic reference-count corruption and zero uncaught MoonBit exits, and `SIGTERM` executes normal host shutdown hooks instead of being hijacked by MoonBit
 
-#### Scenario: Invalid handle IDs, wrong handle kinds, and closed handles return structured errors
-- **WHEN** a native host submits an operation with an unknown handle ID, a handle belonging to another adapter kind, or a closed handle
-- **THEN** the bridge returns an externally tagged `{"err": {"storageError": {"reason": ...}}}` reply without dereferencing invalid state
+### Requirement: Per-session zero-upcall event-queue C ABI and bridge error envelopes
+Each host runtime SHALL open an isolated session (`eventing_native_open_session` / `eventing_native_close_session`) owning its own outbound event queue and handles. `eventing_native_submit` SHALL deep-copy ingress JSON and binary sidecars before returning, deliver responses via `eventing_native_next_event` freed by `eventing_native_event_free` with zero foreign-thread managed upcalls, and report bridge faults in a distinct `{"bridgeErr": ...}` envelope.
 
-### Requirement: Deadlock-free SQLite synchronous and PostgreSQL asynchronous inline projections
-The native bridge SHALL route SQLite inline projection callbacks through a nested synchronous `TxOp` command channel serviced on the paused MoonBit transaction coroutine while enforcing re-entrancy and stale-`tx` guards. The native bridge SHALL route PostgreSQL inline projection and `withTransaction` callbacks through non-blocking coroutine suspension so async `PgTx` calls execute concurrently on the event loop until host completion resumes commit or rollback.
+#### Scenario: Multi-session isolation, deterministic cleanup, and invalid handle handling
+- **WHEN** two sessions submit requests with binary payloads and immediately free caller buffers, one session sends an unknown, cross-session, wrong-kind, or closed handle, and a session closes
+- **THEN** each session receives only its own replies with intact payload bytes, invalid handles return `{"bridgeErr": {"code": ..., "reason": ...}}` separate from domain `{"err": ...}`, and `eventing_native_close_session` releases session handles and wakes blocked waiters with `EVENTING_EVENT_SHUTDOWN`
 
-#### Scenario: SQLite inline projection executes nested transaction queries and rolls back on failure
-- **WHEN** a Scala JVM or Scala Native caller appends events to `SqliteEventStore` with an inline projection that runs `tx.execute` and `tx.query`, and another append runs a projection that fails or throws
-- **THEN** the first append commits events and projection rows atomically, and the second append rolls back cleanly, invalidates `tx`, releases the SQLite gate, and leaves subsequent calls usable
+### Requirement: Unified non-blocking inline projection protocol for SQLite and PostgreSQL
+The native bridge SHALL route both SQLite (`SqliteInlineProjection::apply`) and PostgreSQL (`PgInlineProjection::apply`, `PgEventStore::with_transaction`) callbacks through per-transaction `@async.Queue` coroutine suspension bounded by a configurable callback timeout. Transaction operations (`OP_SQLITE_TX_*` and `OP_PG_TX_*`) SHALL execute sequentially in FIFO order on the suspended coroutine without blocking the MoonBit event loop for other stores.
 
-#### Scenario: PostgreSQL inline projection executes async PgTx operations without deadlocking the event loop
-- **WHEN** a Scala JVM or Scala Native caller appends events to `PgEventStore` with an async `PgInlineProjection` that calls `tx.execute`, `tx.query`, and `tx.saveCheckpoint` while another query runs concurrently on `PgPool`
-- **THEN** the concurrent query completes without stalling, the inline projection commits atomically with the events on `Right(())`, and a `Left` or failed `Future` rolls back both events and projection rows
+#### Scenario: SQLite inline projection executes nested transaction queries without stalling other stores and rolls back on failure
+- **WHEN** a Scala JVM or Scala Native caller appends events to `SqliteEventStore` with an inline projection running `tx.execute` and `tx.query` while another database or adapter runs concurrently, and another append runs a projection that fails, throws, or exceeds the callback timeout
+- **THEN** concurrent operations on other stores proceed without stalling, the first append commits events and projection rows atomically, and the failing, throwing, or timed-out append rolls back cleanly, invalidates `tx`, releases `SqliteDatabase.gate`, and leaves subsequent calls usable
+
+#### Scenario: PostgreSQL inline projection serializes concurrent PgTx calls without deadlocking the event loop
+- **WHEN** a Scala JVM or Scala Native caller appends events to `PgEventStore` with an async `PgInlineProjection` issuing concurrent `tx.execute`, `tx.query`, `tx.queryOne`, and `tx.saveCheckpoint` calls while another query runs on `PgPool`, and another projection fails or exceeds the callback timeout
+- **THEN** `PgTx` operations execute sequentially in FIFO order on the transaction connection without protocol desynchronization, concurrent `PgPool` queries complete without stalling, `Right(())` commits atomically, and a `Left`, failed `Future`, or callback timeout rolls back and returns the connection cleanly to `PgPool`
