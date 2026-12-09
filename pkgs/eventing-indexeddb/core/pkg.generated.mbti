@@ -284,7 +284,7 @@ pub struct IndexedDbEngine[B] {
 pub fn[B] IndexedDbEngine::IndexedDbEngine(backend~ : B, config~ : IndexedDbConfig) -> Self[B]
 pub fn[B] IndexedDbEngine::backend(Self[B]) -> B
 pub fn[B] IndexedDbEngine::checkpoint_store(Self[B]) -> IndexedDbCheckpointStore[B]
-pub async fn[B : IdbBackend] IndexedDbEngine::close(Self[B]) -> Unit
+pub fn[B : IdbBackend] IndexedDbEngine::close(Self[B]) -> Unit
 pub fn[B : IdbBackend] IndexedDbEngine::close_reason(Self[B]) -> IndexedDbCloseReason?
 pub fn[B] IndexedDbEngine::config(Self[B]) -> IndexedDbConfig
 pub fn[B] IndexedDbEngine::event_store(Self[B]) -> IndexedDbEventStore[B]
@@ -355,7 +355,7 @@ pub(open) trait IdbBackend {
   async fn run_tx(Self, stores~ : ReadOnlyArray[String], mode~ : IdbTxMode, start~ : () -> IdbTxStep) -> Unit raise @eventing.EventStoreError
   fn is_closed(Self) -> Bool
   fn close_reason(Self) -> IndexedDbCloseReason?
-  async fn close(Self) -> Unit
+  fn close(Self) -> Unit
 }
 
 pub(open) trait IndexedDbInlineProjection {

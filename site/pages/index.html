@@ -4,7 +4,7 @@
     <div class="ev-intro">
       <p class="ev-eyebrow">Moonrockz · MoonBit ecosystem</p>
       <h1 id="landing-title">Eventing.<br><em>Pure core. Durable stores.</em></h1>
-      <p class="ev-lead">Model decisions, views and reactors as pure MoonBit values with zero external dependencies, then persist streams on memory, SQLite, PostgreSQL or append-only JSONL.</p>
+      <p class="ev-lead">Model decisions, views and reactors as pure MoonBit values with zero external dependencies, then persist streams on memory, SQLite, PostgreSQL, append-only JSONL or browser IndexedDB.</p>
       <div class="ev-actions">
         <a class="ev-button ev-primary" href="/docs/">Read the docs <span aria-hidden="true">→</span></a>
         <!-- The native compatibility adapter resolves this to the active tree's /api/. -->
@@ -18,7 +18,7 @@
       <div class="ev-install">
         <p>Add the pure core to your MoonBit module</p>
         <div class="code-block"><pre><code>moon add moonrockz/eventing</code></pre></div>
-        <p class="ev-install-note">Pair with opt-in storage adapters: <code>eventing-sqlite</code>, <code>eventing-postgres</code> or <code>eventing-jsonl</code>.</p>
+        <p class="ev-install-note">Pair with opt-in storage adapters: <code>eventing-sqlite</code>, <code>eventing-postgres</code>, <code>eventing-jsonl</code> or <code>eventing-indexeddb</code>.</p>
       </div>
     </div>
     <div class="ev-art">
@@ -47,7 +47,7 @@
       <a class="ev-card" href="/docs/guides/storage-adapters/">
         <span class="ev-card-label">Guide · 03</span>
         <h3>Storage adapters</h3>
-        <p>Compare InMemory, SQLite, PostgreSQL and JSONL backends across target matrices, locking semantics, inline projections and conformance.</p>
+        <p>Compare InMemory, SQLite, PostgreSQL, JSONL and IndexedDB backends across target matrices, locking semantics, inline projections and conformance.</p>
         <span class="ev-card-link">Storage guide <span aria-hidden="true">→</span></span>
       </a>
     </div>
@@ -57,7 +57,7 @@
     <p class="ev-eyebrow">Composable modules</p>
     <h2 id="modules-title">Bring only the storage you need.</h2>
     <p class="ev-section-lead">Every storage adapter passes the same shared Phase 1 EventStore conformance suite while keeping the core module zero-dependency.</p>
-    <div class="ev-modules ev-modules-4">
+    <div class="ev-modules">
       <a class="ev-card" href="/docs/packages/eventing/">
         <span class="ev-card-label">moonrockz/eventing</span>
         <h3>Core &amp; Testing</h3>
@@ -81,6 +81,12 @@
         <h3>JSONL Adapter</h3>
         <p>Human- and git-readable append-only SingleLog and PerStream JSONL stores with zero C stubs, cross-process locking and atomic torn-tail recovery on native, wasm and js.</p>
         <span class="ev-card-link">JSONL guide <span aria-hidden="true">→</span></span>
+      </a>
+      <a class="ev-card" href="/docs/packages/eventing-indexeddb/">
+        <span class="ev-card-label">moonrockz/eventing-indexeddb</span>
+        <h3>IndexedDB Adapter</h3>
+        <p>Browser-native IndexedDB on js with a four-target pure transaction engine, lossless 64-bit keys, sequential inline projections and BroadcastChannel tab sync.</p>
+        <span class="ev-card-link">IndexedDB guide <span aria-hidden="true">→</span></span>
       </a>
     </div>
   </section>

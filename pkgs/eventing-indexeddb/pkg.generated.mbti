@@ -54,7 +54,7 @@ pub struct IndexedDbStore {
   // private fields
 }
 pub fn IndexedDbStore::checkpoint_store(Self) -> IndexedDbCheckpointStore
-pub async fn IndexedDbStore::close(Self) -> Unit
+pub fn IndexedDbStore::close(Self) -> Unit
 pub fn IndexedDbStore::close_reason(Self) -> @core.IndexedDbCloseReason?
 pub fn IndexedDbStore::config(Self) -> @core.IndexedDbConfig
 pub fn IndexedDbStore::event_store(Self) -> IndexedDbEventStore

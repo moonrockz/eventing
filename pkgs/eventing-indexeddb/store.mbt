@@ -87,7 +87,7 @@ pub fn IndexedDbStore::subscribe(
 ///|
 /// Closes this store and any open `BroadcastChannel` idempotently with
 /// `IndexedDbCloseReason::Explicit`.
-pub async fn IndexedDbStore::close(self : IndexedDbStore) -> Unit {
+pub fn IndexedDbStore::close(self : IndexedDbStore) -> Unit {
   self.notifier.close()
   self.engine.close()
 }

@@ -350,20 +350,18 @@ pub fn run_phase_b_conflict_and_append() -> @js_async.Promise[String] {
 
 ///|
 /// Phase B (Tab B): closes subscriber and store cleanly.
-pub fn close_phase_b_subscriber() -> @js_async.Promise[String] {
-  @js_async.Promise::from_async(async fn() {
-    match phase_b_state.sub {
-      Some(s) => s.unsubscribe()
-      None => ()
-    }
-    phase_b_state.sub = None
-    match phase_b_state.store {
-      Some(st) => st.close()
-      None => ()
-    }
-    phase_b_state.store = None
-    ok_json([])
-  })
+pub fn close_phase_b_subscriber() -> String {
+  match phase_b_state.sub {
+    Some(s) => s.unsubscribe()
+    None => ()
+  }
+  phase_b_state.sub = None
+  match phase_b_state.store {
+    Some(st) => st.close()
+    None => ()
+  }
+  phase_b_state.store = None
+  ok_json([])
 }
 
 ///|
@@ -456,7 +454,7 @@ extern "js" fn js_register_harness(
   start_phase_b_subscriber : (String, String) -> @js_async.Promise[String],
   read_phase_b_notifications : () -> String,
   run_phase_b_conflict_and_append : () -> @js_async.Promise[String],
-  close_phase_b_subscriber : () -> @js_async.Promise[String],
+  close_phase_b_subscriber : () -> String,
 ) -> Unit =
   #|(aWrite, aVerify, bStart, bRead, bConflict, bClose) => {
   #|  globalThis.__eventingHarness = {

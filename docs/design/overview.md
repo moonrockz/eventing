@@ -15,16 +15,18 @@ flowchart TB
   App --> Sqlite[eventing-sqlite]
   App --> Postgres[eventing-postgres]
   App --> Jsonl[eventing-jsonl]
+  App --> IndexedDb[eventing-indexeddb]
   Sqlite --> Core
   Postgres --> Core
   Jsonl --> Core
+  IndexedDb --> Core
 ```
 
 ## Workspace layers
 
 ```layers
 Applications | DeciderRunner, CatchUpRunner, inline projections and user hosts
-Storage Adapters | eventing-sqlite, eventing-postgres and eventing-jsonl (target-gated I/O)
+Storage Adapters | eventing-sqlite, eventing-postgres, eventing-jsonl and eventing-indexeddb (target-gated I/O)
 Pure Core | moonrockz/eventing primitives, Decider, View, Reactor, Codec, Upcaster and contracts
 Verification | QuickCheck property laws, shared EventStore conformance and Gherkin acceptance suites
 ```
@@ -54,8 +56,8 @@ time, global mutable state or ambient I/O.
 
 ### Shared conformance across adapters
 
-Opt-in storage adapters isolate their pure SQL or JSONL format engines into
-four-target subpackages (`eventing-postgres/sql`, `eventing-jsonl/core`) while
-target-gating driver I/O at the module root. Every adapter verifies behavioral
+Opt-in storage adapters isolate their pure SQL, JSONL, or IndexedDB transaction engines into
+four-target subpackages (`eventing-postgres/sql`, `eventing-jsonl/core`, `eventing-indexeddb/core`)
+while target-gating driver I/O at the module root. Every adapter verifies behavioral
 equivalence against the shared conformance suite in
 `tests/event-store-conformance`.

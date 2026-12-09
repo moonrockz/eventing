@@ -83,7 +83,7 @@ try {
   const cardLinks = await page
     .locator('.ev-card')
     .evaluateAll((links) => links.map((link) => link.getAttribute('href')!));
-  for (const name of ['eventing', 'eventing-sqlite', 'eventing-postgres', 'eventing-jsonl']) {
+  for (const name of ['eventing', 'eventing-sqlite', 'eventing-postgres', 'eventing-jsonl', 'eventing-indexeddb']) {
     check(cardLinks.includes(base + 'docs/packages/' + name + '/'), 'landing links to ' + name);
   }
   for (const name of ['getting-started', 'deciders-and-projections', 'storage-adapters']) {
@@ -305,7 +305,7 @@ try {
   await plainPage.goto(site);
   check((await plainPage.locator('#landing-title').count()) === 1, 'without JavaScript the landing content shows');
   check((await plainPage.locator('.ev-art img').count()) === 1, 'without JavaScript the mascot shows');
-  check((await plainPage.locator('.ev-card').count()) === 7, 'without JavaScript the cards show');
+  check((await plainPage.locator('.ev-card').count()) === 8, 'without JavaScript the cards show');
   check(
     (await plainPage.locator('.ev-install pre code').innerText()) === installation,
     'without JavaScript installation text shows',

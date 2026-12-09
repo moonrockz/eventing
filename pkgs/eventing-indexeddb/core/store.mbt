@@ -58,7 +58,7 @@ pub fn[B : IdbBackend] IndexedDbEngine::close_reason(
 
 ///|
 /// Closes the underlying backend idempotently.
-pub async fn[B : IdbBackend] IndexedDbEngine::close(
+pub fn[B : IdbBackend] IndexedDbEngine::close(
   self : IndexedDbEngine[B],
 ) -> Unit {
   self.backend.close()

@@ -175,5 +175,5 @@ pub(open) trait IdbBackend {
   fn close_reason(Self) -> IndexedDbCloseReason?
 
   /// Close this backend idempotently with `IndexedDbCloseReason::Explicit`.
-  async fn close(Self) -> Unit
+  fn close(Self) -> Unit
 }
