@@ -77,6 +77,25 @@ jobs:
           test -f "$engine_dist/node.mjs"
           test -f "$engine_dist/sqlite3.wasm"
           echo "MOONSQLITE_ENGINE=$engine_dist" >> "$GITHUB_ENV"
+      - name: Cache fake-indexeddb for JS tests
+        if: matrix.target == 'js'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/eventing/fake-indexeddb/6.2.9
+          key: fake-indexeddb-6.2.9-${{ runner.os }}
+      - name: Install fake-indexeddb and export EVENTING_FAKE_IDB
+        if: matrix.target == 'js'
+        run: |
+          set -euo pipefail
+          fake_root="$HOME/.cache/eventing/fake-indexeddb/6.2.9"
+          fake_pkg="$fake_root/node_modules/fake-indexeddb"
+          if [ ! -f "$fake_pkg/build/esm/index.js" ]; then
+            mkdir -p "$fake_root"
+            mise exec -- npm install --prefix "$fake_root" \
+              --no-save --no-audit --no-fund fake-indexeddb@6.2.9
+          fi
+          test -f "$fake_pkg/build/esm/index.js"
+          echo "EVENTING_FAKE_IDB=$fake_pkg" >> "$GITHUB_ENV"
       - run: mise run test -- ${{ matrix.target }}
 
   windows:
@@ -121,6 +140,23 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - run: mise run test:docker
 
+  test-indexeddb-browser:
+    name: Test IndexedDB (Chromium)
+    runs-on: ubuntu-latest
+    needs: [lint]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: site-playwright-${{ runner.os }}-${{ hashFiles('apps/site/bun.lock') }}
+      - run: mise run test:indexeddb:browser
+
   site:
     name: Site
     needs: [lint]
@@ -133,7 +169,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: always()
-    needs: [lint, build, test, windows, test-scripts, test-docker, site]
+    needs: [lint, build, test, windows, test-scripts, test-docker, test-indexeddb-browser, site]
     steps:
       - name: Require every job to succeed
         env:

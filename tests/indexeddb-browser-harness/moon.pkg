@@ -1,0 +1,18 @@
+// Target gate: Browser ESM harness for real Chromium Playwright verification targets js only.
+// Built via `moon build --target js` by `scripts/test-indexeddb-browser.mbtx`; contains no
+// `_test.mbt` files so `mise run test` does not execute browser-only code in Node.
+import {
+  "moonbitlang/async/js_async",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "moonrockz/eventing",
+  "moonrockz/eventing-indexeddb" @indexeddb,
+}
+
+supported_targets = "js"
+
+pkgtype(kind: "executable")
+
+options(
+  link: { "js": { "format": "esm" } },
+)

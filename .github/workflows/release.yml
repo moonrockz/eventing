@@ -59,6 +59,23 @@ jobs:
           test -f "$engine_dist/node.mjs"
           test -f "$engine_dist/sqlite3.wasm"
           echo "MOONSQLITE_ENGINE=$engine_dist" >> "$GITHUB_ENV"
+      - name: Cache fake-indexeddb for JS tests
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/eventing/fake-indexeddb/6.2.9
+          key: fake-indexeddb-6.2.9-${{ runner.os }}
+      - name: Install fake-indexeddb and export EVENTING_FAKE_IDB
+        run: |
+          set -euo pipefail
+          fake_root="$HOME/.cache/eventing/fake-indexeddb/6.2.9"
+          fake_pkg="$fake_root/node_modules/fake-indexeddb"
+          if [ ! -f "$fake_pkg/build/esm/index.js" ]; then
+            mkdir -p "$fake_root"
+            mise exec -- npm install --prefix "$fake_root" \
+              --no-save --no-audit --no-fund fake-indexeddb@6.2.9
+          fi
+          test -f "$fake_pkg/build/esm/index.js"
+          echo "EVENTING_FAKE_IDB=$fake_pkg" >> "$GITHUB_ENV"
       - run: mise run check
       - run: mise run test:scripts
       - name: Test Docker (native)

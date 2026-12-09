@@ -1,0 +1,85 @@
+----
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/process",
+  "moonbitlang/core/env",
+}
+----
+
+///|
+/// Build the `js` browser ESM harness (`tests/indexeddb-browser-harness`) and run real Chromium
+/// Playwright end-to-end verification for `moonrockz/eventing-indexeddb` (native browser
+/// `indexedDB` reload durability, sequential inline projections & rollback, two-tab
+/// `BroadcastChannel` notifications, and cross-tab `ConcurrencyConflict`).
+///
+/// Usage: `mise run test:indexeddb:browser`
+
+///|
+let harness_pkg_path : String = "tests/indexeddb-browser-harness"
+
+///|
+let harness_bundle_path : String = "_build/js/release/build/moonrockz/eventing-tests/indexeddb-browser-harness/indexeddb-browser-harness.js"
+
+///|
+let playwright_script_path : String = "tests/indexeddb-browser-harness/run-playwright.mjs"
+
+///|
+fn build_harness_args() -> Array[String] {
+  ["build", "--deny-warn", "--target", "js", "--release", harness_pkg_path]
+}
+
+///|
+fn playwright_run_args(bundle_path : String) -> Array[String] {
+  [playwright_script_path, bundle_path]
+}
+
+///|
+async fn run_step(
+  cmd : String,
+  args : Array[String],
+  cwd~ : String = ".",
+) -> Unit {
+  let code = @process.run(cmd, args, cwd~)
+  if code != 0 {
+    let joined = args.join(" ")
+    eprintln("❌ Command failed (\{code}): \{cmd} \{joined}")
+    @env.exit(code)
+  }
+}
+
+///|
+async fn ensure_playwright() -> Unit {
+  if !@fs.exists("apps/site/node_modules/playwright") {
+    println("📦 Installing apps/site Playwright dependencies...")
+    run_step("bun", ["install", "--frozen-lockfile"], cwd="apps/site")
+  }
+  run_step("bunx", ["playwright", "install", "chromium"], cwd="apps/site")
+}
+
+///|
+async fn main {
+  if !@env.args()[1:].is_empty() {
+    eprintln("Usage: test-indexeddb-browser.mbtx")
+    @env.exit(1)
+  }
+  println("🔨 Building IndexedDB browser ESM harness...")
+  run_step("moon", build_harness_args())
+  if !@fs.exists(harness_bundle_path) {
+    eprintln("❌ Built harness bundle not found at \{harness_bundle_path}")
+    @env.exit(1)
+  }
+  ensure_playwright()
+  println("🌐 Running real Chromium IndexedDB Playwright verification...")
+  run_step("node", playwright_run_args(harness_bundle_path))
+}
+
+///|
+test "browser harness build and runner arguments stay canonical" {
+  assert_eq(build_harness_args(), [
+    "build", "--deny-warn", "--target", "js", "--release", "tests/indexeddb-browser-harness",
+  ])
+  assert_eq(playwright_run_args(harness_bundle_path), [
+    "tests/indexeddb-browser-harness/run-playwright.mjs", "_build/js/release/build/moonrockz/eventing-tests/indexeddb-browser-harness/indexeddb-browser-harness.js",
+  ])
+}
