@@ -353,12 +353,34 @@ pub(all) enum IdbProjectionValue {
 }
 
 ///|
-/// Clones an `IdbProjectionValue` defensively so callers cannot alias internal byte buffers.
+fn clone_json(value : Json) -> Json {
+  match value {
+    Array(items) => {
+      let copied : Array[Json] = []
+      for item in items {
+        copied.push(clone_json(item))
+      }
+      Json::array(copied)
+    }
+    Object(entries) => {
+      let copied : Map[String, Json] = Map([])
+      for k, v in entries {
+        copied[k] = clone_json(v)
+      }
+      Json::object(copied)
+    }
+    _ => value
+  }
+}
+
+///|
+/// Clones an `IdbProjectionValue` defensively (deep-copying JSON arrays/objects and bytes)
+/// so callers cannot alias internal state or leak mutations across rollback boundaries.
 pub fn IdbProjectionValue::clone(
   self : IdbProjectionValue,
 ) -> IdbProjectionValue {
   match self {
-    Json(v) => Json(v)
+    Json(v) => Json(clone_json(v))
     Binary(b) => Binary(clone_bytes(b))
   }
 }

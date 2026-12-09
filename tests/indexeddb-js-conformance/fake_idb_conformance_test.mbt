@@ -69,11 +69,18 @@ async test "IndexedDbStore (fake-indexeddb) skips untyped streams during StreamT
   let orders = es.read_all(
     options=@eventing.ReadAllOptions(stream_type=order_type),
   )
+  let after_max = es.read_all(
+    options=@eventing.ReadAllOptions(
+      stream_type=order_type,
+      after_position=@eventing.GlobalPosition(9_223_372_036_854_775_807L),
+    ),
+  )
   @expect.expect_all(s => {
     s.expect(all.length()).to_equal(2)
     s.expect(orders.length()).to_equal(1)
     s.expect(orders[0].event_id()).to_equal(@eventing.EventId("ev-t-1"))
     s.expect(orders[0].data()).to_equal(typed_ev.payload())
+    s.expect(after_max.length()).to_equal(0)
   })
   store.close()
 }

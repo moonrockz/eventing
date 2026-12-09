@@ -854,6 +854,10 @@ async fn[B : IdbBackend] IndexedDbEventStore::read_all_impl(
 ) -> ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]] raise @eventing.EventStoreError {
   let engine = self.engine
   engine.ensure_open()
+  if options.after_position() is Some(pos) &&
+    pos.to_int64() == 9_223_372_036_854_775_807L {
+    return []
+  }
   let limit = options.batch_size().map(bs => bs.to_int())
   let (index, range) : (String?, IdbKeyRange) = match options.stream_type() {
     None =>

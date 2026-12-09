@@ -394,3 +394,94 @@ test "Inline projection targeting undeclared store fails with StorageError and r
     assert_eq(es.stream_version(sid), None)
   })
 }
+
+///|
+test "IdbProjectionValue::clone deep-copies JSON objects and arrays across read_projection and rollback" {
+  let clock = @testing.FakeClock(
+    initial=@eventing.Timestamp(1_700_000_000_000L),
+  )
+  let docs = @core.ObjectStoreName("docs")
+  let config = @core.IndexedDbConfig(
+    database=@core.IndexedDbName("deep-clone-json"),
+    clock=clock.clock(),
+    projection_stores=[@core.ProjectionStoreSpec(docs)],
+  )
+  let backend = @core.InMemoryIdbBackend::open(config)
+  let engine = @core.IndexedDbEngine(backend~, config~)
+  let writer = @core.IndexedDbInlineProjectionFn(
+    keys_to_read=_ => [@core.IdbProjectionKey(store=docs, key="doc-1")],
+    project=(events, snap) => {
+      match snap.get(@core.IdbProjectionKey(store=docs, key="doc-1")) {
+        Some(@core.IdbProjectionValue::Json(Object(obj))) => {
+          obj["mutated"] = Json::boolean(true)
+          raise @eventing.EventStoreError::StorageError(reason="force rollback")
+        }
+        _ =>
+          [
+            @core.IdbProjectionOp::Put(
+              store=docs,
+              key="doc-1",
+              value=@core.IdbProjectionValue::Json(
+                Json::object(
+                  Map([
+                    ("count", Json::number(events.length().to_double())),
+                    ("items", Json::array([Json::string("a")])),
+                  ]),
+                ),
+              ),
+            ),
+          ]
+      }
+    },
+  )
+  let engine = engine.with_inline_projection(writer)
+  let es = engine.event_store()
+  @testing.run_async_now(() => {
+    let sid = @eventing.StreamId("doc-stream")
+    let e1 = @eventing.ProposedEvent(
+      event_id=@eventing.EventId("dc-1"),
+      event_type=@eventing.EventType("Created"),
+      payload=@eventing.Payload::Json(@json.parse("{}")),
+    )
+    let _ = es.append(sid, @eventing.ExpectedVersion::NoStream, [e1])
+    // Mutating returned read_projection JSON object must not alter stored state
+    match engine.read_projection(docs, "doc-1") {
+      Some(@core.IdbProjectionValue::Json(Object(obj))) =>
+        obj["tampered"] = Json::boolean(true)
+      _ => fail("expected JSON object")
+    }
+    // Second append mutates fetched snapshot object then raises -> must roll back cleanly
+    let e2 = @eventing.ProposedEvent(
+      event_id=@eventing.EventId("dc-2"),
+      event_type=@eventing.EventType("Updated"),
+      payload=@eventing.Payload::Json(@json.parse("{}")),
+    )
+    let mut rolled_back = false
+    ignore(
+      es.append(
+        sid,
+        @eventing.ExpectedVersion::Exact(@eventing.StreamVersion(1L)),
+        [e2],
+      ),
+    ) catch {
+      @eventing.EventStoreError::StorageError(reason="force rollback") =>
+        rolled_back = true
+      _ => ()
+    }
+    assert_true(rolled_back)
+    let stored = engine.read_projection(docs, "doc-1")
+    assert_eq(
+      stored,
+      Some(
+        @core.IdbProjectionValue::Json(
+          Json::object(
+            Map([
+              ("count", Json::number(1.0)),
+              ("items", Json::array([Json::string("a")])),
+            ]),
+          ),
+        ),
+      ),
+    )
+  })
+}
