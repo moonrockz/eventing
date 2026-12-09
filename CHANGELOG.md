@@ -7,6 +7,24 @@ is 0.x, a minor release can contain breaking changes.
 <!-- git-cliff: end of header -->
 
 
+## [0.4.0] - 2026-12-09
+
+Adds the opt-in browser / Web Platform IndexedDB adapter `moonrockz/eventing-indexeddb@0.4.0` alongside synced `0.4.0` releases of all workspace modules and the `0.4` versioned documentation site (`site-0.4.tar.gz`):
+
+- **`moonrockz/eventing-indexeddb@0.4.0`** — Browser-native IndexedDB `EventStore`, `CheckpointStore`, and `SnapshotStore` adapter with sequential declarative transactional inline projections and optional same-tab plus cross-tab `BroadcastChannel` notifications, passing the shared Phase 1 `EventStore` conformance suite.
+  - **Pure four-target engine (`moonrockz/eventing-indexeddb/core`, `wasm`, `wasm-gc`, `js`, `native`):** Validated smart-constructor domain types (`IndexedDbName`, `ObjectStoreName`, `IndexedDbSchemaVersion`, `BroadcastChannelName`, `IdbDurability`, `ProjectionStoreSpec`, `IndexedDbConfig` with explicit `Clock`), lossless 8-byte big-endian 64-bit `Int64` keys, externally tagged wire/storage DTOs (`json` / `binary`), pure synchronous `IdbTxStep` transaction state machine, immutable `IndexedDbEngine::with_inline_projection`, open `IdbBackend` port, and deterministic `InMemoryIdbBackend`.
+  - **Browser `js` runtime (`supported_targets = "js"`, `preferred_target = "js"`):** Zero Node.js or `process.env` imports, injectable `IdbEnvironment`, single-callback-chain `IDBTransaction` interpreter (zero mid-transaction `await`s), fail-closed `onupgradeneeded` `schema_format_version` guard, post-open drift checks, `BroadcastChannel` local fan-out + `unref()` + untrusted message parsing + `database` filtering, and `Explicit` / `VersionChange` / `Abnormal` close lifecycle verified on both `fake-indexeddb` and real headless Chromium Playwright E2E tests.
+- **`moonrockz/eventing@0.4.0`**, **`moonrockz/eventing-sqlite@0.4.0`**, **`moonrockz/eventing-postgres@0.4.0`**, and **`moonrockz/eventing-jsonl@0.4.0`** — Version-aligned workspace release preserving zero external dependencies on `moonrockz/eventing`, plus updated Telescope docs and API pages covering all five published modules.
+
+### 🚀 Features
+
+- *(indexeddb)* Add moonrockz/eventing-indexeddb browser event store adapter ([#28](https://github.com/moonrockz/eventing/pull/28)) by @DamianReeves
+
+**Full changelog**: https://github.com/moonrockz/eventing/compare/v0.3.0...v0.4.0
+
+
+
+
 ## [0.3.0] - 2026-12-09
 
 Launches the official versioned documentation and landing site for Eventing for MoonBit at [moonrockz.github.io/eventing](https://moonrockz.github.io/eventing/), alongside synced `0.3.0` releases of all four workspace modules:
