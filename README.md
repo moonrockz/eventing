@@ -4,7 +4,7 @@ Pure functional Event Sourcing, Decider, View, Reactor, and EventStore primitive
 [MoonBit](https://docs.moonbitlang.com), designed for strict domain modeling, deterministic testing,
 and multi-target portability.
 
-> **Status:** `v0.2.0` — Phases 1, 2, and 3 plus the append-only JSONL adapter are implemented and
+> **Status:** `v0.3.0` — Phases 1, 2, and 3 plus the append-only JSONL adapter are implemented and
 > verified across the workspace (`moonrockz/eventing`, `moonrockz/eventing-sqlite`,
 > `moonrockz/eventing-postgres`, and `moonrockz/eventing-jsonl`). Read the documentation at
 > [moonrockz.github.io/eventing](https://moonrockz.github.io/eventing/). Work is tracked through
@@ -13,10 +13,10 @@ and multi-target portability.
 ## Installation
 
 ```shell
-moon add moonrockz/eventing@0.2.0           # Zero-dependency 4-target functional core
-moon add moonrockz/eventing-sqlite@0.2.0    # Optional embedded SQLite adapter (+native+js)
-moon add moonrockz/eventing-postgres@0.2.0  # Optional PostgreSQL adapter (+native+wasm; pure 4-target sql/)
-moon add moonrockz/eventing-jsonl@0.2.0     # Optional append-only JSONL adapter (+native+wasm+js; pure 4-target core/)
+moon add moonrockz/eventing@0.3.0           # Zero-dependency 4-target functional core
+moon add moonrockz/eventing-sqlite@0.3.0    # Optional embedded SQLite adapter (+native+js)
+moon add moonrockz/eventing-postgres@0.3.0  # Optional PostgreSQL adapter (+native+wasm; pure 4-target sql/)
+moon add moonrockz/eventing-jsonl@0.3.0     # Optional append-only JSONL adapter (+native+wasm+js; pure 4-target core/)
 ```
 
 ## Vision
