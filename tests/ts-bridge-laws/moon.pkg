@@ -1,0 +1,13 @@
+// Four-target property-based wire codec and golden-vector laws for moonrockz/eventing-js-bridge.
+import {
+  "moonbitlang/core/int",
+  "moonbitlang/core/int64",
+  "moonbitlang/core/quickcheck",
+  "moonrockz/eventing",
+  "moonrockz/eventing-indexeddb/core" @idb_core,
+  "moonrockz/eventing-jsonl/core" @jsonl_core,
+  "moonrockz/eventing-js-bridge/indexeddb_wire" @idb_wire,
+  "moonrockz/eventing-js-bridge/jsonl_wire",
+  "moonrockz/eventing-js-bridge/wire",
+  "moonrockz/expect",
+} for "test"

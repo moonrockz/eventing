@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Build MoonBit JS bridges and compile all @moonrockz/* TypeScript SDK packages"
+set -euo pipefail
+export PATH="$(mise where http:moonbit)/bin:$PATH"
+exec moonx scripts/toolchain.mbtx scripts/ts.mbtx build "$@"

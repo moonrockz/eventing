@@ -1,0 +1,39 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing-js-bridge/indexeddb_wire"
+
+import {
+  "moonbitlang/core/json",
+  "moonrockz/eventing-indexeddb/core",
+  "moonrockz/eventing-js-bridge/wire",
+}
+
+// Values
+pub fn decode_durability(@json.Json) -> @core.IdbDurability raise @wire.WireDecodeError
+
+pub fn decode_projection_key(@json.Json) -> @core.IdbProjectionKey raise @wire.WireDecodeError
+
+pub fn decode_projection_op(@json.Json, @wire.BlobTable) -> @core.IdbProjectionOp raise @wire.WireDecodeError
+
+pub fn decode_projection_value(@json.Json, @wire.BlobTable) -> @core.IdbProjectionValue raise @wire.WireDecodeError
+
+pub fn encode_close_reason(@core.IndexedDbCloseReason) -> @json.Json
+
+pub fn encode_commit_notification(@core.CommitNotification) -> @json.Json
+
+pub fn encode_config_error(@core.IndexedDbConfigError) -> @json.Json
+
+pub fn encode_durability(@core.IdbDurability) -> @json.Json
+
+pub fn encode_open_error(@core.IndexedDbOpenError) -> @json.Json
+
+pub fn encode_projection_op(@core.IdbProjectionOp, @wire.BlobTable) -> @json.Json
+
+pub fn encode_projection_value(@core.IdbProjectionValue, @wire.BlobTable) -> @json.Json
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

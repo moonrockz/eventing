@@ -1,0 +1,45 @@
+{
+  "name": "@moonrockz/eventing-indexeddb",
+  "version": "0.4.0",
+  "description": "Browser and Web Platform IndexedDB EventStore, CheckpointStore, SnapshotStore, inline projections, and BroadcastChannel tab sync for @moonrockz/eventing",
+  "type": "module",
+  "sideEffects": false,
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/moonrockz/eventing.git",
+    "directory": "sdks/ts/packages/eventing-indexeddb"
+  },
+  "homepage": "https://moonrockz.github.io/eventing/",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "peerDependencies": {
+    "@moonrockz/eventing": "0.4.0"
+  },
+  "devDependencies": {
+    "@moonrockz/eventing": "workspace:*"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./bridge": {
+      "types": "./dist/bridge/index.d.ts",
+      "import": "./dist/bridge/index.js"
+    }
+  },
+  "keywords": [
+    "event-sourcing",
+    "indexeddb",
+    "browser",
+    "event-store",
+    "moonbit"
+  ]
+}

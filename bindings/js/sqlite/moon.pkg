@@ -1,0 +1,18 @@
+import {
+  "moonbitlang/async/js_async",
+  "moonbitstack/moondb",
+  "moonrockz/eventing",
+  "moonrockz/eventing-sqlite" @eventing_sqlite,
+  "moonrockz/eventing-js-bridge/sqlite_wire",
+  "moonrockz/eventing-js-bridge/wire",
+}
+
+// JS-only CJS foreign_library FFI shell wrapping moonrockz/eventing-sqlite for Node.js hosts.
+
+supported_targets = "js"
+
+pkgtype(kind: "foreign_library")
+
+options(
+  link: { "js": { "format": "cjs" } },
+)

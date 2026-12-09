@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Run TypeScript SDK unit, parity, 4-store conformance, and Chromium Playwright tests"
+set -euo pipefail
+export PATH="$(mise where http:moonbit)/bin:$PATH"
+exec moonx scripts/toolchain.mbtx scripts/ts.mbtx test "$@"

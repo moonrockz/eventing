@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Lint TypeScript SDK: check golden vectors sync, strict tsc --noEmit, and browser bundle hygiene"
+set -euo pipefail
+export PATH="$(mise where http:moonbit)/bin:$PATH"
+exec moonx scripts/toolchain.mbtx scripts/ts.mbtx lint "$@"

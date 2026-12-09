@@ -1,0 +1,53 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing-js-bridge/core_bridge"
+
+// Values
+pub fn expected_version_matches(String) -> JsBridgeReply
+
+pub fn in_memory_checkpoint_store_load(JsHandle, String) -> JsBridgeReply
+
+pub fn in_memory_checkpoint_store_new() -> JsBridgeReply
+
+pub fn in_memory_checkpoint_store_save(JsHandle, String, String) -> JsBridgeReply
+
+pub fn in_memory_event_store_append(JsHandle, String, JsBlobs) -> JsBridgeReply
+
+pub fn in_memory_event_store_new(String, String) -> JsBridgeReply
+
+pub fn in_memory_event_store_read_all(JsHandle, String) -> JsBridgeReply
+
+pub fn in_memory_event_store_read_stream(JsHandle, String) -> JsBridgeReply
+
+pub fn in_memory_event_store_set_clock(JsHandle, String) -> JsBridgeReply
+
+pub fn in_memory_event_store_stream_version(JsHandle, String) -> JsBridgeReply
+
+pub fn in_memory_snapshot_store_load(JsHandle, String) -> JsBridgeReply
+
+pub fn in_memory_snapshot_store_new() -> JsBridgeReply
+
+pub fn in_memory_snapshot_store_save(JsHandle, String, JsBlobs) -> JsBridgeReply
+
+pub fn parse_primitive(String, String) -> JsBridgeReply
+
+pub fn snapshot_policy_should_snapshot(String) -> JsBridgeReply
+
+pub fn timestamp_add_millis(String, String) -> JsBridgeReply
+
+pub fn version() -> String
+
+// Errors
+
+// Types and methods
+#external
+pub type JsBlobs
+
+#external
+pub type JsBridgeReply
+
+#external
+pub type JsHandle
+
+// Type aliases
+
+// Traits

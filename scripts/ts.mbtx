@@ -1,0 +1,622 @@
+----
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/process",
+  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+}
+----
+
+///|
+/// Build, lint, test, pack, verify, and publish the TypeScript/npm SDK packages.
+///
+/// Usage:
+///   ts.mbtx build
+///   ts.mbtx sync-vectors
+///   ts.mbtx lint
+///   ts.mbtx test
+///   ts.mbtx pack [--out <dir>]
+///   ts.mbtx publish-npm [--dir <dir>] [--dry-run]
+
+///|
+let usage : String = "Usage: ts.mbtx build | sync-vectors | lint | test | pack [--out <dir>] | publish-npm [--dir <dir>] [--dry-run]"
+
+///|
+let vectors_json_path : String = "bindings/js/wire/vectors.json"
+
+///|
+let vectors_mbt_path : String = "bindings/js/wire/vectors_data.mbt"
+
+///|
+let npm_packages_ordered : Array[(String, String)] = [
+  ("@moonrockz/eventing", "eventing"),
+  ("@moonrockz/eventing-indexeddb", "eventing-indexeddb"),
+  ("@moonrockz/eventing-jsonl", "eventing-jsonl"),
+  ("@moonrockz/eventing-sqlite", "eventing-sqlite"),
+]
+
+///|
+let forbidden_browser_tokens : Array[String] = [
+  "node:", "require(", "@sqlite.org/sqlite-wasm",
+]
+
+///|
+fn fail_with(message : String) -> Unit {
+  eprintln("❌ \{message}")
+  @env.exit(1)
+}
+
+///|
+async fn run_checked(cmd : String, args : Array[String], cwd? : String) -> Unit {
+  let code = match cwd {
+    Some(dir) =>
+      @process.run(
+        cmd,
+        args,
+        cwd=dir,
+        stdout=@stdio.stdout,
+        stderr=@stdio.stderr,
+      )
+    None => @process.run(cmd, args, stdout=@stdio.stdout, stderr=@stdio.stderr)
+  }
+  if code != 0 {
+    let joined = args.join(" ")
+    fail_with("\{cmd} \{joined} exited with code \{code}")
+  }
+}
+
+///|
+async fn collect_checked(
+  cmd : String,
+  args : Array[String],
+  cwd? : String,
+) -> String {
+  let (code, out, err) = match cwd {
+    Some(dir) => @process.collect_output(cmd, args, cwd=dir)
+    None => @process.collect_output(cmd, args)
+  }
+  if code != 0 {
+    fail_with("\{cmd} failed: \{err.text()}\{out.text()}")
+  }
+  out.text()
+}
+
+///|
+/// Render `bindings/js/wire/vectors_data.mbt` from the contents of `vectors.json`.
+fn render_vectors_mbt(vectors_json : String) -> String {
+  let trimmed = vectors_json.trim_end(chars="\n\r").to_owned()
+  let buf = StringBuilder()
+  buf.write_string("///|\n")
+  buf.write_string(
+    "/// Generated from `bindings/js/wire/vectors.json` by `scripts/ts.mbtx sync-vectors`.\n",
+  )
+  buf.write_string("/// Do not edit manually.\n")
+  buf.write_string("pub let golden_vectors_json : String =\n")
+  for line in trimmed.split("\n") {
+    let clean = line.trim_end(chars="\r").to_owned()
+    buf.write_string("  #|")
+    buf.write_string(clean)
+    buf.write_string("\n")
+  }
+  buf.to_string()
+}
+
+///|
+/// Return any forbidden Node.js runtime tokens present in a browser-safe JS bundle.
+fn find_forbidden_browser_tokens(content : String) -> Array[String] {
+  let found : Array[String] = []
+  for token in forbidden_browser_tokens {
+    if content.contains(token) {
+      found.push(token)
+    }
+  }
+  found
+}
+
+///|
+/// Compute the npm pack tarball filename for a scoped or unscoped package.
+fn tarball_filename(pkg_name : String, version : String) -> String {
+  let normalized = if pkg_name.has_prefix("@") {
+    pkg_name[1:].to_owned().replace(old="/", new="-")
+  } else {
+    pkg_name
+  }
+  "\{normalized}-\{version}.tgz"
+}
+
+///|
+/// Extract root workspace version from `moon.mod`.
+fn parse_mod_version(moon_mod : String) -> String? {
+  for line in moon_mod.split("\n") {
+    if line.has_prefix("version = \"") {
+      let rest = line[11:]
+      if rest.find("\"") is Some(end) {
+        return Some(rest[:end].to_owned())
+      }
+    }
+  }
+  None
+}
+
+///|
+/// Verify `npm ls --json` output shows every package in `packages` resolved via a local `file:` URL.
+fn verify_npm_ls_local_resolution(
+  json_text : String,
+  packages : Array[String],
+) -> Result[Unit, String] {
+  let parsed = @json.parse(json_text) catch {
+    err => return Err("Failed to parse npm ls --json output: \{err}")
+  }
+  guard parsed is Object(root) else {
+    return Err("Expected JSON object from npm ls --json")
+  }
+  guard root.get("dependencies") is Some(Object(deps)) else {
+    return Err("Missing 'dependencies' object in npm ls --json output")
+  }
+  for pkg in packages {
+    guard deps.get(pkg) is Some(Object(info)) else {
+      return Err("Package \{pkg} missing from npm ls --json dependencies")
+    }
+    guard info.get("resolved") is Some(String(resolved)) else {
+      return Err("Package \{pkg} missing 'resolved' field in npm ls --json")
+    }
+    if !resolved.has_prefix("file:") {
+      return Err(
+        "Package \{pkg} resolved to non-local URL '\{resolved}' (expected file: tarball)",
+      )
+    }
+  }
+  Ok(())
+}
+
+///|
+/// Build `npm publish` argument list for a pre-validated tarball.
+fn npm_publish_args(tarball_path : String, dry_run : Bool) -> Array[String] {
+  if dry_run {
+    ["publish", tarball_path, "--access", "public", "--dry-run"]
+  } else {
+    ["publish", tarball_path, "--access", "public"]
+  }
+}
+
+///|
+async fn copy_file(src : String, dst : String) -> Unit {
+  let data = @fs.read_file(src).binary()
+  @fs.write_file(dst, data)
+}
+
+///|
+async fn cmd_sync_vectors() -> Unit {
+  let raw = @fs.read_file(vectors_json_path).text()
+  let rendered = render_vectors_mbt(raw)
+  @fs.write_file(vectors_mbt_path, rendered)
+  println("✅ Synced \{vectors_mbt_path} from \{vectors_json_path}")
+}
+
+///|
+async fn cmd_build() -> Unit {
+  println(
+    "📦 Installing TypeScript workspace dependencies (frozen lockfile)...",
+  )
+  run_checked("bun", ["install", "--frozen-lockfile"], cwd="sdks/ts")
+  println("🔨 Building MoonBit JS bridge bundles...")
+  run_checked("moon", [
+    "build", "--target", "js", "--release", "bindings/js/core_bridge", "bindings/js/indexeddb",
+    "bindings/js/jsonl", "bindings/js/sqlite",
+  ])
+  println("🧹 Cleaning stale TypeScript dist outputs...")
+  for entry in npm_packages_ordered {
+    let (_, dir_name) = entry
+    let dist_dir = "sdks/ts/packages/\{dir_name}/dist"
+    if @fs.exists(dist_dir) {
+      @fs.rmdir(dist_dir, recursive=true)
+    }
+    let buildinfo = "sdks/ts/packages/\{dir_name}/.tsbuildinfo"
+    if @fs.exists(buildinfo) {
+      @fs.remove(buildinfo)
+    }
+  }
+  if @fs.exists("sdks/ts/tests/dist") {
+    @fs.rmdir("sdks/ts/tests/dist", recursive=true)
+  }
+  println("📂 Staging JS/CJS bridge bundles and declarations...")
+  let stages : Array[(String, String, String, String)] = [
+    (
+      "_build/js/release/build/moonrockz/eventing-js-bridge/core_bridge/core_bridge.js",
+      "sdks/ts/packages/eventing/dist/bridge/raw.js", "sdks/ts/packages/eventing/src/bridge/raw.d.ts",
+      "sdks/ts/packages/eventing/dist/bridge/raw.d.ts",
+    ),
+    (
+      "_build/js/release/build/moonrockz/eventing-js-bridge/indexeddb/indexeddb.js",
+      "sdks/ts/packages/eventing-indexeddb/dist/bridge/raw.js", "sdks/ts/packages/eventing-indexeddb/src/bridge/raw.d.ts",
+      "sdks/ts/packages/eventing-indexeddb/dist/bridge/raw.d.ts",
+    ),
+    (
+      "_build/js/release/build/moonrockz/eventing-js-bridge/jsonl/jsonl.js", "sdks/ts/packages/eventing-jsonl/dist/bridge/raw.js",
+      "sdks/ts/packages/eventing-jsonl/src/bridge/raw.d.ts", "sdks/ts/packages/eventing-jsonl/dist/bridge/raw.d.ts",
+    ),
+    (
+      "_build/js/release/build/moonrockz/eventing-js-bridge/sqlite/sqlite.js", "sdks/ts/packages/eventing-sqlite/dist/bridge/raw.cjs",
+      "sdks/ts/packages/eventing-sqlite/src/bridge/raw.d.cts", "sdks/ts/packages/eventing-sqlite/dist/bridge/raw.d.cts",
+    ),
+  ]
+  for stage in stages {
+    let (bundle_src, bundle_dst, dts_src, dts_dst) = stage
+    let dst_dir = bundle_dst[:bundle_dst.rev_find("/").unwrap()].to_owned()
+    @fs.mkdir(dst_dir, recursive=true, allow_exist=true)
+    copy_file(bundle_src, bundle_dst)
+    copy_file(dts_src, dts_dst)
+  }
+  println("🔧 Compiling TypeScript packages and tests (tsc -b)...")
+  run_checked("./node_modules/.bin/tsc", ["-b"], cwd="sdks/ts")
+  println("✅ TypeScript SDK build complete")
+}
+
+///|
+async fn cmd_lint() -> Unit {
+  println("🔍 Checking golden wire vectors sync...")
+  let raw_json = @fs.read_file(vectors_json_path).text()
+  let expected_mbt = render_vectors_mbt(raw_json)
+  let actual_mbt = @fs.read_file(vectors_mbt_path).text()
+  if actual_mbt != expected_mbt {
+    fail_with(
+      "\{vectors_mbt_path} is out of sync with \{vectors_json_path}. Run: moonx scripts/toolchain.mbtx scripts/ts.mbtx sync-vectors",
+    )
+  }
+  println(
+    "🔍 Typechecking all TypeScript packages and tests (tsc --noEmit)...",
+  )
+  let tsconfigs : Array[String] = [
+    "packages/eventing/tsconfig.json", "packages/eventing-indexeddb/tsconfig.json",
+    "packages/eventing-jsonl/tsconfig.json", "packages/eventing-sqlite/tsconfig.json",
+    "tests/tsconfig.json",
+  ]
+  for cfg in tsconfigs {
+    run_checked(
+      "./node_modules/.bin/tsc",
+      ["--noEmit", "-p", cfg],
+      cwd="sdks/ts",
+    )
+  }
+  println("🔍 Checking browser-safe bundles for forbidden Node.js imports...")
+  let browser_bundles : Array[String] = [
+    "sdks/ts/packages/eventing/dist/bridge/raw.js", "sdks/ts/packages/eventing/dist/index.js",
+    "sdks/ts/packages/eventing/dist/memory/index.js", "sdks/ts/packages/eventing/dist/testing/index.js",
+    "sdks/ts/packages/eventing-indexeddb/dist/bridge/raw.js", "sdks/ts/packages/eventing-indexeddb/dist/index.js",
+  ]
+  for bundle in browser_bundles {
+    if !@fs.exists(bundle) {
+      fail_with(
+        "Missing built bundle \{bundle}; run `mise run build:ts` first.",
+      )
+    }
+    let content = @fs.read_file(bundle).text()
+    let bad = find_forbidden_browser_tokens(content)
+    if !bad.is_empty() {
+      let bad_list = bad.join(", ")
+      fail_with(
+        "Browser-safe bundle \{bundle} contains forbidden Node.js token(s): \{bad_list}",
+      )
+    }
+  }
+  println("✅ TypeScript lint complete")
+}
+
+///|
+async fn cmd_test() -> Unit {
+  println(
+    "🧪 Running TypeScript unit, parity, conformance, and Chromium Playwright tests...",
+  )
+  run_checked("node", [
+    "--test", "sdks/ts/tests/dist/core.test.js", "sdks/ts/tests/dist/parity.test.js",
+    "sdks/ts/tests/dist/indexeddb.test.js", "sdks/ts/tests/dist/indexeddb-browser.test.js",
+    "sdks/ts/tests/dist/jsonl.test.js", "sdks/ts/tests/dist/sqlite.test.js", "sdks/ts/tests/dist/conformance.test.js",
+  ])
+  println("✅ TypeScript test suite passed")
+}
+
+///|
+async fn cmd_pack(out_dir_opt : String?) -> Unit {
+  let root_cwd = @fs.realpath(".")
+  let version = match parse_mod_version(@fs.read_file("moon.mod").text()) {
+    Some(v) => v
+    None => {
+      fail_with("root moon.mod has no version line")
+      ""
+    }
+  }
+  let out_rel = out_dir_opt.unwrap_or(".dev/out/npm-tarballs")
+  @fs.mkdir(out_rel, recursive=true, allow_exist=true)
+  let out_abs = @fs.realpath(out_rel)
+  println("📦 Packing @moonrockz/* npm tarballs into \{out_abs}...")
+  let tarball_paths : Array[(String, String)] = []
+  for entry in npm_packages_ordered {
+    let (pkg_name, dir_name) = entry
+    let pkg_dir = "sdks/ts/packages/\{dir_name}"
+    run_checked("npm", ["pack", "--pack-destination", out_abs], cwd=pkg_dir)
+    let tgz = "\{out_abs}/\{tarball_filename(pkg_name, version)}"
+    if !@fs.exists(tgz) {
+      fail_with("Expected packed tarball \{tgz} does not exist")
+    }
+    tarball_paths.push((pkg_name, tgz))
+  }
+
+  // Install into an isolated temporary directory outside the repository
+  let consumer_dir = @fs.tmpdir(prefix="eventing-npm-pack-verify")
+  defer @fs.rmdir(consumer_dir, recursive=true)
+  println("🧪 Verifying isolated local tarball install in \{consumer_dir}...")
+  let nm_root = "\{root_cwd}/sdks/ts/node_modules"
+  let dep_lines : Array[String] = []
+  for pair in tarball_paths {
+    dep_lines.push("    \"\{pair.0}\": \"file:\{pair.1}\"")
+  }
+  // Use local workspace copies of third-party dev/peer packages when present so verification
+  // is deterministic and works without hitting the registry for @moonrockz/* packages.
+  let third_party : Array[(String, String)] = [
+    ("@sqlite.org/sqlite-wasm", "3.54.1-build1"),
+    ("fake-indexeddb", "6.2.9"),
+    ("typescript", "5.8.3"),
+    ("@types/node", "22.15.3"),
+  ]
+  for tp in third_party {
+    let local_pkg = "\{nm_root}/\{tp.0}"
+    if @fs.exists(local_pkg) {
+      let real_pkg = @fs.realpath(local_pkg)
+      dep_lines.push("    \"\{tp.0}\": \"file:\{real_pkg}\"")
+    } else {
+      dep_lines.push("    \"\{tp.0}\": \"\{tp.1}\"")
+    }
+  }
+  let pkg_json = "{\n  \"name\": \"eventing-pack-consumer\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n" +
+    dep_lines.join(",\n") +
+    "\n  }\n}\n"
+  @fs.write_file("\{consumer_dir}/package.json", pkg_json)
+  run_checked(
+    "npm",
+    ["install", "--no-audit", "--no-fund", "--ignore-scripts"],
+    cwd=consumer_dir,
+  )
+
+  // Verify every @moonrockz/* package resolved strictly to its local file: tarball
+  let ls_json = collect_checked(
+    "npm",
+    ["ls", "--json", "--depth=0"],
+    cwd=consumer_dir,
+  )
+  let pkg_names = npm_packages_ordered.map(e => e.0)
+  match verify_npm_ls_local_resolution(ls_json, pkg_names) {
+    Ok(_) =>
+      println(
+        "✓ npm ls confirmed all @moonrockz/* packages resolved from local file: tarballs",
+      )
+    Err(msg) => fail_with(msg)
+  }
+
+  let consumer_tsconfig =
+    #|{
+    #|  "compilerOptions": {
+    #|    "target": "ES2023",
+    #|    "module": "NodeNext",
+    #|    "moduleResolution": "NodeNext",
+    #|    "strict": true,
+    #|    "exactOptionalPropertyTypes": true,
+    #|    "noUncheckedIndexedAccess": true,
+    #|    "types": ["node"]
+    #|  },
+    #|  "include": ["smoke.ts"]
+    #|}
+    #|
+  @fs.write_file("\{consumer_dir}/tsconfig.json", consumer_tsconfig)
+
+  let smoke_ts =
+    #|import assert from "node:assert/strict";
+    #|import * as fs from "node:fs/promises";
+    #|import * as os from "node:os";
+    #|import * as path from "node:path";
+    #|import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
+    #|import {
+    #|  Clock,
+    #|  EventId,
+    #|  EventType,
+    #|  ExpectedVersion,
+    #|  Payload,
+    #|  ProposedEvent,
+    #|  Result,
+    #|  StreamId,
+    #|  Timestamp,
+    #|  version,
+    #|} from "@moonrockz/eventing";
+    #|import { InMemoryEventStore } from "@moonrockz/eventing/memory";
+    #|import { WIRE_VERSION } from "@moonrockz/eventing/bridge";
+    #|import {
+    #|  IdbEnvironment,
+    #|  IndexedDbConfig,
+    #|  IndexedDbName,
+    #|  IndexedDbStore,
+    #|} from "@moonrockz/eventing-indexeddb";
+    #|import {
+    #|  JsonlConfig,
+    #|  JsonlRootDir,
+    #|  JsonlStore,
+    #|} from "@moonrockz/eventing-jsonl";
+    #|import { SqliteConfig, SqliteDatabase } from "@moonrockz/eventing-sqlite";
+    #|
+    #|function unwrap<T, E>(r: Result<T, E>): T {
+    #|  if (Result.isOk(r)) return r.ok;
+    #|  throw new Error(JSON.stringify(r.err));
+    #|}
+    #|
+    #|assert.equal(WIRE_VERSION, 1);
+    #|assert.ok(version().length > 0);
+    #|const ts = unwrap(Timestamp.parse(1_700_000_000_000n));
+    #|const sid = unwrap(StreamId.parse("pack-1"));
+    #|const ev = ProposedEvent.create({
+    #|  eventId: unwrap(EventId.parse("pack-e-1")),
+    #|  eventType: unwrap(EventType.parse("pack.created.v1")),
+    #|  payload: unwrap(Payload.json({ ok: true })),
+    #|});
+    #|
+    #|// 1. InMemory
+    #|const mem = InMemoryEventStore.create({ clock: Clock.fixed(ts) });
+    #|assert.equal(unwrap(await mem.append(sid, ExpectedVersion.noStream(), [ev])).nextExpectedVersion, 1n);
+    #|
+    #|// 2. IndexedDB
+    #|const idbEnv = IdbEnvironment.custom({ indexedDB: new IDBFactory(), IDBKeyRange });
+    #|const idbCfg = unwrap(IndexedDbConfig.create({ database: unwrap(IndexedDbName.parse("pack-idb")), clock: Clock.fixed(ts) }));
+    #|const idb = unwrap(await IndexedDbStore.open(idbCfg, { env: idbEnv }));
+    #|try {
+    #|  assert.equal(unwrap(await idb.eventStore().append(sid, ExpectedVersion.noStream(), [ev])).nextExpectedVersion, 1n);
+    #|} finally {
+    #|  idb.close();
+    #|}
+    #|
+    #|// 3. JSONL
+    #|const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "pack-jsonl-"));
+    #|try {
+    #|  const jsonl = unwrap(await JsonlStore.open(JsonlConfig.directory(unwrap(JsonlRootDir.parse(tmpDir)), { clock: Clock.fixed(ts) })));
+    #|  try {
+    #|    assert.equal(unwrap(await jsonl.eventStore().append(sid, ExpectedVersion.noStream(), [ev])).nextExpectedVersion, 1n);
+    #|  } finally {
+    #|    await jsonl.close();
+    #|  }
+    #|} finally {
+    #|  await fs.rm(tmpDir, { recursive: true, force: true });
+    #|}
+    #|
+    #|// 4. SQLite (with MOONSQLITE_ENGINE unset to verify auto peer resolution)
+    #|delete process.env["MOONSQLITE_ENGINE"];
+    #|const db = unwrap(await SqliteDatabase.open(SqliteConfig.inMemory({ clock: Clock.fixed(ts) })));
+    #|try {
+    #|  assert.equal(unwrap(await db.eventStore().append(sid, ExpectedVersion.noStream(), [ev])).nextExpectedVersion, 1n);
+    #|} finally {
+    #|  await db.close();
+    #|}
+    #|console.log("pack consumer smoke passed");
+    #|
+  @fs.write_file("\{consumer_dir}/smoke.ts", smoke_ts)
+  run_checked("./node_modules/.bin/tsc", ["--noEmit"], cwd=consumer_dir)
+  run_checked("./node_modules/.bin/tsc", [], cwd=consumer_dir)
+  run_checked("node", ["smoke.js"], cwd=consumer_dir)
+  println(
+    "✅ Packed and verified all 4 @moonrockz/* npm tarballs in \{out_abs}",
+  )
+}
+
+///|
+async fn cmd_publish_npm(dir_opt : String?, dry_run : Bool) -> Unit {
+  let version = match parse_mod_version(@fs.read_file("moon.mod").text()) {
+    Some(v) => v
+    None => {
+      fail_with("root moon.mod has no version line")
+      ""
+    }
+  }
+  if version == "0.0.0" {
+    fail_with("Refusing to publish 0.0.0 to npm.")
+  }
+  let dir = dir_opt.unwrap_or(".dev/out/npm-tarballs")
+  for entry in npm_packages_ordered {
+    let (pkg_name, _) = entry
+    let tgz = "\{dir}/\{tarball_filename(pkg_name, version)}"
+    if !@fs.exists(tgz) || !(@fs.kind(tgz) is Regular) {
+      fail_with("Missing tarball for \{pkg_name}@\{version}: \{tgz}")
+    }
+    let (view_code, view_out, _) = @process.collect_output("npm", [
+      "view",
+      "\{pkg_name}@\{version}",
+      "version",
+    ])
+    if view_code == 0 && view_out.text().trim() == version {
+      println("skip: \{pkg_name}@\{version} is already published on npm")
+      continue
+    }
+    let args = npm_publish_args(tgz, dry_run)
+    let joined = args.join(" ")
+    println("🚀 npm \{joined}")
+    run_checked("npm", args)
+  }
+  println("✅ npm publish step complete (dry_run=\{dry_run})")
+}
+
+///|
+async fn main {
+  match @env.args()[1:] {
+    ["build"] => cmd_build()
+    ["sync-vectors"] => cmd_sync_vectors()
+    ["lint"] => cmd_lint()
+    ["test"] => cmd_test()
+    ["pack"] => cmd_pack(None)
+    ["pack", "--out", dir] => cmd_pack(Some(dir))
+    ["publish-npm"] => cmd_publish_npm(None, false)
+    ["publish-npm", "--dry-run"] => cmd_publish_npm(None, true)
+    ["publish-npm", "--dir", dir] => cmd_publish_npm(Some(dir), false)
+    ["publish-npm", "--dir", dir, "--dry-run"] =>
+      cmd_publish_npm(Some(dir), true)
+    ["publish-npm", "--dry-run", "--dir", dir] =>
+      cmd_publish_npm(Some(dir), true)
+    _ => fail_with(usage)
+  }
+}
+
+///|
+test "render_vectors_mbt formats golden vectors deterministically" {
+  let sample = "{\n  \"wireVersion\": 1\n}\n"
+  let rendered = render_vectors_mbt(sample)
+  assert_true(rendered.contains("pub let golden_vectors_json : String ="))
+  assert_true(rendered.contains("  #|  \"wireVersion\": 1"))
+}
+
+///|
+test "find_forbidden_browser_tokens detects Node.js imports and allows clean bundles" {
+  assert_eq(find_forbidden_browser_tokens("export const x = 1;"), [])
+  assert_eq(
+    find_forbidden_browser_tokens("import fs from 'node:fs'; require('x')"),
+    ["node:", "require("],
+  )
+}
+
+///|
+test "tarball_filename and npm_publish_args match npm conventions" {
+  assert_eq(
+    tarball_filename("@moonrockz/eventing", "0.4.0"),
+    "moonrockz-eventing-0.4.0.tgz",
+  )
+  assert_eq(
+    tarball_filename("@moonrockz/eventing-sqlite", "0.4.0"),
+    "moonrockz-eventing-sqlite-0.4.0.tgz",
+  )
+  assert_eq(npm_publish_args("/tmp/a.tgz", true), [
+    "publish", "/tmp/a.tgz", "--access", "public", "--dry-run",
+  ])
+  assert_eq(npm_publish_args("/tmp/a.tgz", false), [
+    "publish", "/tmp/a.tgz", "--access", "public",
+  ])
+}
+
+///|
+test "verify_npm_ls_local_resolution requires file: tarballs and rejects registry URLs" {
+  let ok_json =
+    #|{
+    #|  "dependencies": {
+    #|    "@moonrockz/eventing": { "version": "0.4.0", "resolved": "file:../moonrockz-eventing-0.4.0.tgz" },
+    #|    "@moonrockz/eventing-indexeddb": { "version": "0.4.0", "resolved": "file:../moonrockz-eventing-indexeddb-0.4.0.tgz" }
+    #|  }
+    #|}
+  assert_eq(
+    verify_npm_ls_local_resolution(ok_json, [
+      "@moonrockz/eventing", "@moonrockz/eventing-indexeddb",
+    ]),
+    Ok(()),
+  )
+  let bad_json =
+    #|{
+    #|  "dependencies": {
+    #|    "@moonrockz/eventing": { "version": "0.4.0", "resolved": "https://registry.npmjs.org/@moonrockz/eventing/-/eventing-0.4.0.tgz" }
+    #|  }
+    #|}
+  assert_true(
+    verify_npm_ls_local_resolution(bad_json, ["@moonrockz/eventing"]) is Err(_),
+  )
+}

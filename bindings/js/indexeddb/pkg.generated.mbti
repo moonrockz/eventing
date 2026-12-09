@@ -1,0 +1,67 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing-js-bridge/indexeddb"
+
+import {
+  "moonbitlang/async/js_async",
+}
+
+// Values
+pub fn idb_append(JsHandle, String, JsBlobs) -> @js_async.Promise[JsBridgeReply]
+
+pub fn idb_checkpoint_load(JsHandle, String) -> @js_async.Promise[JsBridgeReply]
+
+pub fn idb_checkpoint_save(JsHandle, String, String) -> @js_async.Promise[JsBridgeReply]
+
+pub fn idb_close(JsHandle) -> JsBridgeReply
+
+pub fn idb_close_reason(JsHandle) -> JsBridgeReply
+
+pub fn idb_is_broadcast_available(JsHandle) -> JsBridgeReply
+
+pub fn idb_is_closed(JsHandle) -> JsBridgeReply
+
+pub fn idb_open(String, JsEnvSpec) -> @js_async.Promise[JsBridgeReply]
+
+pub fn idb_parse_primitive(String, String) -> JsBridgeReply
+
+pub fn idb_read_all(JsHandle, String) -> @js_async.Promise[JsBridgeReply]
+
+pub fn idb_read_projection(JsHandle, String, String) -> @js_async.Promise[JsBridgeReply]
+
+pub fn idb_read_stream(JsHandle, String) -> @js_async.Promise[JsBridgeReply]
+
+pub fn idb_set_clock(JsHandle, String) -> JsBridgeReply
+
+pub fn idb_snapshot_load(JsHandle, String) -> @js_async.Promise[JsBridgeReply]
+
+pub fn idb_snapshot_save(JsHandle, String, JsBlobs) -> @js_async.Promise[JsBridgeReply]
+
+pub fn idb_stream_version(JsHandle, String) -> @js_async.Promise[JsBridgeReply]
+
+pub fn idb_subscribe(JsHandle, JsCallback) -> JsBridgeReply
+
+pub fn idb_unsubscribe(JsHandle) -> JsBridgeReply
+
+pub fn idb_with_inline_projection(JsHandle, JsCallback, JsCallback) -> JsBridgeReply
+
+// Errors
+
+// Types and methods
+#external
+pub type JsBlobs
+
+#external
+pub type JsBridgeReply
+
+#external
+pub type JsCallback
+
+#external
+pub type JsEnvSpec
+
+#external
+pub type JsHandle
+
+// Type aliases
+
+// Traits

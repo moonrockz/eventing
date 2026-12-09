@@ -74,6 +74,7 @@ lefthook-local.yml
 # Release outputs
 
 dist/
+*.tsbuildinfo
 
 # Website output
 

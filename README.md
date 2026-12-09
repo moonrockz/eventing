@@ -21,6 +21,17 @@ moon add moonrockz/eventing-jsonl@0.4.0      # Optional append-only JSONL adapte
 moon add moonrockz/eventing-indexeddb@0.4.0  # Optional browser IndexedDB adapter (js; pure 4-target core/)
 ```
 
+### TypeScript / npm SDK
+
+Built from `sdks/ts/` (published to npm starting with the first npm-enabled release via `release.yml` `publish_npm=true`):
+
+```shell
+npm install @moonrockz/eventing            # Strict ESM core, memory store, testing kit, and ./bridge
+npm install @moonrockz/eventing-indexeddb  # Browser / Web Platform IndexedDB adapter + tab sync
+npm install @moonrockz/eventing-jsonl      # Node.js filesystem JSONL adapter (SingleLog / PerStream)
+npm install @moonrockz/eventing-sqlite     # Node.js SQLite (sqlite-wasm) adapter + inline projections
+```
+
 ## Vision
 
 Eventing separates pure domain logic from storage and infrastructure:
@@ -54,6 +65,8 @@ Eventing separates pure domain logic from storage and infrastructure:
 | `pkgs/eventing-postgres` | `moonrockz/eventing-postgres` | Marten-inspired PostgreSQL `EventStore`, checkpoints, snapshots, inline projections, and async coordination (`+native+wasm`, plus pure four-target `sql/`) |
 | `pkgs/eventing-jsonl` | `moonrockz/eventing-jsonl` | Append-only JSONL `EventStore`, `CheckpointStore`, and `SnapshotStore` (`SingleLog` and `PerStream`) with zero C stubs (`+native+wasm+js`, plus pure four-target `core/`) |
 | `pkgs/eventing-indexeddb` | `moonrockz/eventing-indexeddb` | Browser / Web Platform IndexedDB `EventStore`, `CheckpointStore`, `SnapshotStore`, sequential inline projections, and `BroadcastChannel` tab sync (`js`, plus pure four-target `core/`) |
+| `bindings/js` | `moonrockz/eventing-js-bridge` | Private MoonBit JS `foreign_library` bridges and externally tagged camelCase wire codecs powering the TypeScript/npm SDK |
+| `sdks/ts` | `@moonrockz/eventing*` | Strict-TypeScript ESM npm workspace (`@moonrockz/eventing`, `-indexeddb`, `-jsonl`, `-sqlite`) plus shared 4-store conformance and Chromium Playwright suites |
 | `tests` | `moonrockz/eventing-tests` | Private acceptance, property-law, and conformance suites |
 | `apps/site` | `moonrockz/eventing-site` | Private native Telescope documentation site generator and version assembler |
 | `site/`, `docs/` | — | Documentation site landing page, brand assets, guides, design docs, and release articles |
@@ -92,6 +105,10 @@ mise run test:indexeddb:browser  # Run real Chromium Playwright E2E tests for In
 mise run test:scripts        # Run task script unit and feature tests
 mise run build               # Build all workspace members across all four targets
 mise run check               # Run the full local gate: lint, validate, test, build
+mise run build:ts            # Build MoonBit JS bridges and compile @moonrockz/* TypeScript packages
+mise run lint:ts             # Check golden vectors sync, strict tsc --noEmit, and browser bundle hygiene
+mise run test:ts             # Run TypeScript unit, parity, 4-store conformance, and Chromium Playwright tests
+mise run pack:ts             # Pack @moonrockz/* npm tarballs and verify isolated local consumer install
 mise run build:site          # Build the documentation site into _site/
 mise run check:site          # Check internal links and rendered HTML under _site/
 mise run test:site           # Run site unit, highlight, and Playwright browser smoke tests

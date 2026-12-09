@@ -1,0 +1,44 @@
+///|
+test "jsonl_wire encodes and decodes layout, sync, recovery, and errors" {
+  assert_eq(
+    decode_layout(encode_layout(@jsonl_core.JsonlLayout::SingleLog)),
+    @jsonl_core.JsonlLayout::SingleLog,
+  )
+  assert_eq(
+    decode_layout(encode_layout(@jsonl_core.JsonlLayout::PerStream)),
+    @jsonl_core.JsonlLayout::PerStream,
+  )
+  assert_eq(
+    decode_sync_policy(encode_sync_policy(@jsonl_core.SyncPolicy::NoSync)),
+    @jsonl_core.SyncPolicy::NoSync,
+  )
+  assert_eq(
+    decode_sync_policy(encode_sync_policy(@jsonl_core.SyncPolicy::Data)),
+    @jsonl_core.SyncPolicy::Data,
+  )
+  assert_eq(
+    decode_sync_policy(encode_sync_policy(@jsonl_core.SyncPolicy::Full)),
+    @jsonl_core.SyncPolicy::Full,
+  )
+  assert_eq(
+    decode_recovery_policy(
+      encode_recovery_policy(@jsonl_core.RecoveryPolicy::RepairTornTail),
+    ),
+    @jsonl_core.RecoveryPolicy::RepairTornTail,
+  )
+  assert_eq(
+    decode_recovery_policy(
+      encode_recovery_policy(@jsonl_core.RecoveryPolicy::Strict),
+    ),
+    @jsonl_core.RecoveryPolicy::Strict,
+  )
+  assert_eq(
+    encode_open_error(
+      @jsonl_core.JsonlOpenError::LayoutMismatch(
+        expected=@jsonl_core.JsonlLayout::SingleLog,
+        found=@jsonl_core.JsonlLayout::PerStream,
+      ),
+    ).stringify(),
+    "{\"layoutMismatch\":{\"expected\":{\"singleLog\":{}},\"found\":{\"perStream\":{}}}}",
+  )
+}

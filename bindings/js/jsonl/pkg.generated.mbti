@@ -1,0 +1,49 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing-js-bridge/jsonl"
+
+import {
+  "moonbitlang/async/js_async",
+}
+
+// Values
+pub fn jsonl_append(JsHandle, String, JsBlobs) -> @js_async.Promise[JsBridgeReply]
+
+pub fn jsonl_checkpoint_load(JsHandle, String) -> @js_async.Promise[JsBridgeReply]
+
+pub fn jsonl_checkpoint_save(JsHandle, String, String) -> @js_async.Promise[JsBridgeReply]
+
+pub fn jsonl_close(JsHandle) -> @js_async.Promise[JsBridgeReply]
+
+pub fn jsonl_is_closed(JsHandle) -> JsBridgeReply
+
+pub fn jsonl_open(String) -> @js_async.Promise[JsBridgeReply]
+
+pub fn jsonl_parse_primitive(String, String) -> JsBridgeReply
+
+pub fn jsonl_read_all(JsHandle, String) -> @js_async.Promise[JsBridgeReply]
+
+pub fn jsonl_read_stream(JsHandle, String) -> @js_async.Promise[JsBridgeReply]
+
+pub fn jsonl_set_clock(JsHandle, String) -> JsBridgeReply
+
+pub fn jsonl_snapshot_load(JsHandle, String) -> @js_async.Promise[JsBridgeReply]
+
+pub fn jsonl_snapshot_save(JsHandle, String, JsBlobs) -> @js_async.Promise[JsBridgeReply]
+
+pub fn jsonl_stream_version(JsHandle, String) -> @js_async.Promise[JsBridgeReply]
+
+// Errors
+
+// Types and methods
+#external
+pub type JsBlobs
+
+#external
+pub type JsBridgeReply
+
+#external
+pub type JsHandle
+
+// Type aliases
+
+// Traits

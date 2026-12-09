@@ -1,0 +1,4 @@
+import {
+  "moonrockz/eventing-jsonl/core" @jsonl_core,
+  "moonrockz/eventing-js-bridge/wire",
+}

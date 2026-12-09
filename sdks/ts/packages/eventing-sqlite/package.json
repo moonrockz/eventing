@@ -1,0 +1,46 @@
+{
+  "name": "@moonrockz/eventing-sqlite",
+  "version": "0.4.0",
+  "description": "Node.js SQLite (sqlite-wasm) EventStore, CheckpointStore, SnapshotStore, and atomic inline projections adapter for @moonrockz/eventing",
+  "type": "module",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/moonrockz/eventing.git",
+    "directory": "sdks/ts/packages/eventing-sqlite"
+  },
+  "homepage": "https://moonrockz.github.io/eventing/",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "peerDependencies": {
+    "@moonrockz/eventing": "0.4.0",
+    "@sqlite.org/sqlite-wasm": "3.54.1-build1"
+  },
+  "devDependencies": {
+    "@moonrockz/eventing": "workspace:*"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./bridge": {
+      "types": "./dist/bridge/index.d.ts",
+      "import": "./dist/bridge/index.js"
+    }
+  },
+  "keywords": [
+    "event-sourcing",
+    "sqlite",
+    "sqlite-wasm",
+    "nodejs",
+    "event-store",
+    "moonbit"
+  ]
+}

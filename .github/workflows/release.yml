@@ -11,6 +11,10 @@ on:
         description: Validate without publishing packages or creating a release
         type: boolean
         default: true
+      publish_npm:
+        description: Publish @moonrockz/* TypeScript packages to npm (requires NPM_TOKEN secret)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -111,10 +115,43 @@ jobs:
     with:
       ref: ${{ needs.validate.outputs.sha }}
 
+  npm:
+    name: Validate and pack npm tarballs
+    needs: [validate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.validate.outputs.sha }}
+      - uses: ./.github/actions/setup
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: site-playwright-${{ runner.os }}-${{ hashFiles('sdks/ts/bun.lock') }}
+          restore-keys: |
+            site-playwright-${{ runner.os }}-
+      - run: mise run build:ts
+      - name: Ensure Playwright Chromium is installed
+        run: mise exec -- bash -c 'cd sdks/ts && bunx playwright install chromium'
+      - run: mise run lint:ts
+      - run: mise run test:ts
+      - name: Pack and verify isolated npm tarballs
+        run: mise run pack:ts -- --out "${{ runner.temp }}/npm-tarballs"
+      - name: Upload validated npm tarballs
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-tarballs
+          path: ${{ runner.temp }}/npm-tarballs/*.tgz
+          if-no-files-found: error
+
   publish:
     name: Publish libraries and GitHub release
     if: ${{ !inputs.dry_run }}
-    needs: [validate, windows, site]
+    needs: [validate, windows, site, npm]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -133,6 +170,11 @@ jobs:
         with:
           name: site-asset
           path: ${{ runner.temp }}/site-asset
+      - name: Download validated npm tarballs
+        uses: actions/download-artifact@v4
+        with:
+          name: npm-tarballs
+          path: ${{ runner.temp }}/npm-tarballs
       - name: Verify the site asset file before publishing
         env:
           SITE_ASSET_NAME: ${{ needs.site.outputs.asset }}
@@ -141,6 +183,16 @@ jobs:
           set -euo pipefail
           test -n "$SITE_ASSET_NAME"
           test -f "$SITE_ASSET_PATH"
+      - name: Verify NPM_TOKEN before any irreversible publication
+        if: ${{ inputs.publish_npm }}
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$NPM_TOKEN" ]; then
+            echo "NPM_TOKEN secret is required when publish_npm=true" >&2
+            exit 1
+          fi
       - name: Verify requested version again
         env:
           RELEASE_VERSION: ${{ inputs.version }}
@@ -150,12 +202,31 @@ jobs:
           MOONCAKES_USER_TOKEN: ${{ secrets.MOONCAKES_USER_TOKEN }}
         run: mise run release:credentials
       - run: mise run release:publish
+      - name: Publish @moonrockz/* packages to npm
+        if: ${{ inputs.publish_npm }}
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          TARBALL_DIR: ${{ runner.temp }}/npm-tarballs
+          TEMP_NPMRC: ${{ runner.temp }}/eventing-publish.npmrc
+        run: |
+          set -euo pipefail
+          trap 'rm -f "$TEMP_NPMRC"' EXIT
+          umask 077
+          printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$TEMP_NPMRC"
+          export NPM_CONFIG_USERCONFIG="$TEMP_NPMRC"
+          mise run release:publish-npm -- --dir "$TARBALL_DIR"
       - name: Create the GitHub release at the validated commit
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_VERSION: ${{ inputs.version }}
+          PUBLISH_NPM: ${{ inputs.publish_npm }}
           SITE_ASSET_PATH: ${{ runner.temp }}/site-asset/${{ needs.site.outputs.asset }}
-        run: mise run release:github -- "$RELEASE_VERSION" "$SITE_ASSET_PATH"
+        run: |
+          if [ "$PUBLISH_NPM" = "true" ]; then
+            mise run release:github -- "$RELEASE_VERSION" --include-npm "$SITE_ASSET_PATH"
+          else
+            mise run release:github -- "$RELEASE_VERSION" "$SITE_ASSET_PATH"
+          fi
       - name: Deploy the docs site with the new release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

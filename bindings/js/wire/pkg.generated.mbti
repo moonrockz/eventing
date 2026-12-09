@@ -1,0 +1,216 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing-js-bridge/wire"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "moonrockz/eventing",
+}
+
+// Values
+pub fn clone_bytes(Bytes) -> Bytes
+
+pub fn clone_json(@json.Json) -> @json.Json
+
+pub fn decode_append_result(@json.Json, BlobTable) -> @eventing.AppendResult raise WireDecodeError
+
+pub fn decode_batch_size(@json.Json) -> @eventing.BatchSize raise WireDecodeError
+
+pub fn decode_causation_id(@json.Json) -> @eventing.CausationId raise WireDecodeError
+
+pub fn decode_codec_error(@json.Json) -> @eventing.CodecError raise WireDecodeError
+
+pub fn decode_content_type(@json.Json) -> @eventing.ContentType raise WireDecodeError
+
+pub fn decode_correlation_id(@json.Json) -> @eventing.CorrelationId raise WireDecodeError
+
+pub fn decode_event_id(@json.Json) -> @eventing.EventId raise WireDecodeError
+
+pub fn decode_event_store_error(@json.Json) -> @eventing.EventStoreError raise WireDecodeError
+
+pub fn decode_event_type(@json.Json) -> @eventing.EventType raise WireDecodeError
+
+pub fn decode_expected_version(@json.Json) -> @eventing.ExpectedVersion raise WireDecodeError
+
+pub fn decode_global_position(@json.Json) -> @eventing.GlobalPosition raise WireDecodeError
+
+pub fn decode_metadata(@json.Json) -> @eventing.EventMetadata raise WireDecodeError
+
+pub fn decode_payload(@json.Json, BlobTable) -> @eventing.Payload raise WireDecodeError
+
+pub fn decode_payload_kind(@json.Json) -> @eventing.PayloadKind raise WireDecodeError
+
+pub fn decode_projection_name(@json.Json) -> @eventing.ProjectionName raise WireDecodeError
+
+pub fn decode_proposed_event(@json.Json, BlobTable) -> @eventing.ProposedEvent raise WireDecodeError
+
+pub fn decode_read_all_options(@json.Json) -> @eventing.ReadAllOptions raise WireDecodeError
+
+pub fn decode_read_direction(@json.Json) -> @eventing.ReadDirection raise WireDecodeError
+
+pub fn decode_read_stream_options(@json.Json) -> @eventing.ReadStreamOptions raise WireDecodeError
+
+pub fn decode_retry_policy(@json.Json) -> @eventing.RetryPolicy raise WireDecodeError
+
+pub fn decode_schema_version(@json.Json) -> @eventing.SchemaVersion raise WireDecodeError
+
+pub fn decode_snapshot(@json.Json, BlobTable) -> @eventing.Snapshot raise WireDecodeError
+
+pub fn decode_snapshot_policy(@json.Json) -> @eventing.SnapshotPolicy raise WireDecodeError
+
+pub fn decode_snapshot_version(@json.Json) -> @eventing.SnapshotVersion raise WireDecodeError
+
+pub fn decode_stored_event(@json.Json, BlobTable) -> @eventing.StoredEvent[@eventing.Payload] raise WireDecodeError
+
+pub fn decode_stream_id(@json.Json) -> @eventing.StreamId raise WireDecodeError
+
+pub fn decode_stream_type(@json.Json) -> @eventing.StreamType raise WireDecodeError
+
+pub fn decode_stream_version(@json.Json) -> @eventing.StreamVersion raise WireDecodeError
+
+pub fn decode_timestamp(@json.Json) -> @eventing.Timestamp raise WireDecodeError
+
+pub fn encode_append_result(@eventing.AppendResult, BlobTable) -> @json.Json
+
+pub fn encode_batch_size_error(@eventing.BatchSizeError) -> @json.Json
+
+pub fn encode_causation_id_error(@eventing.CausationIdError) -> @json.Json
+
+pub fn encode_codec_error(@eventing.CodecError) -> @json.Json
+
+pub fn encode_content_type_error(@eventing.ContentTypeError) -> @json.Json
+
+pub fn encode_correlation_id_error(@eventing.CorrelationIdError) -> @json.Json
+
+pub fn encode_double(Double) -> @json.Json
+
+pub fn encode_event_id_error(@eventing.EventIdError) -> @json.Json
+
+pub fn encode_event_store_error(@eventing.EventStoreError) -> @json.Json
+
+pub fn encode_event_type_error(@eventing.EventTypeError) -> @json.Json
+
+pub fn encode_expected_version(@eventing.ExpectedVersion) -> @json.Json
+
+pub fn encode_global_position_error(@eventing.GlobalPositionError) -> @json.Json
+
+pub fn encode_int32(Int32) -> @json.Json
+
+pub fn encode_int64(Int64) -> @json.Json
+
+pub fn encode_metadata(@eventing.EventMetadata) -> @json.Json
+
+pub fn encode_overflow_error(@eventing.OverflowError) -> @json.Json
+
+pub fn encode_payload(@eventing.Payload, BlobTable) -> @json.Json
+
+pub fn encode_payload_kind(@eventing.PayloadKind) -> @json.Json
+
+pub fn encode_projection_name_error(@eventing.ProjectionNameError) -> @json.Json
+
+pub fn encode_proposed_event(@eventing.ProposedEvent, BlobTable) -> @json.Json
+
+pub fn encode_read_all_options(@eventing.ReadAllOptions) -> @json.Json
+
+pub fn encode_read_direction(@eventing.ReadDirection) -> @json.Json
+
+pub fn encode_read_stream_options(@eventing.ReadStreamOptions) -> @json.Json
+
+pub fn encode_retry_policy_error(@eventing.RetryPolicyError) -> @json.Json
+
+pub fn encode_schema_version_error(@eventing.SchemaVersionError) -> @json.Json
+
+pub fn encode_snapshot(@eventing.Snapshot, BlobTable) -> @json.Json
+
+pub fn encode_snapshot_policy(@eventing.SnapshotPolicy) -> @json.Json
+
+pub fn encode_snapshot_policy_error(@eventing.SnapshotPolicyError) -> @json.Json
+
+pub fn encode_snapshot_version_error(@eventing.SnapshotVersionError) -> @json.Json
+
+pub fn encode_stored_event(@eventing.StoredEvent[@eventing.Payload], BlobTable) -> @json.Json
+
+pub fn encode_stream_id_error(@eventing.StreamIdError) -> @json.Json
+
+pub fn encode_stream_type_error(@eventing.StreamTypeError) -> @json.Json
+
+pub fn encode_stream_version_error(@eventing.StreamVersionError) -> @json.Json
+
+pub fn encode_timestamp_error(@eventing.TimestampError) -> @json.Json
+
+pub fn encode_wire_decode_error(WireDecodeError) -> @json.Json
+
+pub fn expect_array(@json.Json, field~ : String) -> Array[@json.Json] raise WireDecodeError
+
+pub fn expect_bool(@json.Json, field~ : String) -> Bool raise WireDecodeError
+
+pub fn expect_double(@json.Json, field~ : String) -> Double raise WireDecodeError
+
+pub fn expect_int32(@json.Json, field~ : String) -> Int32 raise WireDecodeError
+
+pub fn expect_int64(@json.Json, field~ : String) -> Int64 raise WireDecodeError
+
+pub fn expect_object(@json.Json, context~ : String) -> Map[String, @json.Json] raise WireDecodeError
+
+pub fn expect_string(@json.Json, field~ : String) -> String raise WireDecodeError
+
+pub fn expect_tagged(@json.Json, context~ : String) -> (String, @json.Json) raise WireDecodeError
+
+pub fn expect_unit_payload(@json.Json, context~ : String) -> Unit raise WireDecodeError
+
+pub let golden_vectors_json : String
+
+pub fn obj(Array[(String, @json.Json)]) -> @json.Json
+
+pub fn parse_int64_decimal(String, field~ : String) -> Int64 raise WireDecodeError
+
+pub fn parse_json(String) -> @json.Json raise WireDecodeError
+
+pub fn require_field(Map[String, @json.Json], String) -> @json.Json raise WireDecodeError
+
+pub fn tag_unit(String) -> @json.Json
+
+pub fn tag_value(String, @json.Json) -> @json.Json
+
+pub let wire_version : Int32
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror WireDecodeError {
+  InvalidJson(reason~ : String)
+  ExpectedObject(context~ : String)
+  ExpectedString(field~ : String)
+  ExpectedInt32(field~ : String, reason~ : String)
+  ExpectedInt64(field~ : String, reason~ : String)
+  ExpectedDouble(field~ : String, reason~ : String)
+  ExpectedBool(field~ : String)
+  ExpectedArray(field~ : String)
+  MissingField(field~ : String)
+  InvalidVariant(context~ : String, tag~ : String)
+  InvalidBlobIndex(index~ : Int32, length~ : Int32)
+  InvalidDomainValue(field~ : String, reason~ : String)
+}
+pub fn WireDecodeError::message(Self) -> String
+
+// Types and methods
+pub struct BlobTable {
+  blobs : Array[Bytes]
+}
+pub fn BlobTable::from_blobs(ReadOnlyArray[Bytes]) -> Self
+pub fn BlobTable::get(Self, Int32) -> Bytes raise WireDecodeError
+pub fn BlobTable::new() -> Self
+pub fn BlobTable::push(Self, Bytes) -> Int32
+pub fn BlobTable::to_readonly_array(Self) -> ReadOnlyArray[Bytes]
+
+#derive(Eq, @debug.Debug)
+pub struct WireReply {
+  json : String
+  blobs : ReadOnlyArray[Bytes]
+}
+pub fn WireReply::err(@json.Json) -> Self
+pub fn WireReply::ok(@json.Json, blobs? : ReadOnlyArray[Bytes]) -> Self
+pub fn WireReply::ok_unit() -> Self
+
+// Type aliases
+
+// Traits

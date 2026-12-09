@@ -1,0 +1,32 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing-js-bridge/sqlite_wire"
+
+import {
+  "moonbitlang/core/json",
+  "moonbitstack/moondb",
+  "moonrockz/eventing-js-bridge/wire",
+  "moonrockz/eventing-sqlite",
+}
+
+// Values
+pub fn decode_journal_mode(@json.Json) -> @eventing-sqlite.FileJournalMode raise @wire.WireDecodeError
+
+pub fn decode_value(@json.Json, @wire.BlobTable) -> @moondb.Value raise @wire.WireDecodeError
+
+pub fn encode_config_error(@eventing-sqlite.SqliteConfigError) -> @json.Json
+
+pub fn encode_journal_mode(@eventing-sqlite.FileJournalMode) -> @json.Json
+
+pub fn encode_open_error(@eventing-sqlite.SqliteOpenError) -> @json.Json
+
+pub fn encode_row(@moondb.Row, @wire.BlobTable) -> @json.Json
+
+pub fn encode_value(@moondb.Value, @wire.BlobTable) -> @json.Json
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits
