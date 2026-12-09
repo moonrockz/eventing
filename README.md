@@ -4,32 +4,32 @@ Pure functional Event Sourcing, Decider, View, Reactor, and EventStore primitive
 [MoonBit](https://docs.moonbitlang.com), designed for strict domain modeling, deterministic testing,
 and multi-target portability.
 
-> **Status:** `v0.4.0` — Phases 1, 2, and 3 plus the append-only JSONL and browser IndexedDB
-> adapters are implemented and verified across the workspace (`moonrockz/eventing`,
-> `moonrockz/eventing-sqlite`, `moonrockz/eventing-postgres`, `moonrockz/eventing-jsonl`, and
-> `moonrockz/eventing-indexeddb`). Read the documentation at
+> **Status:** `v0.5.0` — Phases 1, 2, and 3, the append-only JSONL and browser IndexedDB
+> adapters, and the TypeScript/npm SDK (`@moonrockz/eventing*`) are implemented and verified across
+> the workspace (`moonrockz/eventing`, `moonrockz/eventing-sqlite`, `moonrockz/eventing-postgres`,
+> `moonrockz/eventing-jsonl`, and `moonrockz/eventing-indexeddb`). Read the documentation at
 > [moonrockz.github.io/eventing](https://moonrockz.github.io/eventing/). Work is tracked through
 > OpenSpec (`openspec/`) and Beads (`bd`).
 
 ## Installation
 
 ```shell
-moon add moonrockz/eventing@0.4.0            # Zero-dependency 4-target functional core
-moon add moonrockz/eventing-sqlite@0.4.0     # Optional embedded SQLite adapter (+native+js)
-moon add moonrockz/eventing-postgres@0.4.0   # Optional PostgreSQL adapter (+native+wasm; pure 4-target sql/)
-moon add moonrockz/eventing-jsonl@0.4.0      # Optional append-only JSONL adapter (+native+wasm+js; pure 4-target core/)
-moon add moonrockz/eventing-indexeddb@0.4.0  # Optional browser IndexedDB adapter (js; pure 4-target core/)
+moon add moonrockz/eventing@0.5.0            # Zero-dependency 4-target functional core
+moon add moonrockz/eventing-sqlite@0.5.0     # Optional embedded SQLite adapter (+native+js)
+moon add moonrockz/eventing-postgres@0.5.0   # Optional PostgreSQL adapter (+native+wasm; pure 4-target sql/)
+moon add moonrockz/eventing-jsonl@0.5.0      # Optional append-only JSONL adapter (+native+wasm+js; pure 4-target core/)
+moon add moonrockz/eventing-indexeddb@0.5.0  # Optional browser IndexedDB adapter (js; pure 4-target core/)
 ```
 
 ### TypeScript / npm SDK
 
-Built from `sdks/ts/` (published to npm starting with the first npm-enabled release via `release.yml` `publish_npm=true`):
+Built from `sdks/ts/` and published in lockstep with the MoonBit workspace modules:
 
 ```shell
-npm install @moonrockz/eventing            # Strict ESM core, memory store, testing kit, and ./bridge
-npm install @moonrockz/eventing-indexeddb  # Browser / Web Platform IndexedDB adapter + tab sync
-npm install @moonrockz/eventing-jsonl      # Node.js filesystem JSONL adapter (SingleLog / PerStream)
-npm install @moonrockz/eventing-sqlite     # Node.js SQLite (sqlite-wasm) adapter + inline projections
+npm install @moonrockz/eventing@0.5.0            # Strict ESM core, memory store, testing kit, and ./bridge
+npm install @moonrockz/eventing-indexeddb@0.5.0  # Browser / Web Platform IndexedDB adapter + tab sync
+npm install @moonrockz/eventing-jsonl@0.5.0      # Node.js filesystem JSONL adapter (SingleLog / PerStream)
+npm install @moonrockz/eventing-sqlite@0.5.0     # Node.js SQLite (sqlite-wasm) adapter + inline projections
 ```
 
 ## Vision

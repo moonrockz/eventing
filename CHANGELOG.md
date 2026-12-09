@@ -7,6 +7,27 @@ is 0.x, a minor release can contain breaking changes.
 <!-- git-cliff: end of header -->
 
 
+## [0.5.0] - 2026-12-09
+
+Launches the official TypeScript / npm SDK (`@moonrockz/eventing`, `@moonrockz/eventing-indexeddb`, `@moonrockz/eventing-jsonl`, and `@moonrockz/eventing-sqlite`) backed directly by private MoonBit JavaScript `foreign_library` bridges (`bindings/js/`), alongside synced `0.5.0` releases of all five MoonBit workspace modules and the `0.5` versioned documentation site (`site-0.5.tar.gz`):
+
+- **`@moonrockz/eventing@0.5.0`** — Zero-dependency strict ESM TypeScript core (exports `.`, `./memory`, `./testing`, and `./bridge`) backed directly by `moonrockz/eventing`: opaque branded domain primitives (`StreamId`, `StreamVersion`, `GlobalPosition`, `Timestamp`, `EventId`, `EventType`, `ExpectedVersion`, and more) with smart constructors returning externally tagged `Result<T, E>` (`{ ok } | { err }`), `bigint` 64-bit integer safety, immutable `Payload` (`JsonValue` / `BinaryPayload`) and null-safe `EventMetadata`, pure `Decider`, `View`, `Reactor`, `EventCodec`, `Upcaster`, `SnapshotCodec`, `SnapshotPolicy`, `DeciderRunner`, `CatchUpRunner`, `projectStream`, in-memory stores (`InMemoryEventStore`, `InMemoryCheckpointStore`, `InMemorySnapshotStore`), the Given-When-Then BDD testing kit (`given`, `FakeClock`, `SequentialIdGenerator`), and the versioned `./bridge` protocol (`WIRE_VERSION = 1`).
+- **`@moonrockz/eventing-indexeddb@0.5.0`** — Pure ESM browser / Web Platform IndexedDB adapter (zero Node.js runtime imports, exports `.`, `./bridge`) wrapping `moonrockz/eventing-indexeddb` with typed configuration (`IndexedDbName`, `ObjectStoreName`, `IndexedDbSchemaVersion`, `BroadcastChannelName`, `IdbDurability`, `ProjectionStoreSpec`, `IdbEnvironment`), immutable sequential `withInlineProjection(...)`, and `BroadcastChannel` cross-tab `CommitNotification` delivery, verified on both `fake-indexeddb` and real headless Chromium Playwright browser tests.
+- **`@moonrockz/eventing-jsonl@0.5.0`** — Node.js (`>=22.12.0`) filesystem append-only JSONL `EventStore`, `CheckpointStore`, and `SnapshotStore` adapter (exports `.`, `./bridge`) wrapping `moonrockz/eventing-jsonl` with `SingleLog` and `PerStream` layouts, `SyncPolicy`, `RecoveryPolicy` (`RepairTornTail` / `Strict`), lock timeout, and stale lock TTL.
+- **`@moonrockz/eventing-sqlite@0.5.0`** — Node.js (`>=22.12.0`) SQLite (`@sqlite.org/sqlite-wasm@3.54.1-build1`) `EventStore`, `CheckpointStore`, and `SnapshotStore` adapter (exports `.`, `./bridge`) wrapping `moonrockz/eventing-sqlite` for in-memory SQLite with automatic `MOONSQLITE_ENGINE` discovery, re-entrancy protection, typed `SqliteValue` / `SqliteRow` decoding, and synchronous atomic transactional inline projections (`withInlineProjection`).
+- **Private MoonBit JS bridges (`bindings/js/`, `moonrockz/eventing-js-bridge`, `private = true`):** Externally tagged camelCase wire codecs (`wire/`, `indexeddb_wire/`, `jsonl_wire/`, `sqlite_wire/`), committed golden wire vectors (`bindings/js/wire/vectors.json` + `vectors_data.mbt`), QuickCheck wire property laws (`tests/ts-bridge-laws/`, `tests/ts-sqlite-bridge-laws/`), and `js`-only `foreign_library` entry packages (`core_bridge/`, `indexeddb/`, `jsonl/`, `sqlite/`).
+- **Conformance, lockstep versioning, and npm release automation:** Shared four-store TypeScript `EventStore` conformance suite (`InMemoryEventStore`, `IndexedDbEventStore`, `JsonlEventStore`, `SqliteEventStore`), `DeciderRunner` / `CatchUpRunner` parity tests, Chromium Playwright browser tests (`sdks/ts/tests/`), lockstep version management across all MoonBit `moon.mod` and `sdks/ts/packages/*/package.json` manifests (including adapter `peerDependencies["@moonrockz/eventing"]` pins), `mise run {build,lint,test,pack}:ts`, CI `ci-ok` gates, and gated `publish_npm` tarball publication in `.github/workflows/release.yml`.
+- **`moonrockz/eventing@0.5.0`**, **`moonrockz/eventing-sqlite@0.5.0`**, **`moonrockz/eventing-postgres@0.5.0`**, **`moonrockz/eventing-jsonl@0.5.0`**, and **`moonrockz/eventing-indexeddb@0.5.0`** — Version-aligned MoonBit workspace release preserving zero external dependencies and four-target portability (`wasm`, `wasm-gc`, `js`, `native`) on `moonrockz/eventing`.
+
+### 🚀 Features
+
+- *(ts)* Add TypeScript/npm SDK and MoonBit JS bridges ([#30](https://github.com/moonrockz/eventing/pull/30)) by @DamianReeves
+
+**Full changelog**: https://github.com/moonrockz/eventing/compare/v0.4.0...v0.5.0
+
+
+
+
 ## [0.4.0] - 2026-12-09
 
 Adds the opt-in browser / Web Platform IndexedDB adapter `moonrockz/eventing-indexeddb@0.4.0` alongside synced `0.4.0` releases of all workspace modules and the `0.4` versioned documentation site (`site-0.4.tar.gz`):
