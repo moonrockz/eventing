@@ -14,13 +14,18 @@ import {
 pub struct BrowserIdbBackend {
   // private fields
 }
-pub async fn BrowserIdbBackend::open(@core.IndexedDbConfig, env? : IdbEnvironment) -> Self raise @core.IndexedDbOpenError
+pub async fn BrowserIdbBackend::open(@core.IndexedDbConfig, env? : IdbEnvironment, on_external_close? : () -> Unit) -> Self raise @core.IndexedDbOpenError
 pub impl @core.IdbBackend for BrowserIdbBackend
 
 #external
 pub type IdbEnvironment
 pub fn IdbEnvironment::global() -> Self
 pub fn IdbEnvironment::unavailable() -> Self
+
+pub struct IdbSubscription {
+  // private fields
+}
+pub fn IdbSubscription::unsubscribe(Self) -> Unit
 
 pub struct IndexedDbCheckpointStore {
   // private fields
@@ -53,10 +58,12 @@ pub async fn IndexedDbStore::close(Self) -> Unit
 pub fn IndexedDbStore::close_reason(Self) -> @core.IndexedDbCloseReason?
 pub fn IndexedDbStore::config(Self) -> @core.IndexedDbConfig
 pub fn IndexedDbStore::event_store(Self) -> IndexedDbEventStore
+pub fn IndexedDbStore::is_broadcast_available(Self) -> Bool
 pub fn IndexedDbStore::is_closed(Self) -> Bool
 pub async fn IndexedDbStore::open(@core.IndexedDbConfig, env? : IdbEnvironment) -> Self raise @core.IndexedDbOpenError
 pub async fn IndexedDbStore::read_projection(Self, @core.ObjectStoreName, String) -> @core.IdbProjectionValue? raise @eventing.EventStoreError
 pub fn IndexedDbStore::snapshot_store(Self) -> IndexedDbSnapshotStore
+pub fn IndexedDbStore::subscribe(Self, (@core.CommitNotification) -> Unit) -> IdbSubscription
 pub fn[P : @core.IndexedDbInlineProjection] IndexedDbStore::with_inline_projection(Self, P) -> Self
 
 // Type aliases

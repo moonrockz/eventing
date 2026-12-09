@@ -38,9 +38,11 @@ pub using @core {
 
 ///|
 /// Durable browser / Web Platform IndexedDB store coordinating `IndexedDbEventStore`,
-/// `IndexedDbCheckpointStore`, `IndexedDbSnapshotStore`, and declarative inline projections.
+/// `IndexedDbCheckpointStore`, `IndexedDbSnapshotStore`, sequential declarative inline
+/// projections, and optional `BroadcastChannel` commit notifications.
 pub struct IndexedDbStore {
   priv engine : @core.IndexedDbEngine[BrowserIdbBackend]
+  priv notifier : BroadcastNotifier
 }
 
 ///|
@@ -50,9 +52,44 @@ pub async fn IndexedDbStore::open(
   config : @core.IndexedDbConfig,
   env~ : IdbEnvironment = IdbEnvironment::global(),
 ) -> IndexedDbStore raise @core.IndexedDbOpenError {
-  let backend = BrowserIdbBackend::open(config, env~)
+  let notifier_ref : Ref[BroadcastNotifier?] = Ref(None)
+  let backend = BrowserIdbBackend::open(config, env~, on_external_close=() => {
+    if notifier_ref.val is Some(n) {
+      n.close()
+    }
+  })
+  let notifier = BroadcastNotifier::new(
+    config.database(),
+    config.broadcast_channel(),
+  )
+  notifier_ref.val = Some(notifier)
   let engine = @core.IndexedDbEngine(backend~, config~)
-  { engine, }
+  engine.on_commit(notif => notifier.publish(notif))
+  { engine, notifier, }
+}
+
+///|
+/// Returns whether cross-tab `BroadcastChannel` transport is active on this store.
+pub fn IndexedDbStore::is_broadcast_available(self : IndexedDbStore) -> Bool {
+  self.notifier.is_available()
+}
+
+///|
+/// Registers a synchronous commit notification listener receiving both same-tab commits on
+/// this store and filtered cross-tab `BroadcastChannel` notifications for the same database.
+pub fn IndexedDbStore::subscribe(
+  self : IndexedDbStore,
+  listener : (@core.CommitNotification) -> Unit,
+) -> IdbSubscription {
+  self.notifier.subscribe(listener)
+}
+
+///|
+/// Closes this store and any open `BroadcastChannel` idempotently with
+/// `IndexedDbCloseReason::Explicit`.
+pub async fn IndexedDbStore::close(self : IndexedDbStore) -> Unit {
+  self.notifier.close()
+  self.engine.close()
 }
 
 ///|
@@ -73,12 +110,6 @@ pub fn IndexedDbStore::close_reason(
   self : IndexedDbStore,
 ) -> @core.IndexedDbCloseReason? {
   self.engine.close_reason()
-}
-
-///|
-/// Closes this store idempotently with `IndexedDbCloseReason::Explicit`.
-pub async fn IndexedDbStore::close(self : IndexedDbStore) -> Unit {
-  self.engine.close()
 }
 
 ///|

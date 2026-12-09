@@ -159,3 +159,78 @@ pub async fn list_object_store_names(
   }
   ReadOnlyArray::from_array(out)
 }
+
+///|
+/// Opaque raw IndexedDB connection held open without closing on `versionchange` to test `Blocked`.
+#external
+pub type RawBlockingHandle
+
+///|
+extern "js" fn js_open_blocking_handle(
+  env : @indexeddb.IdbEnvironment,
+  db_name : String,
+) -> @js_async.Promise[RawBlockingHandle] =
+  #|(env, dbName) =>
+  #|  new Promise((resolve, reject) => {
+  #|    const req = env.indexedDB.open(dbName);
+  #|    req.onerror = () => reject(req.error);
+  #|    req.onsuccess = () => {
+  #|      const db = req.result;
+  #|      // Intentionally ignore versionchange so a higher-version open triggers onblocked.
+  #|      db.onversionchange = () => {};
+  #|      resolve(db);
+  #|    };
+  #|  })
+
+///|
+extern "js" fn js_close_blocking_handle(handle : RawBlockingHandle) -> Unit =
+  #|(db) => {
+  #|  try { db.close(); } catch (_) {}
+  #|}
+
+///|
+/// Opens a raw connection to `db_name` that ignores `versionchange` so higher-version opens block.
+pub async fn open_blocking_handle(
+  env : @indexeddb.IdbEnvironment,
+  db_name : String,
+) -> RawBlockingHandle {
+  js_open_blocking_handle(env, db_name).wait() catch {
+    err => fail("open_blocking_handle rejected: \{@debug.to_string(err)}")
+  }
+}
+
+///|
+/// Closes a previously opened `RawBlockingHandle`.
+pub fn close_blocking_handle(handle : RawBlockingHandle) -> Unit {
+  js_close_blocking_handle(handle)
+}
+
+///|
+extern "js" fn js_post_raw_broadcast(
+  channel_name : String,
+  payload : String,
+) -> Unit =
+  #|(name, payload) => {
+  #|  const ch = new globalThis.BroadcastChannel(name);
+  #|  if (typeof ch.unref === "function") ch.unref();
+  #|  ch.postMessage(payload);
+  #|  ch.close();
+  #|}
+
+///|
+/// Posts an arbitrary untrusted string message onto `BroadcastChannel(channel_name)`.
+pub fn post_raw_broadcast(channel_name : String, payload : String) -> Unit {
+  js_post_raw_broadcast(channel_name, payload)
+}
+
+///|
+extern "js" fn js_sleep_ms(ms : Int32) -> @js_async.Promise[Unit] =
+  #|(ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+///|
+/// Yields briefly to the JS event loop so `BroadcastChannel` messages settle.
+pub async fn yield_ms(ms : Int32) -> Unit {
+  js_sleep_ms(ms).wait() catch {
+    _ => ()
+  }
+}

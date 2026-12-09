@@ -1146,6 +1146,7 @@ fn open_reply_to_error(
 pub async fn BrowserIdbBackend::open(
   config : @core.IndexedDbConfig,
   env~ : IdbEnvironment = IdbEnvironment::global(),
+  on_external_close~ : () -> Unit = () => (),
 ) -> BrowserIdbBackend raise @core.IndexedDbOpenError {
   let proj_specs = config.projection_stores()
   let proj_names = FixedArray::make(proj_specs.length(), "")
@@ -1156,11 +1157,13 @@ pub async fn BrowserIdbBackend::open(
   let on_versionchange = () => {
     if close_reason_ref.val is None {
       close_reason_ref.val = Some(@core.IndexedDbCloseReason::VersionChange)
+      on_external_close()
     }
   }
   let on_abnormal_close = () => {
     if close_reason_ref.val is None {
       close_reason_ref.val = Some(@core.IndexedDbCloseReason::Abnormal)
+      on_external_close()
     }
   }
   let reply = js_open_idb(
