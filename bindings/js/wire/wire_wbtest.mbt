@@ -6,7 +6,16 @@ fn[T] is_err_opt(f : () -> T raise WireDecodeError) -> Bool {
 ///|
 test "parse_int64_decimal handles exact boundaries and rejects overflow" {
   assert_eq(parse_int64_decimal("0", field="v"), 0L)
-  assert_eq(parse_int64_decimal("-0", field="v"), 0L)
+  assert_true(
+    is_err_opt(fn() raise WireDecodeError {
+      parse_int64_decimal("-0", field="v")
+    }),
+  )
+  assert_true(
+    is_err_opt(fn() raise WireDecodeError {
+      parse_int64_decimal("01", field="v")
+    }),
+  )
   assert_eq(
     parse_int64_decimal("9223372036854775807", field="v"),
     9223372036854775807L,
