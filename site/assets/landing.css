@@ -1,0 +1,54 @@
+/* Eventing landing page. The shared Telescope shell owns the Smithy palette. */
+.ev-home { font-family: var(--font-sans); }
+.ev-home a { text-decoration: none; }
+.ev-hero { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: clamp(2rem, 5vw, 5rem); align-items: center; padding: clamp(2rem, 6vw, 5rem) 0 4rem; }
+.ev-intro, .ev-art { min-width: 0; }
+.ev-eyebrow { margin: 0 0 1rem; color: var(--accent); font-size: .75rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+.ev-home h1 { margin: 0 0 1.4rem; font-size: clamp(2.65rem, 5vw, 4.5rem); font-weight: 800; letter-spacing: -.05em; line-height: 1.05; }
+.ev-home h1 em { color: var(--accent); font-style: normal; }
+.ev-lead { max-width: 34rem; margin: 0 0 1.8rem; color: var(--muted); font-size: 1.15rem; line-height: 1.65; }
+.ev-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.ev-button { display: inline-flex; align-items: center; justify-content: center; gap: .8rem; min-height: 44px; padding: .65rem 1rem; border: 1px solid var(--control-border); border-radius: .55rem; background: var(--surface); color: var(--page-fg); font-weight: 650; font-size: .9rem; }
+.ev-button:hover { border-color: var(--accent); background: var(--accent-soft); }
+.ev-button.ev-primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.ev-button.ev-primary:hover { filter: brightness(.95); }
+.ev-facts { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; padding: 0; margin: 1.2rem 0 1.8rem; list-style: none; color: var(--muted); font-size: .75rem; }
+.ev-facts li + li { border-left: 1px solid var(--line); padding-left: 1.25rem; }
+.ev-install { max-width: 34rem; border: 1px solid var(--border); background: var(--surface); border-radius: .65rem; overflow: hidden; }
+.ev-install > p { margin: 0; padding: .7rem 1rem .45rem; color: var(--muted); font-size: .75rem; }
+.ev-install .code-block { margin: 0; }
+.ev-install pre { padding: .55rem 3.5rem .8rem 1rem; margin: 0; border: 0; border-radius: 0; background: var(--surface); color: var(--page-fg); font-size: .85rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ev-install pre code { font-size: inherit; }
+.ev-install > .ev-install-note { border-top: 1px solid var(--border); padding: .6rem 1rem; }
+.ev-art img { display: block; width: 100%; max-width: 440px; margin: auto; }
+.ev-section { border-top: 1px solid var(--border); padding: 3rem 0; }
+.ev-home h2 { margin: 0 0 .7rem; font-size: clamp(1.75rem, 3vw, 2.3rem); letter-spacing: -.03em; line-height: 1.2; }
+.ev-section-lead { margin: 0 0 1.8rem; color: var(--muted); max-width: 42rem; }
+.ev-modules { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+.ev-modules.ev-modules-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ev-card { display: flex; flex-direction: column; padding: 1.4rem; border: 1px solid var(--border); border-radius: .8rem; background: var(--surface); color: var(--page-fg); }
+.ev-card:hover { border-color: var(--accent); }
+.ev-card-label { color: var(--muted); font: .72rem var(--font-mono); margin-bottom: .65rem; overflow-wrap: anywhere; }
+.ev-card h3 { font-size: 1.05rem; margin: 0 0 .55rem; }
+.ev-card p { margin: 0 0 1.5rem; color: var(--muted); font-size: .9rem; line-height: 1.65; }
+.ev-card-link { margin-top: auto; color: var(--accent); font-size: .8rem; font-weight: 700; display: flex; justify-content: space-between; gap: 1rem; }
+.ev-next { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 2rem; padding: 2rem; margin: 0 0 3rem; border: 1px solid var(--border); border-radius: .9rem; background: var(--accent-soft); }
+.ev-next > div:first-child { flex: 1 1 28rem; }
+.ev-next p:not(.ev-eyebrow) { max-width: 36rem; color: var(--muted); margin-bottom: 0; }
+@media (max-width: 800px) {
+  .ev-hero { grid-template-columns: 1fr; padding-top: 2.5rem; gap: 1.5rem; }
+  .ev-art { grid-row: auto; }
+  .ev-art img { max-width: 320px; }
+  .ev-modules { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 540px) {
+  .ev-home h1 { font-size: clamp(2.35rem, 10vw, 3.1rem); }
+  .ev-lead { font-size: 1rem; }
+  .ev-modules, .ev-modules.ev-modules-4 { grid-template-columns: 1fr; }
+  .ev-next { padding: 1.25rem; }
+}
+@media print {
+  .ev-hero { padding: 1rem 0; }
+  .ev-art img { max-width: 180px; }
+  .ev-button { border-color: currentColor; }
+}

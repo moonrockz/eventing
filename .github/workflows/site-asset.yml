@@ -1,0 +1,71 @@
+name: Site asset
+
+# Builds the docs site of the minor line of the root moon.mod with the base path
+# /eventing/v/<minor>/, checks it, and gives site-<minor>.tar.gz to the caller as the
+# workflow artifact `site-asset`. The Release workflow calls it and attaches the file to the GitHub
+# release that it creates. This workflow creates no release.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref or commit SHA to check out (defaults to the caller ref)
+        type: string
+        default: ''
+    outputs:
+      minor:
+        description: The minor line of the root moon.mod, for example 0.2
+        value: ${{ jobs.build.outputs.minor }}
+      asset:
+        description: The file name of the site asset, for example site-0.2.tar.gz
+        value: ${{ jobs.build.outputs.asset }}
+
+permissions:
+  contents: read
+
+env:
+  MISE_EXPERIMENTAL: 'true'
+
+jobs:
+  build:
+    name: Build site asset
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      minor: ${{ steps.line.outputs.minor }}
+      asset: ${{ steps.line.outputs.asset }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Install pinned tools
+        uses: ./.github/actions/setup
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Read the minor line of moon.mod
+        id: line
+        run: |
+          set -euo pipefail
+          minor="$(moonx scripts/toolchain.mbtx scripts/versions.mbtx minor)"
+          echo "minor=$minor" >> "$GITHUB_OUTPUT"
+          echo "asset=site-$minor.tar.gz" >> "$GITHUB_OUTPUT"
+      - name: Build the site of ${{ steps.line.outputs.minor }}
+        env:
+          MINOR: ${{ steps.line.outputs.minor }}
+        run: mise run build:site -- --main --tree "$MINOR"
+      - name: Check the site of ${{ steps.line.outputs.minor }}
+        env:
+          MINOR: ${{ steps.line.outputs.minor }}
+        run: mise run check:site -- --tree "$MINOR"
+      - name: Pack ${{ steps.line.outputs.asset }}
+        env:
+          MINOR: ${{ steps.line.outputs.minor }}
+          ASSET: ${{ steps.line.outputs.asset }}
+        run: tar -czf "$ASSET" -C "_site/v/$MINOR" .
+      - name: Upload the site asset
+        uses: actions/upload-artifact@v4
+        with:
+          name: site-asset
+          path: ${{ steps.line.outputs.asset }}
+          if-no-files-found: error
+          retention-days: 30

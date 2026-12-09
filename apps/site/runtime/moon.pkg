@@ -1,0 +1,21 @@
+import {
+  "moonrockz/telescope/host",
+  "moonrockz/telescope/model",
+  "moonrockz/telescope/content",
+  "moonrockz/telescope/site",
+  "moonrockz/eventing-site/providers",
+  "moonrockz/eventing-site/policy",
+  "moonbitlang/async",
+  "moonbitlang/async/fs",
+  "moonbitlang/async/process",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+}
+
+import {
+  "moonbitlang/async/os_error",
+} for "wbtest"
+
+// The shared host performs native filesystem and process I/O.
+
+supported_targets = "native"

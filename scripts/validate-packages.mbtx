@@ -60,12 +60,73 @@ async fn has_package(dir : String) -> Bool {
 }
 
 ///|
+/// Extract quoted import entries from `import { ... }` blocks in a `moon.mod` file, ignoring comments.
+fn imported_modules(mod_text : String) -> Array[String] {
+  let found = []
+  let mut in_import = false
+  for raw in mod_text.split("\n") {
+    let line = raw.trim(chars=" \t\r").to_owned()
+    if line.is_empty() || line.has_prefix("#") || line.has_prefix("//") {
+      continue
+    }
+    if !in_import {
+      if line.has_prefix("import") && line.contains("{") {
+        in_import = true
+      }
+      continue
+    }
+    if line.has_prefix("}") {
+      in_import = false
+      continue
+    }
+    if line.has_prefix("\"") {
+      let rest = line[1:]
+      if rest.find("\"") is Some(end) {
+        let entry = rest[:end].to_owned()
+        let name = match entry.find("@") {
+          Some(at) => entry[:at].to_owned()
+          None => entry
+        }
+        found.push(name)
+      }
+    }
+  }
+  found
+}
+
+///|
+/// Validate module dependency boundary rules for `moon.mod` at `path` ("." for root).
+fn validate_module_deps(path : String, mod_text : String) -> Array[String] {
+  let problems = []
+  let label = if path == "." { "moon.mod" } else { "\{path}/moon.mod" }
+  let imports = imported_modules(mod_text)
+  if path != "apps/site" {
+    for forbidden in ["moonrockz/telescope", "bobzhang/beautiful_mermaid"] {
+      if imports.contains(forbidden) {
+        problems.push(
+          "\{label} may not import site-only dependency \{forbidden}",
+        )
+      }
+    }
+  }
+  if path == "pkgs/eventing" && !imports.is_empty() {
+    problems.push("pkgs/eventing/moon.mod must keep zero external dependencies")
+  }
+  problems
+}
+
+///|
 async fn main {
   println("🔍 Verifying package structure...")
   let mut errors = 0
   let error = fn(message : String) {
     println("❌ ERROR: \{message}")
     errors += 1
+  }
+  if @fs.exists("moon.mod") {
+    for problem in validate_module_deps(".", @fs.read_file("moon.mod").text()) {
+      error(problem)
+    }
   }
   let work = if @fs.exists("moon.work") {
     @fs.read_file("moon.work").text()
@@ -90,6 +151,10 @@ async fn main {
       error("\{path} has no moon.pkg in its tree")
       continue
     }
+    let mod_text = @fs.read_file("\{path}/moon.mod").text()
+    for problem in validate_module_deps(path, mod_text) {
+      error(problem)
+    }
     println("✓ \{path}")
   }
   for root in member_roots {
@@ -108,4 +173,37 @@ async fn main {
     println("❌ Found \{errors} configuration error(s)")
     @env.exit(1)
   }
+}
+
+///|
+test "validate_module_deps restricts site dependencies to apps/site and keeps core zero-dep" {
+  let site_mod =
+    #|name = "moonrockz/eventing-site"
+    #|import {
+    #|  "moonrockz/telescope@0.7.0",
+    #|  "bobzhang/beautiful_mermaid@0.2.2",
+    #|}
+  assert_eq(validate_module_deps("apps/site", site_mod), [])
+  assert_eq(validate_module_deps(".", site_mod), [
+    "moon.mod may not import site-only dependency moonrockz/telescope", "moon.mod may not import site-only dependency bobzhang/beautiful_mermaid",
+  ])
+  assert_eq(validate_module_deps("tests", site_mod), [
+    "tests/moon.mod may not import site-only dependency moonrockz/telescope", "tests/moon.mod may not import site-only dependency bobzhang/beautiful_mermaid",
+  ])
+  assert_eq(validate_module_deps("pkgs/eventing-jsonl", site_mod), [
+    "pkgs/eventing-jsonl/moon.mod may not import site-only dependency moonrockz/telescope",
+    "pkgs/eventing-jsonl/moon.mod may not import site-only dependency bobzhang/beautiful_mermaid",
+  ])
+  assert_eq(
+    validate_module_deps(
+      "pkgs/eventing", "name = \"moonrockz/eventing\"\n// comment mentioning moonrockz/telescope and import {\n",
+    ),
+    [],
+  )
+  assert_eq(
+    validate_module_deps(
+      "pkgs/eventing", "name = \"moonrockz/eventing\"\nimport {\n  \"moonbitlang/async@0.22.11\",\n}\n",
+    ),
+    ["pkgs/eventing/moon.mod must keep zero external dependencies"],
+  )
 }

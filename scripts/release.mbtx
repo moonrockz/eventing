@@ -171,10 +171,35 @@ async fn prepare(version : String) -> Unit {
 }
 
 ///|
-async fn github(version : String) -> Unit {
+/// Build the `gh release create` argument list for `tag`, `sha`, `notes_path`, and optional `assets`.
+fn release_create_args(
+  tag : String,
+  sha : String,
+  notes_path : String,
+  assets : Array[String],
+) -> Array[String] {
+  [
+    "release", "create", tag, "--target", sha, "--title", tag, "--notes-file", notes_path,
+    ..assets,
+  ]
+}
+
+///|
+/// Build the `gh release upload` argument list for `tag` and `assets`.
+fn release_upload_args(tag : String, assets : Array[String]) -> Array[String] {
+  ["release", "upload", tag, "--clobber", ..assets]
+}
+
+///|
+async fn github(version : String, assets : Array[String]) -> Unit {
   let text = notes(version)
   let sha = output("git", ["rev-parse", "HEAD"])
   let tag = "v\{version}"
+  for asset in assets {
+    if !@fs.exists(asset) || !(@fs.kind(asset) is Regular) {
+      fail_with("Release asset must be an existing regular file: \{asset}")
+    }
+  }
   let remote = output("git", [
     "ls-remote",
     "--tags",
@@ -200,12 +225,11 @@ async fn github(version : String) -> Unit {
   if code == 0 {
     output("gh", ["release", "edit", tag, "--draft=false", "--notes-file", path])
     |> ignore
+    if !assets.is_empty() {
+      output("gh", release_upload_args(tag, assets)) |> ignore
+    }
   } else if err.text().contains("404") {
-    output("gh", [
-      "release", "create", tag, "--target", sha, "--title", tag, "--notes-file",
-      path,
-    ])
-    |> ignore
+    output("gh", release_create_args(tag, sha, path, assets)) |> ignore
   } else {
     fail_with("Cannot inspect GitHub release: \{err.text()}")
   }
@@ -263,11 +287,11 @@ async fn main {
     ["validate"] => validate(None) |> println
     ["validate", version] => validate(Some(version)) |> println
     ["notes", version] => println(notes(version))
-    ["github", version] => github(version)
+    ["github", version, .. assets] => github(version, assets.to_owned())
     ["status"] => status()
     _ =>
       fail_with(
-        "Usage: release.mbtx version | prepare X.Y.Z | validate [X.Y.Z] | notes X.Y.Z | github X.Y.Z | status",
+        "Usage: release.mbtx version | prepare X.Y.Z | validate [X.Y.Z] | notes X.Y.Z | github X.Y.Z [assets...] | status",
       )
   }
 }
@@ -292,4 +316,22 @@ test "release versions reject malformed and noncanonical inputs" {
   }
   assert_true(valid_version("0.0.1"))
   assert_true(valid_version("12.34.56"))
+}
+
+///|
+test "github release commands include optional assets" {
+  assert_eq(release_create_args("v0.3.0", "abc123", "notes.txt", []), [
+    "release", "create", "v0.3.0", "--target", "abc123", "--title", "v0.3.0", "--notes-file",
+    "notes.txt",
+  ])
+  assert_eq(
+    release_create_args("v0.3.0", "abc123", "notes.txt", ["site-0.3.tar.gz"]),
+    [
+      "release", "create", "v0.3.0", "--target", "abc123", "--title", "v0.3.0", "--notes-file",
+      "notes.txt", "site-0.3.tar.gz",
+    ],
+  )
+  assert_eq(release_upload_args("v0.3.0", ["site-0.3.tar.gz"]), [
+    "release", "upload", "v0.3.0", "--clobber", "site-0.3.tar.gz",
+  ])
 }

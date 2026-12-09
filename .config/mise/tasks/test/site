@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Run site unit tests, highlight tests, and Playwright browser smoke tests (args: [--tree next|<minor>] [--port <n>])"
+set -euo pipefail
+export PATH="$(mise where http:moonbit)/bin:$PATH"
+exec moonx scripts/toolchain.mbtx scripts/site.mbtx test "$@"

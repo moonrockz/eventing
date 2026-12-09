@@ -24,7 +24,7 @@ import {
 /// or `moonx scripts/toolchain.mbtx scripts/versions.mbtx set X.Y.Z`. The script exits with a non-zero code on failure.
 
 ///|
-let usage : String = "Usage: versions.mbtx check [X.Y.Z] | set X.Y.Z"
+let usage : String = "Usage: versions.mbtx check [X.Y.Z] | set X.Y.Z | minor"
 
 ///|
 /// The source files that hold a version string, with the text that comes right before the version.
@@ -342,6 +342,27 @@ async fn set(version : String) -> Unit {
 }
 
 ///|
+/// The minor line `X.Y` of a semantic version `X.Y.Z`, or `None`.
+fn minor_of(version : String) -> String? {
+  guard is_semver(version) else { return None }
+  let parts = version.split(".").map(p => p.to_owned()).collect()
+  Some("\{parts[0]}.\{parts[1]}")
+}
+
+///|
+async fn print_minor() -> Unit {
+  let root_text = read_text("moon.mod")
+  match mod_version(root_text) {
+    Some(v) =>
+      match minor_of(v) {
+        Some(line) => println(line)
+        None => fail_with("The root moon.mod version '\{v}' is not X.Y.Z.")
+      }
+    None => fail_with("The root moon.mod has no version line.")
+  }
+}
+
+///|
 async fn main {
   match @env.args()[1:] {
     ["check"] => check(None)
@@ -357,6 +378,7 @@ async fn main {
       } else {
         fail_with("\{v} is not a version of the form X.Y.Z.")
       }
+    ["minor"] => print_minor()
     _ => fail_with(usage)
   }
 }
@@ -418,6 +440,14 @@ impl @moonspec.World for VersionsWorld with fn configure(self, setup) {
   setup.then1("the mismatches are {string}", fn(expected : String) raise {
     @expect.expect(self.found.join("|")).to_equal(expected)
   })
+}
+
+///|
+test "minor_of extracts X.Y from valid semver" {
+  assert_eq(minor_of("0.2.0"), Some("0.2"))
+  assert_eq(minor_of("12.34.56"), Some("12.34"))
+  assert_eq(minor_of("0.2"), None)
+  assert_eq(minor_of("v0.2.0"), None)
 }
 
 ///|

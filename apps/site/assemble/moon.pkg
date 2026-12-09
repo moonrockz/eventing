@@ -1,0 +1,22 @@
+import {
+  "moonrockz/eventing-site/policy",
+  "moonrockz/telescope/model",
+  "moonrockz/telescope/host",
+  "moonbitlang/async",
+  "moonbitlang/async/fs",
+  "moonbitlang/async/process",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+}
+
+// MoonBit 1.0.0-rc1 requires `moonbitlang/async` for `async fn main` and `async test` ([4037]),
+// yet reports it as `unused_package` ([0029]) when nothing references `@async` directly.
+// Remove this override once the compiler credits `async fn main` or the package moves to `moonbitlang/core/async`.
+
+warnings = "-unused_package"
+
+// This private host tool uses native process and filesystem APIs for release archives.
+
+supported_targets = "native"
+
+pkgtype(kind: "executable")

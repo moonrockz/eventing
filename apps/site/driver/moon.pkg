@@ -1,0 +1,19 @@
+import {
+  "moonrockz/eventing-site/runtime",
+  "moonrockz/eventing-site/policy",
+  "moonrockz/telescope/model",
+  "moonbitlang/async",
+  "moonbitlang/core/env",
+}
+
+// MoonBit 1.0.0-rc1 requires `moonbitlang/async` for `async fn main` ([4037]),
+// yet reports it as `unused_package` ([0029]) when nothing references `@async` directly.
+// Remove this override once the compiler credits `async fn main` or the package moves to `moonbitlang/core/async`.
+
+warnings = "-unused_package"
+
+// The executable delegates filesystem and process I/O to the native Telescope host.
+
+supported_targets = "native"
+
+pkgtype(kind: "executable")

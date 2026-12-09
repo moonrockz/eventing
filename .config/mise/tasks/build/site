@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Build the Eventing docs site into _site/ (args: [--main] [--tree next|<minor>])"
+set -euo pipefail
+export PATH="$(mise where http:moonbit)/bin:$PATH"
+exec moonx scripts/toolchain.mbtx scripts/site.mbtx build "$@"

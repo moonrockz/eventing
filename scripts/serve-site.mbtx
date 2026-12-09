@@ -1,0 +1,348 @@
+----
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/process",
+  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+}
+----
+
+///|
+/// Serve the built docs site in `_site/` below its base path, as GitHub Pages does, and build it again
+/// after a source file changes.
+///
+/// Usage: `mise run dev:site`, or `moonx scripts/serve-site.mbtx [--port <n>] [--no-watch]`.
+/// The base path is the `base_path` of `site/site.json`. The default port is 4173.
+/// Telescope owns loopback HTTP serving, containment and directory routing.
+/// This task owns compilation, the polling watch and child process lifecycle.
+/// Run it from the workspace root.
+
+///|
+/// The exit codes of this script: 0 for success, 1 for a runtime failure, and 2
+/// for a usage error. A script that succeeds ends `main` normally.
+enum ExitCode {
+  Failure
+  Usage
+}
+
+///|
+/// Ends the script with this exit code.
+fn ExitCode::exit(self : ExitCode) -> Unit {
+  @env.exit(
+    match self {
+      Failure => 1
+      Usage => 2
+    },
+  )
+}
+// End of the exit codes.
+
+///|
+suberror SiteError {
+  SiteError(String)
+}
+
+///|
+let usage : String = "Usage: moonx scripts/serve-site.mbtx [--port <n>] [--no-watch]"
+
+///|
+/// The built site, relative to the workspace root.
+let site_dir : String = "_site"
+
+///|
+/// The source directories that the watch always polls, relative to the workspace root.
+let watched : Array[String] = ["docs", "site", "apps/site"]
+
+///|
+/// Directory names that the watch skips: build output and installed packages.
+let skipped : Array[String] = ["_build", "node_modules", ".mooncakes"]
+
+///|
+/// A validated loopback port in the inclusive range 1..=65535.
+#derive(Eq, Debug)
+struct Port {
+  value : Int32
+}
+
+///|
+fn Port::Port(text : String) -> Port raise SiteError {
+  guard text != "" && text.iter().all(c => c >= '0' && c <= '9') else {
+    raise SiteError("bad port `\{text}`; expected 1 through 65535. \{usage}")
+  }
+  let value = @string.parse_int(text) catch {
+    _ =>
+      raise SiteError("bad port `\{text}`; expected 1 through 65535. \{usage}")
+  }
+  guard value >= 1 && value <= 65535 else {
+    raise SiteError("bad port `\{text}`; expected 1 through 65535. \{usage}")
+  }
+  { value, }
+}
+
+///|
+let default_port : Port = { value: 4173, }
+
+///|
+/// The options of the script.
+#derive(Eq, Debug)
+struct Options {
+  port : Port
+  watch : Bool
+}
+
+///|
+fn parse_options(args : Array[String]) -> Options raise SiteError {
+  let mut port = default_port
+  let mut watch = true
+  let mut i = 0
+  while i < args.length() {
+    match args[i] {
+      "--no-watch" => watch = false
+      "--port" => {
+        guard i + 1 < args.length() else {
+          raise SiteError("`--port` needs a port number. \{usage}")
+        }
+        port = Port(args[i + 1])
+        i += 1
+      }
+      arg => raise SiteError("unknown option `\{arg}`. \{usage}")
+    }
+    i += 1
+  }
+  { port, watch, }
+}
+
+///|
+/// The `base_path` of `site/site.json`.
+fn base_path(text : String) -> String raise SiteError {
+  let json = @json.parse(text) catch {
+    error => raise SiteError("site/site.json: not valid JSON: \{error}")
+  }
+  guard json is Object(fields) && fields.get("base_path") is Some(String(base)) else {
+    raise SiteError("site/site.json: missing string field `base_path`")
+  }
+  base
+}
+
+///|
+/// The directories that the watch polls: `watched`, the directory `pkgs/<name>` of each package in
+/// `packages`, and each module directory in `api` of `site/site.json`, in that order without repeats.
+fn watched_dirs(text : String) -> Array[String] raise SiteError {
+  let json = @json.parse(text) catch {
+    error => raise SiteError("site/site.json: not valid JSON: \{error}")
+  }
+  let dirs = watched.copy()
+  guard json is Object(fields) else { return dirs }
+  let add = fn(dir : String) { if !dirs.contains(dir) { dirs.push(dir) } }
+  if fields.get("packages") is Some(Array(items)) {
+    for item in items {
+      if item is String(name) {
+        add("pkgs/\{name}")
+      }
+    }
+  }
+  if fields.get("api") is Some(Array(items)) {
+    for item in items {
+      if item is String(dir) {
+        add(dir)
+      }
+    }
+  }
+  dirs
+}
+
+///|
+/// The newest modification time and the count of the files below `dir`, without the skipped
+/// directories. A missing directory gives `(0, 0)`.
+async fn snapshot(dir : String) -> (Int64, Int32) {
+  guard @fs.exists(dir) else { return (0, 0) }
+  let mut newest : Int64 = 0
+  let mut count = 0
+  for name in @fs.readdir(dir) {
+    let path = "\{dir}/\{name}"
+    match @fs.kind(path) {
+      Directory =>
+        if !skipped.contains(name) {
+          let (time, files) = snapshot(path)
+          if time > newest {
+            newest = time
+          }
+          count += files
+        }
+      Regular => {
+        let (seconds, nanoseconds) = @fs.mtime(path)
+        let time = seconds * 1_000_000_000L + nanoseconds.to_int64()
+        if time > newest {
+          newest = time
+        }
+        count += 1
+      }
+      _ => ()
+    }
+  }
+  (newest, count)
+}
+
+///|
+async fn sources_snapshot() -> Array[(Int64, Int32)] {
+  let out = []
+  let dirs = watched_dirs(@fs.read_file("site/site.json").text()) catch {
+    _ => watched
+  }
+  for dir in dirs {
+    if @fs.exists(dir) {
+      out.push(snapshot(dir))
+    }
+  }
+  out
+}
+
+///|
+async fn build() -> Unit {
+  let code = @process.run(
+    "moonx",
+    ["scripts/site.mbtx", "build"],
+    stdout=@stdio.stdout,
+    stderr=@stdio.stderr,
+  ) catch {
+    error => {
+      eprintln("❌ site build did not run: \{error}")
+      return
+    }
+  }
+  if code != 0 {
+    eprintln("❌ site build failed; the server keeps the last build")
+  }
+}
+
+///|
+/// Poll the sources every 500 ms and build the site again after a change.
+async fn watch_sources() -> Unit {
+  let mut last = sources_snapshot()
+  println("Watching site sources")
+  while true {
+    @async.sleep(500)
+    let now = sources_snapshot() catch { _ => continue }
+    if now != last {
+      // Keep the pre-build snapshot so edits saved while `build()` is running
+      // trigger another rebuild on the next poll instead of being swallowed.
+      last = now
+      println("🔁 sources changed; building the site")
+      build()
+    }
+  }
+}
+
+///|
+async fn main {
+  let options = parse_options(@env.args()[1:].to_owned()) catch {
+    SiteError(message) => {
+      eprintln("❌ \{message}")
+      ExitCode::Usage.exit()
+      return
+    }
+  }
+  let base = base_path(@fs.read_file("site/site.json").text()) catch {
+    SiteError(message) => {
+      eprintln("❌ \{message}")
+      ExitCode::Failure.exit()
+      return
+    }
+    error => {
+      eprintln("❌ site/site.json: \{error}")
+      ExitCode::Failure.exit()
+      return
+    }
+  }
+  let code = @process.run(
+    "moon",
+    ["build", "--target", "native", "--release", "apps/site/driver"],
+    stdout=@stdio.stdout,
+    stderr=@stdio.stderr,
+  )
+  if code != 0 {
+    ExitCode::Failure.exit()
+  }
+  // Windows does not find a program with a relative path that has the separator `/`.
+  let driver = @fs.realpath(
+    "_build/native/release/build/moonrockz/eventing-site/driver/driver.exe",
+  )
+  println("🌐 Site: http://127.0.0.1:\{options.port.value}\{base}")
+  @async.with_task_group() <| group => {
+    if options.watch {
+      group.spawn_bg(watch_sources)
+    }
+    let result = @process.run(
+      driver,
+      [
+        "serve",
+        "--root",
+        ".",
+        "--out",
+        site_dir,
+        "--port",
+        options.port.value.to_string(),
+      ],
+      stdout=@stdio.stdout,
+      stderr=@stdio.stderr,
+    )
+    if result != 0 {
+      ExitCode::Failure.exit()
+    }
+  }
+}
+
+///|
+test "options" {
+  assert_eq(parse_options([]), { port: default_port, watch: true, })
+  assert_eq(parse_options(["--port", "1", "--no-watch"]), {
+    port: Port("1"),
+    watch: false,
+  })
+  assert_eq(parse_options(["--port", "65535"]), {
+    port: Port("65535"),
+    watch: true,
+  })
+  let message = try parse_options(["--watch"]) catch {
+    SiteError(message) => message
+  } noraise {
+    _ => ""
+  }
+  assert_eq(message, "unknown option `--watch`. \{usage}")
+  let missing_port = try parse_options(["--port"]) catch {
+    SiteError(message) => message
+  } noraise {
+    _ => ""
+  }
+  assert_eq(missing_port, "`--port` needs a port number. \{usage}")
+  for bad in ["", "0", "65536", "-1", "+1", "x", "9999999999999999999999"] {
+    let failed = try {
+      ignore(parse_options(["--port", bad]))
+      false
+    } catch {
+      SiteError(_) => true
+    }
+    assert_true(failed)
+  }
+}
+
+///|
+test "the watch follows the packages and API modules of site/site.json" {
+  assert_eq(
+    watched_dirs(
+      "{\"packages\": [\"eventing\", \"eventing-jsonl\"], \"api\": [\"pkgs/eventing-sqlite\", \"pkgs/eventing-jsonl\"]}",
+    ),
+    [
+      "docs", "site", "apps/site", "pkgs/eventing", "pkgs/eventing-jsonl", "pkgs/eventing-sqlite",
+    ],
+  )
+  assert_eq(watched_dirs("{}"), ["docs", "site", "apps/site"])
+}
+
+///|
+test "the base path comes from site/site.json" {
+  assert_eq(base_path("{\"base_path\": \"/eventing/\"}"), "/eventing/")
+}

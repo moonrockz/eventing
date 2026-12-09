@@ -1,0 +1,72 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing-site/policy"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+#derive(@debug.Debug)
+pub suberror ArgumentError {
+  InvalidArgument(String, ArgumentRule)
+}
+pub fn ArgumentError::message(Self) -> String
+pub fn ArgumentError::to_repr(Self) -> @debug.Repr
+
+// Types and methods
+#derive(@debug.Debug)
+pub enum ArgumentRule {
+  PathSyntax
+  PortDigits
+  PortRange
+  TreeSyntax
+  BaseSyntax
+  CommandExpected
+  OptionValue
+  UnknownOption
+}
+pub fn ArgumentRule::to_repr(Self) -> @debug.Repr
+
+pub struct BasePath {
+  // private fields
+}
+pub fn BasePath::BasePath(String) -> Self raise ArgumentError
+pub fn BasePath::text(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum BuildMode {
+  Main
+  Preview
+}
+pub fn BuildMode::to_repr(Self) -> @debug.Repr
+
+pub(all) enum Command {
+  Build(root~ : LocalPath, out~ : LocalPath, tree~ : TreePrefix, mode~ : BuildMode)
+  Check(root~ : LocalPath, dir~ : LocalPath, base~ : BasePath?)
+  Serve(root~ : LocalPath, out~ : LocalPath, port~ : Port)
+}
+pub fn Command::Command(Array[String]) -> Self raise ArgumentError
+
+pub struct LocalPath {
+  // private fields
+}
+pub fn LocalPath::LocalPath(String) -> Self raise ArgumentError
+pub fn LocalPath::text(Self) -> String
+
+pub struct Port {
+  // private fields
+}
+pub fn Port::Port(String) -> Self raise ArgumentError
+pub fn Port::number(Self) -> Int32
+
+pub struct TreePrefix {
+  // private fields
+}
+pub fn TreePrefix::TreePrefix(String) -> Self raise ArgumentError
+pub fn TreePrefix::text(Self) -> String
+
+// Type aliases
+
+// Traits

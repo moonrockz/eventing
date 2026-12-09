@@ -121,12 +121,19 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - run: mise run test:docker
 
+  site:
+    name: Site
+    needs: [lint]
+    uses: ./.github/workflows/site-build.yml
+    with:
+      pages: false
+
   ci-ok:
     name: ci-ok
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: always()
-    needs: [lint, build, test, windows, test-scripts, test-docker]
+    needs: [lint, build, test, windows, test-scripts, test-docker, site]
     steps:
       - name: Require every job to succeed
         env:

@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Check links, routes, and search index of the built docs site (args: [--tree next|<minor>])"
+set -euo pipefail
+export PATH="$(mise where http:moonbit)/bin:$PATH"
+exec moonx scripts/toolchain.mbtx scripts/site.mbtx check "$@"

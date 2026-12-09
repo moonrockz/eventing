@@ -1,0 +1,35 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing-site/assemble"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+type AssembleUsageError
+
+#derive(Eq, @debug.Debug)
+type VersionError
+
+// Types and methods
+type AssembleOptions
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+type MinorLine
+
+type Plan
+
+#derive(Eq, @debug.Debug)
+type Release
+
+#derive(Compare, Eq, @debug.Debug)
+type ReleaseVersion
+
+#derive(Eq, @debug.Debug)
+type VersionRule
+
+// Type aliases
+
+// Traits
