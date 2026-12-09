@@ -196,8 +196,8 @@ async fn github(version : String, assets : Array[String]) -> Unit {
   let sha = output("git", ["rev-parse", "HEAD"])
   let tag = "v\{version}"
   for asset in assets {
-    if !@fs.exists(asset) {
-      fail_with("Release asset not found: \{asset}")
+    if !@fs.exists(asset) || !(@fs.kind(asset) is Regular) {
+      fail_with("Release asset must be an existing regular file: \{asset}")
     }
   }
   let remote = output("git", [

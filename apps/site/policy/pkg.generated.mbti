@@ -35,10 +35,17 @@ pub struct BasePath {
 pub fn BasePath::BasePath(String) -> Self raise ArgumentError
 pub fn BasePath::text(Self) -> String
 
+#derive(Eq, @debug.Debug)
+pub(all) enum BuildMode {
+  Main
+  Preview
+}
+pub fn BuildMode::to_repr(Self) -> @debug.Repr
+
 pub(all) enum Command {
-  Build(LocalPath, LocalPath, TreePrefix, Bool)
-  Check(LocalPath, LocalPath, BasePath?)
-  Serve(LocalPath, LocalPath, Port)
+  Build(root~ : LocalPath, out~ : LocalPath, tree~ : TreePrefix, mode~ : BuildMode)
+  Check(root~ : LocalPath, dir~ : LocalPath, base~ : BasePath?)
+  Serve(root~ : LocalPath, out~ : LocalPath, port~ : Port)
 }
 pub fn Command::Command(Array[String]) -> Self raise ArgumentError
 

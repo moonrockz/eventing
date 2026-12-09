@@ -72,14 +72,18 @@ test "base paths are normalized and absolute" {
 ///|
 test "command parsing returns typed values and rejects unknown or incomplete options" {
   guard @policy.Command(["build", "--tree-path", "next/", "--main"])
-    is Build(root, out, tree, main_build) else {
+    is Build(root~, out~, tree~, mode~) else {
     fail("expected build")
   }
   assert_eq(root.text(), ".")
   assert_eq(out.text(), "_site")
   assert_eq(tree.text(), "next/")
-  assert_true(main_build)
-  guard @policy.Command(["serve", "--port", "1"]) is Serve(_, _, port) else {
+  assert_eq(mode, @policy.Main)
+  guard @policy.Command(["build"]) is Build(mode=preview_mode, ..) else {
+    fail("expected preview build")
+  }
+  assert_eq(preview_mode, @policy.Preview)
+  guard @policy.Command(["serve", "--port", "1"]) is Serve(port~, ..) else {
     fail("expected serve")
   }
   assert_eq(port.number(), 1)

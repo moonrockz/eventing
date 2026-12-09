@@ -25,6 +25,7 @@
 .ev-home h2 { margin: 0 0 .7rem; font-size: clamp(1.75rem, 3vw, 2.3rem); letter-spacing: -.03em; line-height: 1.2; }
 .ev-section-lead { margin: 0 0 1.8rem; color: var(--muted); max-width: 42rem; }
 .ev-modules { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+.ev-modules.ev-modules-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .ev-card { display: flex; flex-direction: column; padding: 1.4rem; border: 1px solid var(--border); border-radius: .8rem; background: var(--surface); color: var(--page-fg); }
 .ev-card:hover { border-color: var(--accent); }
 .ev-card-label { color: var(--muted); font: .72rem var(--font-mono); margin-bottom: .65rem; overflow-wrap: anywhere; }
@@ -43,7 +44,7 @@
 @media (max-width: 540px) {
   .ev-home h1 { font-size: clamp(2.35rem, 10vw, 3.1rem); }
   .ev-lead { font-size: 1rem; }
-  .ev-modules { grid-template-columns: 1fr; }
+  .ev-modules, .ev-modules.ev-modules-4 { grid-template-columns: 1fr; }
   .ev-next { padding: 1.25rem; }
 }
 @media print {

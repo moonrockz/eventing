@@ -3,7 +3,7 @@
 async fn check_source_policy(
   root : String,
   configuration : String,
-  main_build : Bool,
+  mode : @policy.BuildMode,
 ) -> Unit {
   let config = @host.configuration(configuration)
   let visible = git(root, [
@@ -34,7 +34,7 @@ async fn check_source_policy(
       ])
     }
     let front = @content.parse_front_matter(path, @fs.read_file(real).text())
-    if main_build && front.flag("draft") {
+    if mode is Main && front.flag("draft") {
       problems.push(
         @model.problem(path, "draft page is not allowed in a main build"),
       )

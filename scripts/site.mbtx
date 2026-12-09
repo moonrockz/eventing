@@ -82,13 +82,18 @@ fn split_tree(args : Array[String]) -> (Array[String], String?) raise SiteError 
 }
 
 ///|
-/// Whether `text` is a minor line `X.Y` with digits only.
+/// Whether `text` is a canonical minor line `X.Y` (no leading zeros, 1..=9 digits per segment).
 fn is_minor_line(text : String) -> Bool {
   let parts = text.split(".").collect()
   parts.length() == 2 &&
   parts
   .iter()
-  .all(part => part != "" && part.iter().all(c => c >= '0' && c <= '9'))
+  .all(part => {
+    part.length() >= 1 &&
+    part.length() <= 9 &&
+    (part.length() == 1 || !part.has_prefix("0")) &&
+    part.iter().all(c => c >= '0' && c <= '9')
+  })
 }
 
 ///|

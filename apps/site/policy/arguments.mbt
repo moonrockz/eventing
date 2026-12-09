@@ -171,11 +171,27 @@ pub fn BasePath::text(self : BasePath) -> String {
 }
 
 ///|
+/// Whether a build targets a main/release deployment (strict) or a local preview (drafts allowed).
+#derive(Eq, Debug)
+pub(all) enum BuildMode {
+  Main
+  Preview
+}
+
+///|
+pub extend BuildMode with @debug.Debug::{to_repr}
+
+///|
 /// Commands describe native work after all raw CLI arguments have been parsed.
 pub(all) enum Command {
-  Build(LocalPath, LocalPath, TreePrefix, Bool)
-  Check(LocalPath, LocalPath, BasePath?)
-  Serve(LocalPath, LocalPath, Port)
+  Build(
+    root~ : LocalPath,
+    out~ : LocalPath,
+    tree~ : TreePrefix,
+    mode~ : BuildMode,
+  )
+  Check(root~ : LocalPath, dir~ : LocalPath, base~ : BasePath?)
+  Serve(root~ : LocalPath, out~ : LocalPath, port~ : Port)
 }
 
 ///|
@@ -190,13 +206,13 @@ pub fn Command::Command(args : Array[String]) -> Command raise ArgumentError {
   let mut tree = ""
   let mut base : String? = None
   let mut port = "4173"
-  let mut main_build = false
+  let mut mode : BuildMode = Preview
   let mut i = 0
   while i < rest.length() {
     let key = rest[i]
     match key {
       "--main" if command == "build" => {
-        main_build = true
+        mode = Main
         i += 1
       }
       "--root" | "--out" | "--dir" => {
@@ -238,8 +254,8 @@ pub fn Command::Command(args : Array[String]) -> Command raise ArgumentError {
   let root = LocalPath(root)
   let out = LocalPath(out)
   match command {
-    "build" => Build(root, out, TreePrefix(tree), main_build)
-    "check" => Check(root, out, base.map(v => BasePath(v)))
-    _ => Serve(root, out, Port(port))
+    "build" => Build(root~, out~, tree=TreePrefix(tree), mode~)
+    "check" => Check(root~, dir=out, base=base.map(v => BasePath(v)))
+    _ => Serve(root~, out~, port=Port(port))
   }
 }

@@ -116,6 +116,14 @@ jobs:
         with:
           name: site-asset
           path: ${{ runner.temp }}/site-asset
+      - name: Verify the site asset file before publishing
+        env:
+          SITE_ASSET_NAME: ${{ needs.site.outputs.asset }}
+          SITE_ASSET_PATH: ${{ runner.temp }}/site-asset/${{ needs.site.outputs.asset }}
+        run: |
+          set -euo pipefail
+          test -n "$SITE_ASSET_NAME"
+          test -f "$SITE_ASSET_PATH"
       - name: Verify requested version again
         env:
           RELEASE_VERSION: ${{ inputs.version }}

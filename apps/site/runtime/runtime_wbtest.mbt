@@ -91,7 +91,7 @@ async test "source policy checks native canonical paths before rendering" {
   let root = fixture()
   defer @async.protect_from_cancel(() => remove_fixture(root))
   let config = effective_configuration(root, @policy.TreePrefix(""))
-  check_source_policy(root, config, true) catch {
+  check_source_policy(root, config, @policy.Main) catch {
     @model.Invalid(problems) => fail(problems.map(p => p.render()).join("\n"))
     error => raise error
   }
@@ -117,7 +117,7 @@ async test "source policy rejects a canonical path outside the project" {
   }
   let config = effective_configuration(root, @policy.TreePrefix(""))
   let problems = try {
-    check_source_policy(root, config, true)
+    check_source_policy(root, config, @policy.Main)
     []
   } catch {
     @model.Invalid(problems) => problems
@@ -134,7 +134,7 @@ async test "the shared host preserves content and active deployment bases" {
   for suffix in ["", "next/"] {
     let config = effective_configuration(root, @policy.TreePrefix(suffix))
     let out = "\{root}/out-\{suffix.replace_all(old="/", new="-")}"
-    let warnings = build(root, config, out, main_build=true) catch {
+    let warnings = build(root, config, out, mode=@policy.Main) catch {
       @model.Invalid(problems) => fail(problems.map(p => p.render()).join("\n"))
       error => raise error
     }
@@ -206,7 +206,7 @@ async test "invalid prose and diagram inputs still fail with the source" {
     write(root, "docs/" + file, body)
     let config = effective_configuration(root, @policy.TreePrefix(""))
     let problems = try {
-      ignore(build(root, config, root + "/out", main_build=true))
+      ignore(build(root, config, root + "/out", mode=@policy.Main))
       []
     } catch {
       @model.Invalid(problems) => problems
@@ -216,5 +216,23 @@ async test "invalid prose and diagram inputs still fail with the source" {
       fail("expected a build failure for \{file}")
     }
     assert_true(problems.iter().any(p => p.file.contains(file)))
+    if file == "code.md" {
+      assert_true(problems.iter().any(p => p.line == 3))
+    }
   }
+}
+
+///|
+async test "draft pages are allowed in preview builds" {
+  let root = fixture()
+  defer @async.protect_from_cancel(() => remove_fixture(root))
+  write(root, "docs/draft.md", "---\ndraft: true\n---\n# Draft")
+  let config = effective_configuration(root, @policy.TreePrefix(""))
+  let out = root + "/out"
+  ignore(build(root, config, out, mode=@policy.Preview)) catch {
+    @model.Invalid(problems) => fail(problems.map(p => p.render()).join("\n"))
+    error => raise error
+  }
+  assert_true(@fs.exists(out + "/docs/guide/index.html"))
+  assert_false(@fs.exists(out + "/docs/draft/index.html"))
 }
