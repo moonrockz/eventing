@@ -1,11 +1,11 @@
 name = "moonrockz/eventing-sqlite"
 
-version = "0.2.0"
+version = "0.3.0"
 
 preferred_target = "native"
 
 import {
-  "moonrockz/eventing@0.2.0",
+  "moonrockz/eventing@0.3.0",
   "moonbitstack/moondb@0.3.3",
   "moonbitstack/moonsqlite@0.4.3",
   "moonbitlang/async@0.22.11",

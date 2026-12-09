@@ -7,6 +7,22 @@ is 0.x, a minor release can contain breaking changes.
 <!-- git-cliff: end of header -->
 
 
+## [0.3.0] - 2026-12-09
+
+Launches the official versioned documentation and landing site for Eventing for MoonBit at [moonrockz.github.io/eventing](https://moonrockz.github.io/eventing/), alongside synced `0.3.0` releases of all four workspace modules:
+
+- **Versioned documentation and landing site (`site-0.3.tar.gz`):** Powered by `moonrockz/telescope@0.7.0` with Smithy light/dark theming, full `moon doc` API references for `moonrockz/eventing`, `moonrockz/eventing-sqlite`, `moonrockz/eventing-postgres`, and `moonrockz/eventing-jsonl`, user guides (Getting Started, Deciders/Views/Reactors, Storage Adapters, Architecture Overview), inline Mermaid diagrams, Shiki dual-theme highlighting, Playwright accessibility/browser smoke checks, and automated minor-line site archives (`v/0.3/`, `latest/`, and `next/`) attached to GitHub Releases.
+- **`moonrockz/eventing@0.3.0`**, **`moonrockz/eventing-sqlite@0.3.0`**, **`moonrockz/eventing-postgres@0.3.0`**, and **`moonrockz/eventing-jsonl@0.3.0`:** Version-aligned workspace release preserving zero external dependencies and four-target portability (`wasm`, `wasm-gc`, `js`, `native`) on `moonrockz/eventing`.
+
+### 🚀 Features
+
+- *(site)* Add Telescope documentation and landing site ([#26](https://github.com/moonrockz/eventing/pull/26)) by @DamianReeves
+
+**Full changelog**: https://github.com/moonrockz/eventing/compare/v0.2.0...v0.3.0
+
+
+
+
 ## [0.2.0] - 2026-12-08
 
 Adds the opt-in append-only JSONL storage adapter `moonrockz/eventing-jsonl@0.2.0` alongside synced `0.2.0` releases of `moonrockz/eventing`, `moonrockz/eventing-sqlite`, and `moonrockz/eventing-postgres`:
