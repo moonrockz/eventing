@@ -1,0 +1,16 @@
+import {
+  "moonbitlang/async/js_async",
+  "moonrockz/eventing",
+  "moonrockz/eventing-jsonl" @eventing_jsonl,
+  "moonrockz/eventing-jsonl/core" @jsonl_core,
+  "moonrockz/eventing-js-bridge/jsonl_wire",
+  "moonrockz/eventing-js-bridge/wire",
+}
+
+supported_targets = "js"
+
+pkgtype(kind: "foreign_library")
+
+options(
+  link: { "js": { "format": "esm" } },
+)

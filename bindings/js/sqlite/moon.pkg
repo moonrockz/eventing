@@ -1,0 +1,16 @@
+import {
+  "moonbitlang/async/js_async",
+  "moonbitstack/moondb",
+  "moonrockz/eventing",
+  "moonrockz/eventing-sqlite" @eventing_sqlite,
+  "moonrockz/eventing-js-bridge/sqlite_wire",
+  "moonrockz/eventing-js-bridge/wire",
+}
+
+supported_targets = "js"
+
+pkgtype(kind: "foreign_library")
+
+options(
+  link: { "js": { "format": "cjs" } },
+)

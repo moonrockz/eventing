@@ -1,0 +1,33 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing-js-bridge/jsonl_wire"
+
+import {
+  "moonbitlang/core/json",
+  "moonrockz/eventing-js-bridge/wire",
+  "moonrockz/eventing-jsonl/core",
+}
+
+// Values
+pub fn decode_layout(@json.Json) -> @core.JsonlLayout raise @wire.WireDecodeError
+
+pub fn decode_recovery_policy(@json.Json) -> @core.RecoveryPolicy raise @wire.WireDecodeError
+
+pub fn decode_sync_policy(@json.Json) -> @core.SyncPolicy raise @wire.WireDecodeError
+
+pub fn encode_config_error(@core.JsonlConfigError) -> @json.Json
+
+pub fn encode_layout(@core.JsonlLayout) -> @json.Json
+
+pub fn encode_open_error(@core.JsonlOpenError) -> @json.Json
+
+pub fn encode_recovery_policy(@core.RecoveryPolicy) -> @json.Json
+
+pub fn encode_sync_policy(@core.SyncPolicy) -> @json.Json
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,7 @@
+import {
+  "moonbitstack/moondb",
+  "moonrockz/eventing-sqlite" @sqlite,
+  "moonrockz/eventing-js-bridge/wire",
+}
+
+supported_targets = "+native+js"

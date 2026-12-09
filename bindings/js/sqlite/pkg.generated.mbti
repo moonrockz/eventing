@@ -1,0 +1,68 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing-js-bridge/sqlite"
+
+import {
+  "moonbitlang/async/js_async",
+}
+
+// Values
+pub fn sqlite_append(JsHandle, String, JsBlobs) -> @js_async.Promise[JsBridgeReply]
+
+pub fn sqlite_checkpoint_load(JsHandle, String) -> @js_async.Promise[JsBridgeReply]
+
+pub fn sqlite_checkpoint_save(JsHandle, String, String) -> @js_async.Promise[JsBridgeReply]
+
+pub fn sqlite_close(JsHandle) -> @js_async.Promise[JsBridgeReply]
+
+pub fn sqlite_event_store(JsHandle) -> JsBridgeReply
+
+pub fn sqlite_execute(JsHandle, String, String, JsBlobs) -> @js_async.Promise[JsBridgeReply]
+
+pub fn sqlite_is_closed(JsHandle) -> JsBridgeReply
+
+pub fn sqlite_open(String) -> @js_async.Promise[JsBridgeReply]
+
+pub fn sqlite_parse_primitive(String, String) -> JsBridgeReply
+
+pub fn sqlite_query(JsHandle, String, String, JsBlobs) -> @js_async.Promise[JsBridgeReply]
+
+pub fn sqlite_query_one(JsHandle, String, String, JsBlobs) -> @js_async.Promise[JsBridgeReply]
+
+pub fn sqlite_read_all(JsHandle, String) -> @js_async.Promise[JsBridgeReply]
+
+pub fn sqlite_read_stream(JsHandle, String) -> @js_async.Promise[JsBridgeReply]
+
+pub fn sqlite_set_clock(JsHandle, String) -> JsBridgeReply
+
+pub fn sqlite_snapshot_load(JsHandle, String) -> @js_async.Promise[JsBridgeReply]
+
+pub fn sqlite_snapshot_save(JsHandle, String, JsBlobs) -> @js_async.Promise[JsBridgeReply]
+
+pub fn sqlite_stream_version(JsHandle, String) -> @js_async.Promise[JsBridgeReply]
+
+pub fn sqlite_tx_execute(JsHandle, String, String, JsBlobs) -> JsBridgeReply
+
+pub fn sqlite_tx_query(JsHandle, String, String, JsBlobs) -> JsBridgeReply
+
+pub fn sqlite_tx_query_one(JsHandle, String, String, JsBlobs) -> JsBridgeReply
+
+pub fn sqlite_with_inline_projection(JsHandle, JsCallback) -> JsBridgeReply
+
+// Errors
+
+// Types and methods
+#external
+pub type JsBlobs
+
+#external
+pub type JsBridgeReply
+
+#external
+pub type JsCallback
+
+#external
+pub type JsHandle
+
+// Type aliases
+
+// Traits
