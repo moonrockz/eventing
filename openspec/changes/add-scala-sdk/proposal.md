@@ -46,7 +46,8 @@ None. Existing MoonBit library specs, `ts-js-bridge`, `ts-npm-sdk`, `ts-storage-
 
 ## Tracking
 
-- Owning Beads epic and child beads will be created after design review and owner approval, and recorded on the `Bead:` lines in `tasks.md`.
+- Epic: `eventing-97m` (`add-scala-sdk: Cross-platform Scala 3 SDK (JVM, Scala.js, Scala Native)`)
+- Child beads: `eventing-97m.1` (Group 1), `eventing-97m.2` (Group 2), `eventing-97m.3` (Group 3), `eventing-97m.4` (Group 4), `eventing-97m.5` (Group 5), `eventing-97m.6` (Group 6).
 
 ## Impact
 
