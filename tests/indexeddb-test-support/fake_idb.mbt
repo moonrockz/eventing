@@ -93,6 +93,45 @@ pub async fn set_schema_format_version(
 }
 
 ///|
+extern "js" fn js_set_malformed_schema_meta(
+  env : @indexeddb.IdbEnvironment,
+  db_name : String,
+) -> @js_async.Promise[JsFakeReply] =
+  #|(env, dbName) =>
+  #|  new Promise((resolve) => {
+  #|    const req = env.indexedDB.open(dbName);
+  #|    req.onerror = () => resolve({ ok: false, error: String(req.error) });
+  #|    req.onsuccess = () => {
+  #|      const db = req.result;
+  #|      const tx = db.transaction(["eventing_meta"], "readwrite");
+  #|      tx.objectStore("eventing_meta").put({ schema_format_version: "2" }, "schema");
+  #|      tx.oncomplete = () => {
+  #|        db.close();
+  #|        resolve({ ok: true });
+  #|      };
+  #|      tx.onabort = () => {
+  #|        db.close();
+  #|        resolve({ ok: false, error: String(tx.error) });
+  #|      };
+  #|    };
+  #|  })
+
+///|
+/// Overwrites `eventing_meta["schema"]` with a malformed non-numeric `schema_format_version`
+/// to verify upgrade fails closed without modifying existing stores.
+pub async fn set_malformed_schema_meta(
+  env : @indexeddb.IdbEnvironment,
+  db_name : String,
+) -> Unit {
+  let reply = js_set_malformed_schema_meta(env, db_name).wait() catch {
+    err => fail("set_malformed_schema_meta rejected: \{@debug.to_string(err)}")
+  }
+  if !reply.ok() {
+    fail(reply.error_msg())
+  }
+}
+
+///|
 extern "js" fn js_seed_foreign_db(
   env : @indexeddb.IdbEnvironment,
   db_name : String,

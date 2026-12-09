@@ -163,7 +163,21 @@ extern "js" fn js_open_idb(
   #|          const metaReq = tx.objectStore("eventing_meta").get("schema");
   #|          metaReq.onsuccess = () => {
   #|            const meta = metaReq.result;
-  #|            if (meta && typeof meta.schema_format_version === "number" && meta.schema_format_version > maxSupported) {
+  #|            if (
+  #|              !meta ||
+  #|              typeof meta.schema_format_version !== "number" ||
+  #|              !Number.isInteger(meta.schema_format_version) ||
+  #|              meta.schema_format_version < 1
+  #|            ) {
+  #|              upgradeError = {
+  #|                ok: false,
+  #|                kind: "missing_eventing_stores",
+  #|                reason: "eventing_meta schema metadata record is missing or malformed",
+  #|              };
+  #|              try { tx.abort(); } catch (_) {}
+  #|              return;
+  #|            }
+  #|            if (meta.schema_format_version > maxSupported) {
   #|              upgradeError = {
   #|                ok: false,
   #|                kind: "unsupported_schema",
@@ -174,8 +188,7 @@ extern "js" fn js_open_idb(
   #|              return;
   #|            }
   #|            try {
-  #|              const needsMeta = !meta || typeof meta.schema_format_version !== "number";
-  #|              createStores(db, tx, needsMeta);
+  #|              createStores(db, tx, false);
   #|            } catch (e) {
   #|              upgradeError = { ok: false, kind: "upgrade_aborted", reason: String(e) };
   #|              try { tx.abort(); } catch (_) {}
@@ -421,9 +434,9 @@ extern "js" fn js_make_metadata(
   vals : FixedArray[String],
 ) -> JsValue =
   #|(hasCorr, corr, hasCaus, caus, keys, vals) => {
-  #|  const custom = {};
+  #|  const custom = [];
   #|  for (let i = 0; i < keys.length; i += 1) {
-  #|    custom[keys[i]] = vals[i];
+  #|    custom.push([keys[i], vals[i]]);
   #|  }
   #|  const meta = { custom };
   #|  if (hasCorr) meta.correlation_id = corr;
@@ -764,10 +777,6 @@ extern "js" fn js_has_field(obj : JsValue, key : String) -> Bool =
   #|(o, k) => !!(o && Object.prototype.hasOwnProperty.call(o, k) && o[k] !== undefined && o[k] !== null)
 
 ///|
-extern "js" fn js_obj_keys(obj : JsValue) -> FixedArray[String] =
-  #|(o) => (o && typeof o === "object" ? Object.keys(o) : [])
-
-///|
 fn decode_js_payload(
   raw : JsValue,
 ) -> @core.IdbPayloadDto raise @eventing.EventStoreError {
@@ -787,6 +796,28 @@ fn decode_js_payload(
 }
 
 ///|
+extern "js" fn js_custom_entry_keys(obj : JsValue) -> FixedArray[String] =
+  #|(o) => {
+  #|  if (Array.isArray(o)) {
+  #|    return o.filter((e) => Array.isArray(e) && typeof e[0] === "string").map((e) => e[0]);
+  #|  }
+  #|  if (o && typeof o === "object") return Object.keys(o);
+  #|  return [];
+  #|}
+
+///|
+extern "js" fn js_custom_entry_vals(obj : JsValue) -> FixedArray[String] =
+  #|(o) => {
+  #|  if (Array.isArray(o)) {
+  #|    return o.filter((e) => Array.isArray(e) && typeof e[0] === "string").map((e) => (typeof e[1] === "string" ? e[1] : ""));
+  #|  }
+  #|  if (o && typeof o === "object") {
+  #|    return Object.keys(o).map((k) => (typeof o[k] === "string" ? o[k] : ""));
+  #|  }
+  #|  return [];
+  #|}
+
+///|
 fn decode_js_metadata(raw : JsValue) -> @core.IdbMetadataDto {
   let corr = if js_field_has_str(raw, "correlation_id") {
     Some(js_field_str(raw, "correlation_id"))
@@ -799,10 +830,11 @@ fn decode_js_metadata(raw : JsValue) -> @core.IdbMetadataDto {
     None
   }
   let custom_obj = js_field_obj(raw, "custom")
-  let keys = js_obj_keys(custom_obj)
+  let keys = js_custom_entry_keys(custom_obj)
+  let vals = js_custom_entry_vals(custom_obj)
   let pairs : Array[(String, String)] = []
-  for k in keys {
-    pairs.push((k, js_field_str(custom_obj, k)))
+  for i in 0..<keys.length() {
+    pairs.push((keys[i], vals[i]))
   }
   {
     correlation_id: corr,
@@ -950,8 +982,13 @@ extern "js" fn js_run_tx(
   #|      if (spec.kind === "bound") return kr.bound(spec.lower, spec.upper, !!spec.lowerOpen, !!spec.upperOpen);
   #|      return null;
   #|    };
-  #|    const classifyError = (err) => {
-  #|      if (err && err.name === "ConstraintError") return "constraint";
+  #|    const classifyError = (err, streamId, eventId) => {
+  #|      if (err && err.name === "ConstraintError" && streamId && eventId) {
+  #|        const msg = String(err.message || err).toLowerCase();
+  #|        if (msg.includes("by_event_id") || msg.includes("event_id")) {
+  #|          return "constraint";
+  #|        }
+  #|      }
   #|      return "storage";
   #|    };
   #|    let tx;
@@ -1027,7 +1064,7 @@ extern "js" fn js_run_tx(
   #|        failed = true;
   #|        requestError = {
   #|          ok: false,
-  #|          kind: classifyError(err),
+  #|          kind: classifyError(err, streamId, eventId),
   #|          reason: err ? String(err) : "IndexedDB request failed",
   #|          streamId: streamId || "",
   #|          eventId: eventId || "",

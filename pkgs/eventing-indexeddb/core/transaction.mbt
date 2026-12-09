@@ -116,6 +116,11 @@ pub(all) enum IdbRecord {
 
 ///|
 /// Single primitive IndexedDB request submitted inside an active transaction step.
+///
+/// This low-level storage-port request type intentionally carries internal IndexedDB store and
+/// index names as `String` so internal stores (`eventing_events`, `eventing_meta`, etc.) and
+/// user projection stores share one uniform transaction wire representation; public store APIs
+/// validate user store names through `ObjectStoreName`.
 #derive(Eq, Debug)
 pub(all) enum IdbTxRequest {
   Get(store~ : String, key~ : IdbTxKey)

@@ -50,18 +50,20 @@ async fn run_step(
 
 ///|
 async fn ensure_playwright() -> Unit {
-  if !@fs.exists("apps/site/node_modules/playwright") {
+  if !@fs.exists("apps/site/node_modules/playwright/cli.js") {
     println("📦 Installing apps/site Playwright dependencies...")
     run_step("bun", ["install", "--frozen-lockfile"], cwd="apps/site")
   }
-  run_step("bunx", ["playwright", "install", "chromium"], cwd="apps/site")
+  run_step("node", [
+    "apps/site/node_modules/playwright/cli.js", "install", "chromium",
+  ])
 }
 
 ///|
 async fn main {
   if !@env.args()[1:].is_empty() {
     eprintln("Usage: test-indexeddb-browser.mbtx")
-    @env.exit(1)
+    @env.exit(2)
   }
   println("🔨 Building IndexedDB browser ESM harness...")
   run_step("moon", build_harness_args())

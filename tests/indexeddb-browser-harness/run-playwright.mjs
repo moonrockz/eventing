@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const bundlePath = process.argv[2];
 if (!bundlePath || !fs.existsSync(bundlePath)) {
@@ -9,7 +9,7 @@ if (!bundlePath || !fs.existsSync(bundlePath)) {
   process.exit(1);
 }
 
-const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const playwrightEntry = path.join(repoRoot, "apps/site/node_modules/playwright/index.mjs");
 const playwrightCjs = path.join(repoRoot, "apps/site/node_modules/playwright/index.js");
 const pwPath = fs.existsSync(playwrightEntry) ? playwrightEntry : playwrightCjs;
@@ -139,15 +139,25 @@ try {
   assert(notifications[0].last_position === "2", `Wrong last_position: ${JSON.stringify(notifications[0])}`);
   assert(notifications[0].stream_version === "2", `Wrong stream_version: ${JSON.stringify(notifications[0])}`);
 
-  // 4. Verify cross-tab ConcurrencyConflict and subsequent valid append in Tab B
-  const bConflictRaw = await pageB.evaluate(() => globalThis.__eventingHarness.runPhaseBConflictAndAppend());
-  const bConflict = JSON.parse(bConflictRaw);
-  assert(bConflict.ok === true, `Tab B conflict check failed: ${bConflictRaw}`);
-  assert(bConflict.conflict_caught === true, `Tab B expected ConcurrencyConflict: ${bConflictRaw}`);
-  assert(bConflict.new_version === 3, `Tab B expected stream version 3 after append: ${bConflictRaw}`);
-
-  const bCloseRaw = await pageB.evaluate(() => globalThis.__eventingHarness.closePhaseBSubscriber());
-  assert(JSON.parse(bCloseRaw).ok === true, `Tab B close failed: ${bCloseRaw}`);
+  // 4. Genuine concurrent cross-tab Promise.all race at Exact(2): exactly one wins, one gets ConcurrencyConflict
+  const [raceARaw, raceBRaw] = await Promise.all([
+    pageA.evaluate(
+      ([db, ch]) => globalThis.__eventingHarness.runConcurrentRaceAppend(db, ch, "br-race-A", "A"),
+      [dbName, channelName],
+    ),
+    pageB.evaluate(
+      ([db, ch]) => globalThis.__eventingHarness.runConcurrentRaceAppend(db, ch, "br-race-B", "B"),
+      [dbName, channelName],
+    ),
+  ]);
+  const raceA = JSON.parse(raceARaw);
+  const raceB = JSON.parse(raceBRaw);
+  assert(raceA.ok === true && raceB.ok === true, `Concurrent race error: A=${raceARaw}, B=${raceBRaw}`);
+  const outcomes = [raceA.outcome, raceB.outcome].sort();
+  assert(
+    outcomes[0] === "conflict" && outcomes[1] === "won",
+    `Expected exactly one winner and one ConcurrencyConflict in Promise.all race, got A=${raceARaw}, B=${raceBRaw}`,
+  );
 
   // 5. Full reload of Tab A and verify native Chromium IndexedDB durability
   await pageA.reload({ waitUntil: "load" });
@@ -161,15 +171,29 @@ try {
   assert(aVerify.event_count === 3, `Expected 3 durable events after reload: ${aVerifyRaw}`);
   assert(aVerify.binary_ok === true, `Binary payload bytes corrupted after reload: ${aVerifyRaw}`);
   assert(aVerify.meta_ok === true, `EventMetadata corrupted after reload: ${aVerifyRaw}`);
-  assert(aVerify.tab_b_event_ok === true, `Tab B cross-tab event missing after reload: ${aVerifyRaw}`);
+  assert(aVerify.tab_b_event_ok === true, `Winning cross-tab race event missing after reload: ${aVerifyRaw}`);
   assert(aVerify.checkpoint_ok === true, `Checkpoint missing after reload: ${aVerifyRaw}`);
   assert(aVerify.snapshot_ok === true, `Snapshot missing/corrupted after reload: ${aVerifyRaw}`);
   assert(aVerify.balance_ok === true, `Balance projection missing after reload: ${aVerifyRaw}`);
   assert(aVerify.summary_ok === true, `Summary projection missing after reload: ${aVerifyRaw}`);
 
+  // 6. Real Chromium cross-tab versionchange: Tab A opens v2 while Tab B holds v1 -> Tab B closes with VersionChange
+  const vcRaw = await pageA.evaluate((db) => globalThis.__eventingHarness.runVersionChangeUpgrade(db), dbName);
+  const vc = JSON.parse(vcRaw);
+  assert(vc.ok === true && vc.upgraded === true, `Tab A v2 upgrade failed: ${vcRaw}`);
+  const bStatusRaw = await pageB.evaluate(() => globalThis.__eventingHarness.readPhaseBCloseStatus());
+  const bStatus = JSON.parse(bStatusRaw);
+  assert(bStatus.ok === true, `Tab B close status failed: ${bStatusRaw}`);
+  assert(bStatus.is_closed === true, `Tab B should close on versionchange: ${bStatusRaw}`);
+  assert(bStatus.reason === "VersionChange", `Tab B close reason should be VersionChange: ${bStatusRaw}`);
+  assert(bStatus.broadcast_available === false, `Tab B BroadcastChannel should close on versionchange: ${bStatusRaw}`);
+
+  const bCloseRaw = await pageB.evaluate(() => globalThis.__eventingHarness.closePhaseBSubscriber());
+  assert(JSON.parse(bCloseRaw).ok === true, `Tab B cleanup failed: ${bCloseRaw}`);
+
   assert(consoleErrors.length === 0, `Unexpected browser console/page errors:\n${consoleErrors.join("\n")}`);
 
-  console.log("✅ Chromium IndexedDB E2E passed: reload durability, inline projections + rollback, two-tab BroadcastChannel sync, and cross-tab ConcurrencyConflict");
+  console.log("✅ Chromium IndexedDB E2E passed: reload durability, inline projections + rollback, two-tab BroadcastChannel sync, concurrent Promise.all ConcurrencyConflict race, and cross-tab versionchange");
 } finally {
   if (browser) await browser.close();
   server.close();

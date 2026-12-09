@@ -7,16 +7,72 @@ priv enum AppendOutcome {
 }
 
 ///|
+priv struct CommitListenerEntry {
+  mut active : Bool
+  callback : (CommitNotification) -> Unit
+}
+
+///|
+priv struct CommitListenerRegistry {
+  entries : Array[CommitListenerEntry]
+}
+
+///|
+fn CommitListenerRegistry::new() -> CommitListenerRegistry {
+  { entries: [], }
+}
+
+///|
+fn CommitListenerRegistry::add(
+  self : CommitListenerRegistry,
+  listener : (CommitNotification) -> Unit,
+) -> () -> Unit {
+  let entry : CommitListenerEntry = { active: true, callback: listener, }
+  self.entries.push(entry)
+  () => {
+    entry.active = false
+    let kept : Array[CommitListenerEntry] = []
+    for item in self.entries {
+      if item.active {
+        kept.push(item)
+      }
+    }
+    self.entries.clear()
+    for item in kept {
+      self.entries.push(item)
+    }
+  }
+}
+
+///|
+fn CommitListenerRegistry::notify(
+  self : CommitListenerRegistry,
+  notification : CommitNotification,
+) -> Unit {
+  let snapshot : Array[CommitListenerEntry] = []
+  for entry in self.entries {
+    if entry.active {
+      snapshot.push(entry)
+    }
+  }
+  for entry in snapshot {
+    if entry.active {
+      (entry.callback)(notification)
+    }
+  }
+}
+
+///|
 /// Pure four-target IndexedDB store engine generic over any `IdbBackend`.
 ///
 /// Coordinates `IndexedDbEventStore[B]`, `IndexedDbCheckpointStore[B]`,
-/// `IndexedDbSnapshotStore[B]`, sequential declarative inline projections, and
+/// `IndexedDbSnapshotStore[B]`, immutable sequential declarative inline projections, and
 /// post-commit notification listeners.
 pub struct IndexedDbEngine[B] {
   priv backend : B
   priv config : IndexedDbConfig
-  priv projections : Array[&IndexedDbInlineProjection]
-  priv commit_listeners : Array[(CommitNotification) -> Unit]
+  priv projections : ReadOnlyArray[&IndexedDbInlineProjection]
+  priv commit_listeners : CommitListenerRegistry
 }
 
 ///|
@@ -24,8 +80,14 @@ pub struct IndexedDbEngine[B] {
 pub fn[B] IndexedDbEngine::IndexedDbEngine(
   backend~ : B,
   config~ : IndexedDbConfig,
+  projections~ : ReadOnlyArray[&IndexedDbInlineProjection] = [],
 ) -> IndexedDbEngine[B] {
-  { backend, config, projections: [], commit_listeners: [], }
+  {
+    backend,
+    config,
+    projections,
+    commit_listeners: CommitListenerRegistry::new(),
+  }
 }
 
 ///|
@@ -65,24 +127,34 @@ pub fn[B : IdbBackend] IndexedDbEngine::close(
 }
 
 ///|
-/// Registers an inline projection to execute sequentially inside `EventStore::append` transactions.
-/// Returns `self` for fluent chaining.
+/// Returns a new `IndexedDbEngine[B]` with `projection` appended to its immutable inline
+/// projection pipeline. Existing engines and derived `EventStore` handles are not mutated.
 pub fn[B, P : IndexedDbInlineProjection] IndexedDbEngine::with_inline_projection(
   self : IndexedDbEngine[B],
   projection : P,
 ) -> IndexedDbEngine[B] {
-  self.projections.push(projection)
-  self
+  let next : Array[&IndexedDbInlineProjection] = []
+  for existing in self.projections {
+    next.push(existing)
+  }
+  next.push(projection)
+  {
+    backend: self.backend,
+    config: self.config,
+    projections: ReadOnlyArray::from_array(next),
+    commit_listeners: self.commit_listeners,
+  }
 }
 
 ///|
 /// Registers a post-commit listener invoked synchronously after `tx.oncomplete` of any
 /// newly committed non-empty batch (not on empty batches or idempotent retries).
+/// Returns an idempotent unsubscribe closure.
 pub fn[B] IndexedDbEngine::on_commit(
   self : IndexedDbEngine[B],
   listener : (CommitNotification) -> Unit,
-) -> Unit {
-  self.commit_listeners.push(listener)
+) -> () -> Unit {
+  self.commit_listeners.add(listener)
 }
 
 ///|
@@ -661,7 +733,14 @@ async fn[B : IdbBackend] IndexedDbEventStore::append_impl(
             first_position=first_ev.global_position(),
             last_position=last_ev.global_position(),
             stream_version=last_ev.stream_version(),
-          )
+          ) catch {
+            err =>
+              return IdbTxStep::Abort(
+                @eventing.EventStoreError::StorageError(
+                  reason="invalid commit notification range: \{@debug.to_string(err)}",
+                ),
+              )
+          }
           IdbTxStep::Batch(requests=ReadOnlyArray::from_array(put_reqs), next=_ => {
             engine.run_inline_projections(0, recorded_events, () => {
               outcome = Some(
@@ -676,9 +755,7 @@ async fn[B : IdbBackend] IndexedDbEventStore::append_impl(
   )
   match outcome {
     Some(AppendOutcome::Committed(res, notification)) => {
-      for listener in engine.commit_listeners {
-        listener(notification)
-      }
+      engine.commit_listeners.notify(notification)
       res
     }
     Some(AppendOutcome::IdempotentRetry(res)) => res

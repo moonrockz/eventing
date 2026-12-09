@@ -126,9 +126,14 @@ async fn run_reopen_durability() -> ReopenTrace {
   let expected_meta = @eventing.EventMetadata(
     correlation_id=@eventing.CorrelationId("corr-42"),
     causation_id=@eventing.CausationId("caus-42"),
-    custom=Map([("tenant", "moonrockz"), ("region", "us")]),
+    custom=Map([
+      ("tenant", "moonrockz"),
+      ("region", "us"),
+      ("__proto__", "safe"),
+    ]),
   )
-  let expected_binary : Bytes = b"\x00\x01\x7f\x80\xff"
+  let larger_buf : Bytes = b"\xaa\xbb\x00\x01\x7f\x80\xff\xcc\xdd"
+  let expected_binary : Bytes = larger_buf[2:7].to_owned()
   let expected_snap = @eventing.Snapshot(
     stream_id=sid,
     stream_version=@eventing.StreamVersion(2L),
@@ -141,7 +146,7 @@ async fn run_reopen_durability() -> ReopenTrace {
   )
   let ok_json = @json.parse("{\"ok\":1}")
   let store1 = @indexeddb.IndexedDbStore::open(config, env~)
-  let _ = store1.with_inline_projection(
+  let store1 = store1.with_inline_projection(
     @indexeddb.IndexedDbInlineProjectionFn(project=(_, _) => {
       [
         @indexeddb.IdbProjectionOp::Put(
@@ -262,6 +267,39 @@ async fn run_open_guards() -> OpenGuardsTrace {
       unsupported_left_stores_untouched = false
     }
   }
+
+  // 2b. Malformed schema_format_version during upgrade must fail closed without creating stores
+  let malformed_db = @indexeddb.IndexedDbName("malformed-meta-db")
+  let mal_base = @indexeddb.IndexedDbConfig(
+    database=malformed_db,
+    clock=clock.clock(),
+    schema_version=@indexeddb.IndexedDbSchemaVersion(1L),
+  )
+  let sm0 = @indexeddb.IndexedDbStore::open(mal_base, env~)
+  sm0.close()
+  @indexeddb-test-support.set_malformed_schema_meta(env, "malformed-meta-db")
+  let mal_upgrade = @indexeddb.IndexedDbConfig(
+    database=malformed_db,
+    clock=clock.clock(),
+    schema_version=@indexeddb.IndexedDbSchemaVersion(2L),
+    projection_stores=[@indexeddb.ProjectionStoreSpec(new_proj)],
+  )
+  let mut malformed_rejected = false
+  ignore(@indexeddb.IndexedDbStore::open(mal_upgrade, env~)) catch {
+    @indexeddb.IndexedDbOpenError::MissingEventingStores(..) =>
+      malformed_rejected = true
+    _ => ()
+  }
+  let mal_stores = @indexeddb-test-support.list_object_store_names(
+    env, "malformed-meta-db",
+  )
+  for name in mal_stores {
+    if name == "should_not_be_created" {
+      malformed_rejected = false
+    }
+  }
+  unsupported_left_stores_untouched = unsupported_left_stores_untouched &&
+    malformed_rejected
 
   // 3. VersionTooLow
   let ver_db = @indexeddb.IndexedDbName("versioned-db")
@@ -415,7 +453,9 @@ async fn run_sequential_projections() -> ProjectionsTrace {
       ]
     },
   )
-  let _ = store.with_inline_projection(proj_a).with_inline_projection(proj_b)
+  let store = store
+    .with_inline_projection(proj_a)
+    .with_inline_projection(proj_b)
   let es = store.event_store()
   let sid = @eventing.StreamId("account-42")
   let e1 = @eventing.ProposedEvent(
@@ -462,7 +502,7 @@ async fn run_sequential_projections() -> ProjectionsTrace {
   )
   let store2 = @indexeddb.IndexedDbStore::open(cfg2, env~)
   let undeclared = @indexeddb.ObjectStoreName("not_declared")
-  let _ = store2.with_inline_projection(
+  let store2 = store2.with_inline_projection(
     @indexeddb.IndexedDbInlineProjectionFn(project=(_, _) => {
       [
         @indexeddb.IdbProjectionOp::Put(
@@ -511,7 +551,7 @@ async fn run_idempotency() -> IdempotencyTrace {
   )
   let store = @indexeddb.IndexedDbStore::open(config, env~)
   let calls = Ref(0)
-  let _ = store.with_inline_projection(
+  let store = store.with_inline_projection(
     @indexeddb.IndexedDbInlineProjectionFn(project=(_, _) => {
       calls.val += 1
       [

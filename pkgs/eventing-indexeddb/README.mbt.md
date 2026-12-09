@@ -7,7 +7,7 @@ same-tab plus cross-tab `BroadcastChannel` notifications.
 - **`moonrockz/eventing-indexeddb/core`:** Pure four-target (`wasm`, `wasm-gc`, `js`, `native`)
   configuration smart constructors (`IndexedDbName`, `ObjectStoreName`, `IndexedDbSchemaVersion`,
   `BroadcastChannelName`, `IdbDurability`, `IndexedDbConfig`), lossless 8-byte big-endian `Int64`
-  key codec, externally tagged record DTOs, pure synchronous `IdbTransactionProgram` (`IdbTxStep`),
+  key codec, externally tagged record DTOs, pure synchronous `IdbTxStep` transaction state machine,
   `IdbBackend` port, and `InMemoryIdbBackend`.
 - **`moonrockz/eventing-indexeddb` (root):** `js`-target browser runtime (`supported_targets = "js"`,
   `preferred_target = "js"`) with zero Node.js or C dependencies. Executes every transaction as one
@@ -31,7 +31,7 @@ async fn open_and_append_example(
   )
   let store = @indexeddb.IndexedDbStore::open(config)
   defer store.close()
-  let _ = store.with_inline_projection(
+  let store = store.with_inline_projection(
     @indexeddb.IndexedDbInlineProjectionFn(project=(events, _) => {
       let sid = events[0].stream_id().as_string()
       [

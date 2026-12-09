@@ -44,7 +44,7 @@ When opening an IndexedDB database, the system SHALL verify `schema_format_versi
 
 #### Scenario: Open-time schema drift and browser lifecycle errors map to typed variants
 - **WHEN** opening fails due to missing `indexedDB`, a lower requested version (`VersionError`), a blocked upgrade (`onblocked`), an undeclared new projection store without a schema version bump, or a non-eventing database lacking eventing stores
-- **THEN** opening raises `Unavailable`, `VersionTooLow`, `Blocked`, `MissingProjectionStore`, or `MissingEventingStores` respectively without leaking raw JS exceptions
+- **THEN** opening raises `Unavailable`, `VersionTooLow`, `Blocked`, `MissingProjectionStore`, `MissingEventingStores`, `UpgradeAborted`, or `StorageError` respectively without leaking raw JS exceptions
 
 ### Requirement: Four-target core isolation, pure transaction program, and pluggable IdbBackend
 The `moonrockz/eventing-indexeddb/core` package SHALL implement the event, checkpoint, and snapshot store algorithms as a pure synchronous `IdbTransactionProgram` interpreted by an open `IdbBackend` port and deterministic `InMemoryIdbBackend`, SHALL pass tests on all four targets, and SHALL keep `pkgs/eventing/moon.mod` untouched with zero external dependencies.

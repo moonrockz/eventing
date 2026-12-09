@@ -165,6 +165,21 @@ test "CommitNotification round-trips and parse_untrusted drops malformed message
   assert_eq(@core.CommitNotification::parse_untrusted(bad_range), None)
   let bad_pos = "{\"database\":\"db\",\"stream_id\":\"s\",\"first_position\":\"-1\",\"last_position\":\"3\",\"stream_version\":\"1\"}"
   assert_eq(@core.CommitNotification::parse_untrusted(bad_pos), None)
+  let mut got_invalid_range = false
+  ignore(
+    @core.CommitNotification(
+      database=@core.IndexedDbName("ledger-db"),
+      stream_id=@eventing.StreamId("account-1"),
+      first_position=@eventing.GlobalPosition(5L),
+      last_position=@eventing.GlobalPosition(3L),
+      stream_version=@eventing.StreamVersion(1L),
+    ),
+  ) catch {
+    @core.IndexedDbCodecError::InvalidCommitRange(..) =>
+      got_invalid_range = true
+    _ => ()
+  }
+  assert_true(got_invalid_range)
 }
 
 ///|
@@ -245,9 +260,11 @@ test "Sequential inline projections observe prior writes and roll back atomicall
     },
   )
 
-  let _ = engine.with_inline_projection(proj_a).with_inline_projection(proj_b)
+  let engine = engine
+    .with_inline_projection(proj_a)
+    .with_inline_projection(proj_b)
   let notifications : Array[@core.CommitNotification] = []
-  engine.on_commit(n => notifications.push(n))
+  let unsubscribe = engine.on_commit(n => notifications.push(n))
   let es = engine.event_store()
 
   @testing.run_async_now(() => {
@@ -320,6 +337,7 @@ test "Sequential inline projections observe prior writes and roll back atomicall
 
     assert_false(engine.is_closed())
     assert_eq(engine.close_reason(), None)
+    unsubscribe()
     engine.close()
     assert_true(engine.is_closed())
     assert_eq(engine.close_reason(), Some(@core.IndexedDbCloseReason::Explicit))
@@ -345,7 +363,7 @@ test "Inline projection targeting undeclared store fails with StorageError and r
   let backend = @core.InMemoryIdbBackend::open(config)
   let engine = @core.IndexedDbEngine(backend~, config~)
   let ghost = @core.ObjectStoreName("ghost_store")
-  let _ = engine.with_inline_projection(
+  let engine = engine.with_inline_projection(
     @core.IndexedDbInlineProjectionFn(project=(_, _) => {
       [
         @core.IdbProjectionOp::Put(

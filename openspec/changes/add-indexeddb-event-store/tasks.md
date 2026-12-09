@@ -33,7 +33,7 @@ Bead: `eventing-d22.4`
 Bead: `eventing-d22.5`
 
 - [x] 5.1 Author `pkgs/eventing-indexeddb/README.mbt.md` (with compiled `mbt check` examples), register `eventing-indexeddb` in `site/site.json`, update `site/pages/index.html`, `docs/guides/storage-adapters.md`, `docs/design/overview.md`, `README.md`, and `tests/README.md`, and verify `mise run build:site -- --main --tree next`, `mise run check:site -- --tree next`, and `mise run test:site -- --tree next`.
-- [ ] 5.2 Run full Strict verification (`mise run check`, `mise run test:scripts`, `mise run test:indexeddb:browser`, and confirm `git diff origin/main -- pkgs/eventing/` is empty) and complete a read-only Claude Opus 5.5 (`effort: "high"`) code review against `.agents/skills/code-review/SKILL.md`.
+- [x] 5.2 Run full Strict verification (`mise run check`, `mise run test:scripts`, `mise run test:indexeddb:browser`, and confirm `git diff origin/main -- pkgs/eventing/` is empty) and complete a read-only Claude Opus 5.5 (`effort: "high"`) code review against `.agents/skills/code-review/SKILL.md`.
 
 ## Workflow follow-up
 

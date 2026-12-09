@@ -517,7 +517,7 @@ pub struct CommitNotification {
 }
 
 ///|
-/// Constructs a validated `CommitNotification`.
+/// Constructs a validated `CommitNotification`, rejecting `first_position > last_position`.
 pub fn CommitNotification::CommitNotification(
   database~ : IndexedDbName,
   stream_id~ : @eventing.StreamId,
@@ -525,7 +525,10 @@ pub fn CommitNotification::CommitNotification(
   first_position~ : @eventing.GlobalPosition,
   last_position~ : @eventing.GlobalPosition,
   stream_version~ : @eventing.StreamVersion,
-) -> CommitNotification {
+) -> CommitNotification raise IndexedDbCodecError {
+  guard first_position <= last_position else {
+    raise InvalidCommitRange(first=first_position, last=last_position)
+  }
   {
     database,
     stream_id,
@@ -636,15 +639,15 @@ pub fn CommitNotification::parse_untrusted(
   let stream_version = @eventing.StreamVersion(sv_raw) catch {
     _ => return None
   }
-  guard first_position <= last_position else { return None }
-  Some(
-    CommitNotification(
-      database~,
-      stream_id~,
-      stream_type~,
-      first_position~,
-      last_position~,
-      stream_version~,
-    ),
-  )
+  let notif = CommitNotification(
+    database~,
+    stream_id~,
+    stream_type~,
+    first_position~,
+    last_position~,
+    stream_version~,
+  ) catch {
+    _ => return None
+  }
+  Some(notif)
 }

@@ -132,7 +132,7 @@ pub fn run_phase_a_write(
           ]
         },
       )
-      let _ = store
+      let store = store
         .with_inline_projection(proj_a)
         .with_inline_projection(proj_b)
       let same_tab_notifs : Array[String] = []
@@ -392,8 +392,11 @@ pub fn run_phase_a_verify_after_reload(
         events[0].metadata().correlation_id() ==
         Some(@eventing.CorrelationId("corr-browser")) &&
         events[0].metadata().get("tab") == Some("A")
-      let tab_b_event_ok = events.length() == 3 &&
-        events[2].event_id() == @eventing.EventId("br-tab-b-3")
+      let race_event_ok = events.length() == 3 &&
+        (
+          events[2].event_id() == @eventing.EventId("br-race-A") ||
+          events[2].event_id() == @eventing.EventId("br-race-B")
+        )
       let cp = store
         .checkpoint_store()
         .load(@eventing.ProjectionName("browser-cp"))
@@ -405,7 +408,7 @@ pub fn run_phase_a_verify_after_reload(
         ("event_count", Json::number(events.length().to_double())),
         ("binary_ok", Json::boolean(binary_ok)),
         ("meta_ok", Json::boolean(meta_ok)),
-        ("tab_b_event_ok", Json::boolean(tab_b_event_ok)),
+        ("tab_b_event_ok", Json::boolean(race_event_ok)),
         (
           "checkpoint_ok",
           Json::boolean(cp == Some(@eventing.GlobalPosition(2L))),
@@ -446,6 +449,108 @@ pub fn run_phase_a_verify_after_reload(
 }
 
 ///|
+/// Races an append at Exact(2) against another tab simultaneously attempting Exact(2).
+pub fn run_concurrent_race_append(
+  db_name : String,
+  channel_name : String,
+  event_id : String,
+  tag : String,
+) -> @js_async.Promise[String] {
+  @js_async.Promise::from_async(async fn() {
+    try {
+      let config = build_harness_config(db_name, channel_name)
+      let store = @indexeddb.IndexedDbStore::open(config)
+      defer store.close()
+      let sid = @eventing.StreamId("acct-e2e")
+      let ev = @eventing.ProposedEvent(
+        event_id=@eventing.EventId(event_id),
+        event_type=@eventing.EventType("RaceWinner"),
+        payload=@eventing.Payload::Json(
+          Json::object(Map([("winner", Json::string(tag))])),
+        ),
+      )
+      try {
+        let res = store
+          .event_store()
+          .append(
+            sid,
+            @eventing.ExpectedVersion::Exact(@eventing.StreamVersion(2L)),
+            [ev],
+          )
+        ok_json([
+          ("outcome", Json::string("won")),
+          (
+            "new_version",
+            Json::number(
+              match res.next_expected_version() {
+                Some(v) => v.to_int64().to_double()
+                None => 0.0
+              },
+            ),
+          ),
+        ])
+      } catch {
+        @eventing.EventStoreError::ConcurrencyConflict(..) =>
+          ok_json([
+            ("outcome", Json::string("conflict")),
+            ("new_version", Json::number(0.0)),
+          ])
+        other => err_json(@debug.to_string(other))
+      }
+    } catch {
+      err => err_json(@debug.to_string(err))
+    }
+  })
+}
+
+///|
+/// Opens a v2 schema upgrade on `db_name` (triggering `onversionchange` on any open v1 handle).
+pub fn run_versionchange_upgrade(db_name : String) -> @js_async.Promise[String] {
+  @js_async.Promise::from_async(async fn() {
+    try {
+      let config = @indexeddb.IndexedDbConfig(
+        database=@indexeddb.IndexedDbName(db_name),
+        clock=browser_clock(),
+        schema_version=@indexeddb.IndexedDbSchemaVersion(2L),
+        projection_stores=[
+          @indexeddb.ProjectionStoreSpec(@indexeddb.ObjectStoreName("balances")),
+          @indexeddb.ProjectionStoreSpec(
+            @indexeddb.ObjectStoreName("summaries"),
+          ),
+          @indexeddb.ProjectionStoreSpec(@indexeddb.ObjectStoreName("v2_audit")),
+        ],
+      )
+      let store = @indexeddb.IndexedDbStore::open(config)
+      defer store.close()
+      ok_json([("upgraded", Json::boolean(true))])
+    } catch {
+      err => err_json(@debug.to_string(err))
+    }
+  })
+}
+
+///|
+/// Reads whether Phase B's subscriber handle transitioned to closed with `VersionChange`.
+pub fn read_phase_b_close_status() -> String {
+  match phase_b_state.store {
+    None => err_json("phase B store not open")
+    Some(st) => {
+      let reason_str = match st.close_reason() {
+        Some(@indexeddb.IndexedDbCloseReason::Explicit) => "Explicit"
+        Some(@indexeddb.IndexedDbCloseReason::VersionChange) => "VersionChange"
+        Some(@indexeddb.IndexedDbCloseReason::Abnormal) => "Abnormal"
+        None => "Open"
+      }
+      ok_json([
+        ("is_closed", Json::boolean(st.is_closed())),
+        ("reason", Json::string(reason_str)),
+        ("broadcast_available", Json::boolean(st.is_broadcast_available())),
+      ])
+    }
+  }
+}
+
+///|
 extern "js" fn js_register_harness(
   run_phase_a_write : (String, String) -> @js_async.Promise[String],
   run_phase_a_verify_after_reload : (String, String) -> @js_async.Promise[
@@ -455,8 +560,13 @@ extern "js" fn js_register_harness(
   read_phase_b_notifications : () -> String,
   run_phase_b_conflict_and_append : () -> @js_async.Promise[String],
   close_phase_b_subscriber : () -> String,
+  run_concurrent_race_append : (String, String, String, String) -> @js_async.Promise[
+    String,
+  ],
+  run_versionchange_upgrade : (String) -> @js_async.Promise[String],
+  read_phase_b_close_status : () -> String,
 ) -> Unit =
-  #|(aWrite, aVerify, bStart, bRead, bConflict, bClose) => {
+  #|(aWrite, aVerify, bStart, bRead, bConflict, bClose, raceAppend, vcUpgrade, bCloseStatus) => {
   #|  globalThis.__eventingHarness = {
   #|    runPhaseAWrite: aWrite,
   #|    runPhaseAVerifyAfterReload: aVerify,
@@ -464,6 +574,9 @@ extern "js" fn js_register_harness(
   #|    readPhaseBNotifications: bRead,
   #|    runPhaseBConflictAndAppend: bConflict,
   #|    closePhaseBSubscriber: bClose,
+  #|    runConcurrentRaceAppend: raceAppend,
+  #|    runVersionChangeUpgrade: vcUpgrade,
+  #|    readPhaseBCloseStatus: bCloseStatus,
   #|  };
   #|  globalThis.__harnessReady = true;
   #|}
@@ -473,5 +586,6 @@ fn main {
   js_register_harness(
     run_phase_a_write, run_phase_a_verify_after_reload, start_phase_b_subscriber,
     read_phase_b_notifications, run_phase_b_conflict_and_append, close_phase_b_subscriber,
+    run_concurrent_race_append, run_versionchange_upgrade, read_phase_b_close_status,
   )
 }

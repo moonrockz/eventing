@@ -63,8 +63,11 @@ pub async fn IndexedDbStore::open(
     config.broadcast_channel(),
   )
   notifier_ref.val = Some(notifier)
+  if @core.IdbBackend::is_closed(backend) {
+    notifier.close()
+  }
   let engine = @core.IndexedDbEngine(backend~, config~)
-  engine.on_commit(notif => notifier.publish(notif))
+  ignore(engine.on_commit(notif => notifier.publish(notif)))
   { engine, notifier, }
 }
 
@@ -113,14 +116,17 @@ pub fn IndexedDbStore::close_reason(
 }
 
 ///|
-/// Registers a declarative inline projection to run sequentially inside `EventStore::append`
-/// transactions. Returns `self` for fluent chaining.
+/// Returns a new `IndexedDbStore` with `projection` appended to its immutable inline
+/// projection pipeline. Existing store handles and derived `IndexedDbEventStore` handles
+/// remain unchanged.
 pub fn[P : @core.IndexedDbInlineProjection] IndexedDbStore::with_inline_projection(
   self : IndexedDbStore,
   projection : P,
 ) -> IndexedDbStore {
-  ignore(self.engine.with_inline_projection(projection))
-  self
+  {
+    engine: self.engine.with_inline_projection(projection),
+    notifier: self.notifier,
+  }
 }
 
 ///|

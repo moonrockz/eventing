@@ -5,6 +5,10 @@ pub suberror IndexedDbCodecError {
   InvalidKeyLength(expected~ : Int32, actual~ : Int32)
   NegativeKey(value~ : Int64)
   NegativeKeyBytes
+  InvalidCommitRange(
+    first~ : @eventing.GlobalPosition,
+    last~ : @eventing.GlobalPosition,
+  )
   InvalidRecord(reason~ : String)
 }
 

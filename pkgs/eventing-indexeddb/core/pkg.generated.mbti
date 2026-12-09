@@ -48,6 +48,7 @@ pub suberror IndexedDbCodecError {
   InvalidKeyLength(expected~ : Int32, actual~ : Int32)
   NegativeKey(value~ : Int64)
   NegativeKeyBytes
+  InvalidCommitRange(first~ : @eventing.GlobalPosition, last~ : @eventing.GlobalPosition)
   InvalidRecord(reason~ : String)
 }
 
@@ -85,7 +86,7 @@ pub impl Show for BroadcastChannelName
 pub struct CommitNotification {
   // private fields
 }
-pub fn CommitNotification::CommitNotification(database~ : IndexedDbName, stream_id~ : @eventing.StreamId, stream_type? : @eventing.StreamType?, first_position~ : @eventing.GlobalPosition, last_position~ : @eventing.GlobalPosition, stream_version~ : @eventing.StreamVersion) -> Self
+pub fn CommitNotification::CommitNotification(database~ : IndexedDbName, stream_id~ : @eventing.StreamId, stream_type? : @eventing.StreamType?, first_position~ : @eventing.GlobalPosition, last_position~ : @eventing.GlobalPosition, stream_version~ : @eventing.StreamVersion) -> Self raise IndexedDbCodecError
 pub fn CommitNotification::database(Self) -> IndexedDbName
 pub fn CommitNotification::first_position(Self) -> @eventing.GlobalPosition
 pub fn CommitNotification::last_position(Self) -> @eventing.GlobalPosition
@@ -281,7 +282,7 @@ pub fn IndexedDbConfig::schema_version(Self) -> IndexedDbSchemaVersion
 pub struct IndexedDbEngine[B] {
   // private fields
 }
-pub fn[B] IndexedDbEngine::IndexedDbEngine(backend~ : B, config~ : IndexedDbConfig) -> Self[B]
+pub fn[B] IndexedDbEngine::IndexedDbEngine(backend~ : B, config~ : IndexedDbConfig, projections? : ReadOnlyArray[&IndexedDbInlineProjection]) -> Self[B]
 pub fn[B] IndexedDbEngine::backend(Self[B]) -> B
 pub fn[B] IndexedDbEngine::checkpoint_store(Self[B]) -> IndexedDbCheckpointStore[B]
 pub fn[B : IdbBackend] IndexedDbEngine::close(Self[B]) -> Unit
@@ -289,7 +290,7 @@ pub fn[B : IdbBackend] IndexedDbEngine::close_reason(Self[B]) -> IndexedDbCloseR
 pub fn[B] IndexedDbEngine::config(Self[B]) -> IndexedDbConfig
 pub fn[B] IndexedDbEngine::event_store(Self[B]) -> IndexedDbEventStore[B]
 pub fn[B : IdbBackend] IndexedDbEngine::is_closed(Self[B]) -> Bool
-pub fn[B] IndexedDbEngine::on_commit(Self[B], (CommitNotification) -> Unit) -> Unit
+pub fn[B] IndexedDbEngine::on_commit(Self[B], (CommitNotification) -> Unit) -> () -> Unit
 pub async fn[B : IdbBackend] IndexedDbEngine::read_projection(Self[B], ObjectStoreName, String) -> IdbProjectionValue? raise @eventing.EventStoreError
 pub fn[B] IndexedDbEngine::snapshot_store(Self[B]) -> IndexedDbSnapshotStore[B]
 pub fn[B, P : IndexedDbInlineProjection] IndexedDbEngine::with_inline_projection(Self[B], P) -> Self[B]
