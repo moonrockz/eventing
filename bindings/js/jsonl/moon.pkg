@@ -7,6 +7,8 @@ import {
   "moonrockz/eventing-js-bridge/wire",
 }
 
+// JS-only foreign_library FFI shell wrapping moonrockz/eventing-jsonl for Node.js ESM hosts.
+
 supported_targets = "js"
 
 pkgtype(kind: "foreign_library")

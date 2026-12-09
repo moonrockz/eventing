@@ -206,14 +206,65 @@ describe("@moonrockz/eventing-indexeddb (real Chromium Playwright)", () => {
           );
           const bytes = Array.from(readBack[0].data.binary.toBytes());
           const proj = unwrap(await store.readProjection(projStore, streamId));
+
+          // Verify throwing and async/thenable inline projection callbacks abort cleanly in real Chromium
+          const throwingStore = base.withInlineProjection({
+            project: () => {
+              throw new Error("chromium-boom");
+            },
+          });
+          const throwRes = await throwingStore
+            .eventStore()
+            .append(
+              unwrap(ev.StreamId.parse("browser-s-throw")),
+              ev.ExpectedVersion.noStream(),
+              [
+                ev.ProposedEvent.create({
+                  eventId: unwrap(ev.EventId.parse("browser-e-throw")),
+                  eventType: unwrap(ev.EventType.parse("Boom")),
+                  payload: unwrap(ev.Payload.json({ x: 1 })),
+                }),
+              ],
+            );
+
+          const asyncStore = base.withInlineProjection({
+            project: () => Promise.resolve(ev.Result.ok([])),
+          });
+          const asyncRes = await asyncStore
+            .eventStore()
+            .append(
+              unwrap(ev.StreamId.parse("browser-s-async")),
+              ev.ExpectedVersion.noStream(),
+              [
+                ev.ProposedEvent.create({
+                  eventId: unwrap(ev.EventId.parse("browser-e-async")),
+                  eventType: unwrap(ev.EventType.parse("AsyncBoom")),
+                  payload: unwrap(ev.Payload.json({ x: 2 })),
+                }),
+              ],
+            );
+
+          // Store remains usable after both aborts
+          const postVersion = unwrap(
+            await base.eventStore().streamVersion(streamId),
+          );
           store.close();
-          return { bytes, proj: proj.json };
+          return {
+            bytes,
+            proj: proj.json,
+            throwReason: throwRes?.err?.storageError?.reason ?? "",
+            asyncReason: asyncRes?.err?.storageError?.reason ?? "",
+            postVersion: postVersion?.toString() ?? "",
+          };
         },
         { dbName, channelName },
       );
 
       assert.deepEqual(tabAResult.bytes, [1, 2, 3]);
       assert.deepEqual(tabAResult.proj, { count: 12 });
+      assert.match(tabAResult.throwReason, /chromium-boom/);
+      assert.match(tabAResult.asyncReason, /thenable|Promise/i);
+      assert.equal(tabAResult.postVersion, "1");
 
       // Wait for Tab B to receive BroadcastChannel notification
       await tabB.waitForFunction(

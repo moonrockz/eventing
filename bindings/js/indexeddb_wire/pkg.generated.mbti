@@ -26,6 +26,8 @@ pub fn encode_durability(@core.IdbDurability) -> @json.Json
 
 pub fn encode_open_error(@core.IndexedDbOpenError) -> @json.Json
 
+pub fn encode_projection_op(@core.IdbProjectionOp, @wire.BlobTable) -> @json.Json
+
 pub fn encode_projection_value(@core.IdbProjectionValue, @wire.BlobTable) -> @json.Json
 
 // Errors

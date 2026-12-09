@@ -1,5 +1,11 @@
 import type { Decider } from "../functional.js";
-import { BinaryPayload, BinaryValue, Clock, IdGenerator } from "../models.js";
+import {
+  BinaryPayload,
+  BinaryValue,
+  Clock,
+  createSlotClock,
+  IdGenerator,
+} from "../models.js";
 import {
   EventId,
   isValidInt64,
@@ -55,7 +61,7 @@ export class FakeClock {
   }
 
   clock(): Clock {
-    return Clock._fromValidatedSlot(() => this.#current);
+    return createSlotClock(() => this.#current);
   }
 }
 

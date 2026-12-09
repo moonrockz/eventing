@@ -7,6 +7,8 @@ import {
   "moonrockz/eventing-js-bridge/wire",
 }
 
+// JS-only foreign_library FFI shell wrapping moonrockz/eventing-indexeddb (js-only Web IndexedDB bindings).
+
 supported_targets = "js"
 
 pkgtype(kind: "foreign_library")

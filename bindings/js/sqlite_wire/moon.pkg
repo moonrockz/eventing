@@ -4,4 +4,6 @@ import {
   "moonrockz/eventing-js-bridge/wire",
 }
 
+// Matches moonrockz/eventing-sqlite and moonbitstack/moondb target gate (+native+js).
+
 supported_targets = "+native+js"

@@ -4,6 +4,8 @@ import {
   "moonrockz/eventing-js-bridge/wire",
 }
 
+// JS-only foreign_library FFI shell exporting the MoonBit core bridge to TypeScript/JS hosts.
+
 supported_targets = "js"
 
 pkgtype(kind: "foreign_library")

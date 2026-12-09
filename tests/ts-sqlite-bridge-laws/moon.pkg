@@ -1,0 +1,15 @@
+// Property-based wire codec and golden-vector laws for sqlite_wire (+native+js matching moondb/eventing-sqlite).
+import {
+  "moonbitlang/core/double",
+  "moonbitlang/core/int",
+  "moonbitlang/core/int64",
+  "moonbitlang/core/quickcheck",
+  "moonbitstack/moondb",
+  "moonrockz/eventing-js-bridge/sqlite_wire",
+  "moonrockz/eventing-js-bridge/wire",
+  "moonrockz/expect",
+} for "test"
+
+// Matches moonrockz/eventing-sqlite and moonbitstack/moondb target gate (+native+js).
+
+supported_targets = "+native+js"

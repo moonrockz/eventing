@@ -23,11 +23,13 @@ moon add moonrockz/eventing-indexeddb@0.4.0  # Optional browser IndexedDB adapte
 
 ### TypeScript / npm SDK
 
+Built from `sdks/ts/` (published to npm starting with the first npm-enabled release via `release.yml` `publish_npm=true`):
+
 ```shell
-npm install @moonrockz/eventing@0.4.0            # Strict ESM core, memory store, testing kit, and ./bridge
-npm install @moonrockz/eventing-indexeddb@0.4.0  # Browser / Web Platform IndexedDB adapter + tab sync
-npm install @moonrockz/eventing-jsonl@0.4.0      # Node.js filesystem JSONL adapter (SingleLog / PerStream)
-npm install @moonrockz/eventing-sqlite@0.4.0     # Node.js SQLite (sqlite-wasm) adapter + inline projections
+npm install @moonrockz/eventing            # Strict ESM core, memory store, testing kit, and ./bridge
+npm install @moonrockz/eventing-indexeddb  # Browser / Web Platform IndexedDB adapter + tab sync
+npm install @moonrockz/eventing-jsonl      # Node.js filesystem JSONL adapter (SingleLog / PerStream)
+npm install @moonrockz/eventing-sqlite     # Node.js SQLite (sqlite-wasm) adapter + inline projections
 ```
 
 ## Vision

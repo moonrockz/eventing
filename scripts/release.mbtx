@@ -142,17 +142,20 @@ async fn validate(requested : String?) -> String {
 }
 
 ///|
-async fn notes(version : String) -> String {
+async fn notes(version : String, include_npm~ : Bool = false) -> String {
   validate(Some(version)) |> ignore
   let body = section(@fs.read_file("CHANGELOG.md").text(), version).unwrap()
-  "# eventing v\{version}\n\n" +
-  body +
-  "\n\nInstall (MoonBit):\n\n" +
-  public_modules.map(name => "- `moon add \{name}@\{version}`\n").join("") +
-  "\nInstall (TypeScript / npm):\n\n" +
-  public_npm_packages
-  .map(name => "- `npm install \{name}@\{version}`\n")
-  .join("")
+  let moon_install = "\n\nInstall:\n\n" +
+    public_modules.map(name => "- `moon add \{name}@\{version}`\n").join("")
+  let npm_install = if include_npm {
+    "\nInstall (TypeScript / npm):\n\n" +
+    public_npm_packages
+    .map(name => "- `npm install \{name}@\{version}`\n")
+    .join("")
+  } else {
+    ""
+  }
+  "# eventing v\{version}\n\n" + body + moon_install + npm_install
 }
 
 ///|
@@ -212,8 +215,12 @@ fn release_upload_args(tag : String, assets : Array[String]) -> Array[String] {
 }
 
 ///|
-async fn github(version : String, assets : Array[String]) -> Unit {
-  let text = notes(version)
+async fn github(
+  version : String,
+  assets : Array[String],
+  include_npm~ : Bool = false,
+) -> Unit {
+  let text = notes(version, include_npm~)
   let sha = output("git", ["rev-parse", "HEAD"])
   let tag = "v\{version}"
   for asset in assets {
@@ -320,6 +327,10 @@ async fn main {
     ["validate"] => validate(None) |> println
     ["validate", version] => validate(Some(version)) |> println
     ["notes", version] => println(notes(version))
+    ["notes", version, "--include-npm"] =>
+      println(notes(version, include_npm=true))
+    ["github", version, "--include-npm", .. assets] =>
+      github(version, assets.to_owned(), include_npm=true)
     ["github", version, .. assets] => github(version, assets.to_owned())
     ["status"] => status()
     _ =>

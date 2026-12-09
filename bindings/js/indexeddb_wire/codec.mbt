@@ -173,6 +173,32 @@ pub fn decode_projection_key(
 }
 
 ///|
+pub fn encode_projection_op(
+  op : @idb_core.IdbProjectionOp,
+  blobs : @wire.BlobTable,
+) -> Json {
+  match op {
+    Put(store~, key~, value~) =>
+      @wire.tag_value(
+        "put",
+        @wire.obj([
+          ("store", Json::string(store.as_string())),
+          ("key", Json::string(key)),
+          ("value", encode_projection_value(value, blobs)),
+        ]),
+      )
+    Delete(store~, key~) =>
+      @wire.tag_value(
+        "delete",
+        @wire.obj([
+          ("store", Json::string(store.as_string())),
+          ("key", Json::string(key)),
+        ]),
+      )
+  }
+}
+
+///|
 pub fn decode_projection_op(
   value : Json,
   blobs : @wire.BlobTable,

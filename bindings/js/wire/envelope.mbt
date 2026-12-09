@@ -313,6 +313,17 @@ pub fn parse_int64_decimal(
     if raw.length() == 1 {
       raise WireDecodeError::ExpectedInt64(field~, reason="missing digits")
     }
+    if raw.code_unit_at(1) == '0' {
+      raise WireDecodeError::ExpectedInt64(
+        field~,
+        reason="non-canonical leading zero in '\{raw}'",
+      )
+    }
+  } else if raw.length() > 1 && raw.code_unit_at(0) == '0' {
+    raise WireDecodeError::ExpectedInt64(
+      field~,
+      reason="non-canonical leading zero in '\{raw}'",
+    )
   }
   // Accumulate as negative Int64 so Int64::MIN_VALUE (-9223372036854775808) never overflows.
   // Limit for negative is -9223372036854775808; limit for positive is -9223372036854775807.

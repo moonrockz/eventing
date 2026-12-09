@@ -43,21 +43,46 @@ extern "js" fn js_make_handle_reply(
   #|}
 
 ///|
-extern "js" fn js_wrap_handle(kind : String, inner : AnyValue) -> JsHandle =
-  #|(kind, inner) => Object.freeze({ __kind: kind, __inner: inner })
+#external
+priv type JsHandleRegistry
 
 ///|
-extern "js" fn js_check_handle_kind(raw : JsHandle, expected : String) -> Bool =
-  #|(raw, expected) =>
-  #|  raw !== null &&
-  #|  typeof raw === "object" &&
-  #|  Object.prototype.hasOwnProperty.call(raw, "__kind") &&
-  #|  raw.__kind === expected &&
-  #|  Object.prototype.hasOwnProperty.call(raw, "__inner")
+extern "js" fn js_new_handle_registry() -> JsHandleRegistry =
+  #|() => new WeakMap()
 
 ///|
-extern "js" fn js_extract_handle_inner(raw : JsHandle) -> AnyValue =
-  #|(raw) => raw.__inner
+let handle_registry : JsHandleRegistry = js_new_handle_registry()
+
+///|
+extern "js" fn js_wrap_handle(
+  registry : JsHandleRegistry,
+  kind : String,
+  inner : AnyValue,
+) -> JsHandle =
+  #|(registry, kind, inner) => {
+  #|  const handle = Object.freeze({ __kind: kind });
+  #|  registry.set(handle, { kind, inner });
+  #|  return handle;
+  #|}
+
+///|
+extern "js" fn js_check_handle_kind(
+  registry : JsHandleRegistry,
+  raw : JsHandle,
+  expected : String,
+) -> Bool =
+  #|(registry, raw, expected) => {
+  #|  if (raw === null || typeof raw !== "object") return false;
+  #|  const entry = registry.get(raw);
+  #|  return entry !== undefined && entry.kind === expected;
+  #|}
+
+///|
+extern "js" fn js_extract_handle_inner(
+  registry : JsHandleRegistry,
+  raw : JsHandle,
+) -> AnyValue =
+  #|(registry, raw) => registry.get(raw).inner
 
 ///|
 extern "js" fn js_blobs_length(blobs : JsBlobs) -> Int32 =
@@ -88,13 +113,13 @@ fn[T] from_any(v : AnyValue) -> T = "%identity"
 
 ///|
 fn[T] wrap_handle(kind : String, value : T) -> JsHandle {
-  js_wrap_handle(kind, to_any(value))
+  js_wrap_handle(handle_registry, kind, to_any(value))
 }
 
 ///|
 fn[T] unwrap_handle(raw : JsHandle, expected_kind : String) -> T? {
-  if js_check_handle_kind(raw, expected_kind) {
-    Some(from_any(js_extract_handle_inner(raw)))
+  if js_check_handle_kind(handle_registry, raw, expected_kind) {
+    Some(from_any(js_extract_handle_inner(handle_registry, raw)))
   } else {
     None
   }

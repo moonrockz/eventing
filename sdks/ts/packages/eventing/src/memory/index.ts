@@ -61,13 +61,13 @@ export class InMemoryEventStore implements EventStore {
           ? "fixed"
           : "custom";
     const initial =
-      spec.kind === "fixed"
-        ? spec.timestamp.toString()
-        : spec.kind === "slot"
-          ? spec.read().toString()
-          : "0";
+      spec.kind === "fixed" ? spec.timestamp.toString() : "0";
     const reply = coreBridge.inMemoryEventStoreNew(mode, initial);
-    const handle = reply.handle!;
+    const parsed = JSON.parse(reply.json) as { ok?: null; err?: unknown };
+    if (!("ok" in parsed) || reply.handle === undefined) {
+      throw new Error(`Failed to construct InMemoryEventStore: ${reply.json}`);
+    }
+    const handle = reply.handle;
     const coordinator = new ClockWriteCoordinator(clock, (millisStr) => {
       const res = coreBridge.inMemoryEventStoreSetClock(handle, millisStr);
       const parsed = JSON.parse(res.json) as { ok?: null; err?: unknown };
@@ -186,7 +186,13 @@ export class InMemoryCheckpointStore implements CheckpointStore {
 
   static create(): InMemoryCheckpointStore {
     const reply = coreBridge.inMemoryCheckpointStoreNew();
-    return new InMemoryCheckpointStore(reply.handle!);
+    const parsed = JSON.parse(reply.json) as { ok?: null; err?: unknown };
+    if (!("ok" in parsed) || reply.handle === undefined) {
+      throw new Error(
+        `Failed to construct InMemoryCheckpointStore: ${reply.json}`,
+      );
+    }
+    return new InMemoryCheckpointStore(reply.handle);
   }
 
   async load(
@@ -236,7 +242,13 @@ export class InMemorySnapshotStore implements SnapshotStore {
 
   static create(): InMemorySnapshotStore {
     const reply = coreBridge.inMemorySnapshotStoreNew();
-    return new InMemorySnapshotStore(reply.handle!);
+    const parsed = JSON.parse(reply.json) as { ok?: null; err?: unknown };
+    if (!("ok" in parsed) || reply.handle === undefined) {
+      throw new Error(
+        `Failed to construct InMemorySnapshotStore: ${reply.json}`,
+      );
+    }
+    return new InMemorySnapshotStore(reply.handle);
   }
 
   async load(

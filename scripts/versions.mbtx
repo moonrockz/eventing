@@ -289,6 +289,14 @@ fn mismatches(
       if places.is_empty() {
         lines.push("\{path}: missing version field")
       }
+      let is_adapter_pkg = path.contains("eventing-indexeddb/") ||
+        path.contains("eventing-jsonl/") ||
+        path.contains("eventing-sqlite/")
+      if is_adapter_pkg && places.length() < 2 {
+        lines.push(
+          "\{path}: missing peerDependencies pin for @moonrockz/eventing",
+        )
+      }
       places.map(place => place.2)
     } else {
       versions_after(text, head_of(path)).map(place => place.2)

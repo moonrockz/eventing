@@ -23,6 +23,7 @@ import {
   ProjectionName,
   ProposedEvent,
   Reactor,
+  ReadDirection,
   Result,
   RetryPolicy,
   SchemaVersion,
@@ -39,6 +40,8 @@ import {
 } from "@moonrockz/eventing";
 import {
   coreBridge,
+  decodeAppendResultWire,
+  decodeCodecErrorWire,
   decodeEventStoreErrorWire,
   decodeExpectedVersionWire,
   decodeMetadataWire,
@@ -49,7 +52,10 @@ import {
   encodeExpectedVersionWire,
   encodeMetadataWire,
   encodePayloadWire,
+  encodeReadAllOptionsWire,
+  encodeReadStreamOptionsWire,
   encodeSnapshotWire,
+  type OpaqueHandle,
   WIRE_VERSION,
 } from "@moonrockz/eventing/bridge";
 import {
@@ -201,7 +207,7 @@ describe("@moonrockz/eventing core primitives and immutability", () => {
     assert.equal(({} as Record<string, unknown>)["polluted"], undefined);
   });
 
-  it("matches committed golden wire vectors identically", () => {
+  it("matches committed golden wire vectors identically across every section", () => {
     const rawVectors = JSON.parse(
       readFileSync(
         new URL("../../../../bindings/js/wire/vectors.json", import.meta.url),
@@ -212,47 +218,147 @@ describe("@moonrockz/eventing core primitives and immutability", () => {
     assert.equal(rawVectors["wireVersion"], WIRE_VERSION);
     assert.deepEqual(rawVectors["unitOk"], { ok: null });
 
+    // Every expectedVersion key (any, noStream, streamExists, exactLarge)
     const ev = rawVectors["expectedVersions"] as Record<string, unknown>;
-    assert.deepEqual(
-      encodeExpectedVersionWire(decodeExpectedVersionWire(ev["any"])),
-      ev["any"],
-    );
-    assert.deepEqual(
-      encodeExpectedVersionWire(decodeExpectedVersionWire(ev["exactLarge"])),
-      ev["exactLarge"],
-    );
+    for (const key of Object.keys(ev)) {
+      const decoded = decodeExpectedVersionWire(ev[key]);
+      assert.deepEqual(encodeExpectedVersionWire(decoded), ev[key]);
+    }
     const decodedExact = decodeExpectedVersionWire(ev["exactLarge"]);
     assert.ok("exact" in decodedExact);
     assert.equal(decodedExact.exact, 9007199254740993n);
 
+    // Every readDirection key (forward, backward)
+    const dirs = rawVectors["readDirections"] as Record<string, unknown>;
+    assert.deepEqual(dirs["forward"], ReadDirection.forward());
+    assert.deepEqual(dirs["backward"], ReadDirection.backward());
+
+    // readStreamOptions & readAllOptions
+    assert.deepEqual(
+      encodeReadStreamOptionsWire({
+        fromVersion: unwrap(StreamVersion.parse(5n)),
+        direction: ReadDirection.backward(),
+        batchSize: unwrap(BatchSize.parse(50)),
+      }),
+      rawVectors["readStreamOptions"],
+    );
+    assert.deepEqual(
+      encodeReadAllOptionsWire({
+        afterPosition: unwrap(GlobalPosition.parse(9007199254740993n)),
+        streamType: unwrap(StreamType.parse("account")),
+        batchSize: unwrap(BatchSize.parse(25)),
+      }),
+      rawVectors["readAllOptions"],
+    );
+
+    // metadata
     const metaRaw = rawVectors["metadata"];
     const meta = decodeMetadataWire(metaRaw);
     assert.equal(meta.get("__proto__"), "safe");
     assert.deepEqual(encodeMetadataWire(meta), metaRaw);
 
+    // Every payload key (json & binary)
     const payloads = rawVectors["payloads"] as Record<string, unknown>;
     const blobsIn = [new Uint8Array([0xde, 0xad, 0xbe, 0xef])];
-    const bin = decodePayloadWire(payloads["binary"], blobsIn);
-    const blobsOut: Uint8Array[] = [];
-    assert.deepEqual(encodePayloadWire(bin, blobsOut), payloads["binary"]);
-    assert.deepEqual(Array.from(blobsOut[0]!), [0xde, 0xad, 0xbe, 0xef]);
+    for (const key of Object.keys(payloads)) {
+      const decoded = decodePayloadWire(payloads[key], blobsIn);
+      const blobsOut: Uint8Array[] = [];
+      assert.deepEqual(encodePayloadWire(decoded, blobsOut), payloads[key]);
+      if (key === "binary") {
+        assert.deepEqual(Array.from(blobsOut[0]!), [0xde, 0xad, 0xbe, 0xef]);
+      }
+    }
+    assert.throws(
+      () => decodePayloadWire(payloads["binary"], []),
+      /Missing wire binary blob sidecar/,
+    );
 
+    // storedEvent & appendResult
     const se = decodeStoredEventWire(rawVectors["storedEvent"], blobsIn);
     assert.equal(se.streamVersion, 9007199254740993n);
     assert.equal(se.globalPosition, 9223372036854775807n);
+    const ar = decodeAppendResultWire(rawVectors["appendResult"], blobsIn);
+    assert.equal(ar.streamId, "account-1");
+    assert.equal(ar.nextExpectedVersion, 9007199254740993n);
+    assert.equal(ar.lastGlobalPosition, 9223372036854775807n);
+    assert.equal(ar.recordedEvents.length, 1);
 
+    // snapshot & snapshotPolicies
     const snap = decodeSnapshotWire(rawVectors["snapshot"], blobsIn);
     const snapBlobs: Uint8Array[] = [];
     assert.deepEqual(
       encodeSnapshotWire(snap, snapBlobs),
       rawVectors["snapshot"],
     );
+    const policies = rawVectors["snapshotPolicies"] as Record<string, unknown>;
+    assert.deepEqual(policies["never"], SnapshotPolicy.never());
+    assert.deepEqual(policies["always"], SnapshotPolicy.always());
+    assert.deepEqual(policies["every"], unwrap(SnapshotPolicy.every(100)));
 
+    // primitiveErrors (exact wire JSON via bridge + typed TS Result)
+    const primErrs = rawVectors["primitiveErrors"] as Record<string, unknown>;
+    assert.deepEqual(
+      (JSON.parse(coreBridge.parsePrimitive("streamId", JSON.stringify("")).json) as { err?: unknown }).err,
+      primErrs["streamIdEmpty"],
+    );
+    assert.deepEqual(
+      (JSON.parse(coreBridge.parsePrimitive("streamVersion", JSON.stringify("0")).json) as { err?: unknown }).err,
+      primErrs["streamVersionNonPositive"],
+    );
+    assert.deepEqual(
+      (JSON.parse(coreBridge.parsePrimitive("timestamp", JSON.stringify("-1")).json) as { err?: unknown }).err,
+      primErrs["timestampNegative"],
+    );
+    assert.deepEqual(
+      (JSON.parse(coreBridge.parsePrimitive("batchSize", JSON.stringify(0)).json) as { err?: unknown }).err,
+      primErrs["batchSizeNonPositive"],
+    );
+
+    // Every eventStoreError & codecError key
     const errs = rawVectors["eventStoreErrors"] as Record<string, unknown>;
     for (const key of Object.keys(errs)) {
       const decoded = decodeEventStoreErrorWire(errs[key]);
       assert.deepEqual(encodeEventStoreErrorWire(decoded), errs[key]);
     }
+    const codecErrs = rawVectors["codecErrors"] as Record<string, unknown>;
+    for (const key of Object.keys(codecErrs)) {
+      const decoded = decodeCodecErrorWire(codecErrs[key]);
+      assert.deepEqual(decoded, codecErrs[key]);
+    }
+
+    // Adapter sections exist
+    assert.ok(typeof rawVectors["indexeddb"] === "object");
+    assert.ok(typeof rawVectors["jsonl"] === "object");
+    assert.ok(typeof rawVectors["sqlite"] === "object");
+  });
+
+  it("defensively freezes untyped JSON payloads, freezes Clock instances, and rejects forged handles across FFI", () => {
+    const rawObj = { nested: { a: 1 } };
+    const pe = ProposedEvent.create({
+      eventId: unwrap(EventId.parse("def-1")),
+      eventType: unwrap(EventType.parse("Def")),
+      payload: { json: rawObj } as unknown as Payload,
+    });
+    rawObj.nested.a = 999;
+    assert.ok("json" in pe.payload);
+    if ("json" in pe.payload) {
+      assert.ok(Object.isFrozen(pe.payload.json));
+      assert.deepEqual(pe.payload.json, { nested: { a: 1 } });
+    }
+
+    const fixedClock = Clock.fixed(unwrap(Timestamp.parse(123n)));
+    assert.ok(Object.isFrozen(fixedClock));
+
+    const forged = {
+      __kind: "InMemoryEventStore",
+      __inner: 42,
+    } as unknown as OpaqueHandle<"InMemoryEventStore">;
+    const reply = coreBridge.inMemoryEventStoreStreamVersion(forged, "s-1");
+    const parsed = JSON.parse(reply.json) as {
+      err?: { storageError?: { reason?: string } };
+    };
+    assert.ok(parsed.err?.storageError?.reason);
+    assert.match(parsed.err.storageError.reason, /invalid handle kind/);
   });
 
   it("handles Clock.custom concurrent writes safely and fails closed on throw", async () => {

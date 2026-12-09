@@ -145,9 +145,11 @@ export class BinaryPayload {
   }
 }
 
+declare const payloadBrand: unique symbol;
+
 export type Payload =
-  | { readonly json: JsonValue }
-  | { readonly binary: BinaryPayload };
+  | { readonly json: JsonValue; readonly [payloadBrand]: "Payload" }
+  | { readonly binary: BinaryPayload; readonly [payloadBrand]: "Payload" };
 
 export type PayloadKind =
   | { readonly json: Record<string, never> }
@@ -166,17 +168,33 @@ export const PayloadKind = {
 
 export const Payload = {
   json(value: JsonValue): Result<Payload, JsonValidationError> {
-    return Result.map(cloneAndFreezeJson(value), (frozen) =>
-      Object.freeze({ json: frozen }),
+    return Result.map(
+      cloneAndFreezeJson(value),
+      (frozen) => Object.freeze({ json: frozen }) as Payload,
     );
   },
   binary(bytes: Uint8Array, contentType: ContentType): Payload {
-    return Object.freeze({ binary: new BinaryPayload(bytes, contentType) });
+    return Object.freeze({
+      binary: new BinaryPayload(bytes, contentType),
+    }) as Payload;
   },
   kind(payload: Payload): PayloadKind {
     return "json" in payload ? PayloadKind.json() : PayloadKind.binary();
   },
 } as const;
+
+function normalizePayload(payload: Payload): Payload {
+  if ("json" in payload) {
+    const frozen = cloneAndFreezeJson(payload.json);
+    if (Result.isErr(frozen)) {
+      throw new Error(
+        `Invalid JSON payload passed to domain model: ${frozen.err.invalidJsonValue.reason}`,
+      );
+    }
+    return Object.freeze({ json: frozen.ok }) as Payload;
+  }
+  return payload;
+}
 
 export type ExpectedVersion =
   | { readonly any: Record<string, never> }
@@ -350,7 +368,7 @@ export const ProposedEvent = {
       eventId: input.eventId,
       eventType: input.eventType,
       schemaVersion: input.schemaVersion ?? SchemaVersion.first(),
-      payload: input.payload,
+      payload: normalizePayload(input.payload),
       metadata: input.metadata ?? EventMetadata.empty(),
     });
   },
@@ -425,7 +443,7 @@ export const Snapshot = {
       streamId: input.streamId,
       streamVersion: input.streamVersion,
       schemaVersion: input.schemaVersion ?? SchemaVersion.first(),
-      payload: input.payload,
+      payload: normalizePayload(input.payload),
       recordedAt: input.recordedAt,
     });
   },
@@ -532,19 +550,21 @@ export type EventStoreError =
 
 // ---- Clock & IdGenerator ----
 
-const clockSymbol = Symbol.for("@moonrockz/eventing/clock");
-
 export type ClockSpec =
   | { readonly kind: "system" }
   | { readonly kind: "fixed"; readonly timestamp: Timestamp }
   | { readonly kind: "slot"; readonly read: () => Timestamp }
   | { readonly kind: "custom"; readonly fn: () => Timestamp };
 
+const clockSpecs = new WeakMap<Clock, ClockSpec>();
+
 export class Clock {
-  readonly [clockSymbol]: ClockSpec;
+  readonly #spec: ClockSpec;
 
   private constructor(spec: ClockSpec) {
-    this[clockSymbol] = spec;
+    this.#spec = Object.freeze(spec);
+    clockSpecs.set(this, this.#spec);
+    Object.freeze(this);
   }
 
   static system(): Clock {
@@ -559,15 +579,8 @@ export class Clock {
     return new Clock({ kind: "custom", fn });
   }
 
-  /**
-   * Internal factory used by SDK `FakeClock` so its validated slot never throws.
-   */
-  static _fromValidatedSlot(read: () => Timestamp): Clock {
-    return new Clock({ kind: "slot", read });
-  }
-
   now(): Timestamp {
-    const spec = this[clockSymbol];
+    const spec = this.#spec;
     switch (spec.kind) {
       case "system": {
         const ms = BigInt(Date.now());
@@ -583,8 +596,16 @@ export class Clock {
   }
 }
 
+export function createSlotClock(read: () => Timestamp): Clock {
+  return Clock.custom(read);
+}
+
 export function inspectClock(clock: Clock): ClockSpec {
-  return clock[clockSymbol];
+  const spec = clockSpecs.get(clock);
+  if (spec === undefined) {
+    throw new Error("Invalid Clock instance");
+  }
+  return spec;
 }
 
 /**
@@ -594,19 +615,37 @@ export function inspectClock(clock: Clock): ClockSpec {
 export function sampleClockSafely(
   clock: Clock,
 ): Result<Timestamp, EventStoreError> {
-  const spec = inspectClock(clock);
+  let spec: ClockSpec;
+  try {
+    spec = inspectClock(clock);
+  } catch (err) {
+    return Result.err({
+      storageError: {
+        reason: err instanceof Error ? err.message : String(err),
+      },
+    });
+  }
   if (spec.kind === "system") {
     const ms = BigInt(Date.now());
     return Result.ok((ms < 0n ? 0n : ms) as Timestamp);
   }
   if (spec.kind === "fixed") {
+    if (
+      typeof spec.timestamp !== "bigint" ||
+      !isValidInt64(spec.timestamp) ||
+      spec.timestamp < 0n
+    ) {
+      return Result.err({
+        storageError: {
+          reason: `Clock.fixed holds invalid Timestamp: ${String(spec.timestamp)}`,
+        },
+      });
+    }
     return Result.ok(spec.timestamp);
   }
-  if (spec.kind === "slot") {
-    return Result.ok(spec.read());
-  }
+  const reader = spec.kind === "slot" ? spec.read : spec.fn;
   try {
-    const value = spec.fn();
+    const value = reader();
     if (typeof value !== "bigint" || !isValidInt64(value) || value < 0n) {
       return Result.err({
         storageError: {
@@ -651,7 +690,6 @@ export class ClockWriteCoordinator {
   get initialMillisStr(): string {
     const spec = inspectClock(this.#clock);
     if (spec.kind === "fixed") return spec.timestamp.toString();
-    if (spec.kind === "slot") return spec.read().toString();
     return "0";
   }
 
@@ -745,12 +783,18 @@ export function decodePayloadWire(
   const o = rawVal as Record<string, unknown>;
   if ("json" in o) {
     const frozen = cloneAndFreezeJson(o["json"]);
-    return Object.freeze({
-      json: Result.isOk(frozen) ? frozen.ok : (o["json"] as JsonValue),
-    });
+    if (Result.isErr(frozen)) {
+      throw new Error(
+        `Invalid wire JSON payload: ${frozen.err.invalidJsonValue.reason}`,
+      );
+    }
+    return Object.freeze({ json: frozen.ok }) as Payload;
   }
   const bin = o["binary"] as { blobIndex: number; contentType: string };
-  const bytes = blobs[bin.blobIndex] ?? new Uint8Array(0);
+  const bytes = blobs[bin.blobIndex];
+  if (bytes === undefined) {
+    throw new Error(`Missing wire binary blob sidecar at index ${bin.blobIndex}`);
+  }
   return Payload.binary(bytes, bin.contentType as ContentType);
 }
 

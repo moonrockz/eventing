@@ -69,7 +69,8 @@ export type SqliteConfigError =
         readonly millis: number;
         readonly maxMillis: number;
       };
-    };
+    }
+  | { readonly invalidInteger: { readonly value: number } };
 
 export type FileJournalMode =
   | { readonly wal: Record<string, never> }
@@ -534,7 +535,12 @@ export const SqliteFilePath = {
 
 export const BusyTimeout = {
   parse(millis: number): Result<BusyTimeout, SqliteConfigError> {
-    if (!Number.isInteger(millis) || millis < INT32_MIN || millis > INT32_MAX) {
+    if (!Number.isInteger(millis)) {
+      return Result.err(
+        Object.freeze({ invalidInteger: Object.freeze({ value: millis }) }),
+      );
+    }
+    if (millis < INT32_MIN || millis > INT32_MAX) {
       return Result.err(
         millis < 0
           ? Object.freeze({

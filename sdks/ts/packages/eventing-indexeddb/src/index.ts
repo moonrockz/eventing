@@ -894,8 +894,14 @@ export class IndexedDbStore {
       keysCb,
       projectCb,
     );
+    const parsed = JSON.parse(reply.json) as { ok?: null; err?: unknown };
+    if (!("ok" in parsed) || reply.handle === undefined) {
+      throw new Error(
+        `Failed to register IndexedDB inline projection: ${reply.json}`,
+      );
+    }
     return new IndexedDbStore(
-      reply.handle!,
+      reply.handle,
       this.#config,
       this.#clockCoordinator,
     );
@@ -928,7 +934,11 @@ export class IndexedDbStore {
     const reply = indexedDbBridge.subscribe(this.#handle, (noteJson) => {
       listener(decodeCommitNotificationWire(noteJson));
     });
-    return new IdbSubscription(reply.handle!);
+    const parsed = JSON.parse(reply.json) as { ok?: null; err?: unknown };
+    if (!("ok" in parsed) || reply.handle === undefined) {
+      throw new Error(`Failed to subscribe to IndexedDB store: ${reply.json}`);
+    }
+    return new IdbSubscription(reply.handle);
   }
 
   close(): void {

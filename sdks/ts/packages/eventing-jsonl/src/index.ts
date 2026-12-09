@@ -74,7 +74,8 @@ export type JsonlConfigError =
         readonly millis: number;
         readonly maxMillis: number;
       };
-    };
+    }
+  | { readonly invalidInteger: { readonly value: number } };
 
 export type JsonlLayout =
   | { readonly singleLog: Record<string, never> }
@@ -285,7 +286,12 @@ export const JsonlRootDir = {
 
 export const LockTimeout = {
   parse(millis: number): Result<LockTimeout, JsonlConfigError> {
-    if (!Number.isInteger(millis) || millis < INT32_MIN || millis > INT32_MAX) {
+    if (!Number.isInteger(millis)) {
+      return Result.err(
+        Object.freeze({ invalidInteger: Object.freeze({ value: millis }) }),
+      );
+    }
+    if (millis < INT32_MIN || millis > INT32_MAX) {
       return Result.err(
         millis < 0
           ? Object.freeze({
@@ -313,7 +319,12 @@ export const LockTimeout = {
 
 export const StaleLockTtl = {
   parse(millis: number): Result<StaleLockTtl, JsonlConfigError> {
-    if (!Number.isInteger(millis) || millis < INT32_MIN || millis > INT32_MAX) {
+    if (!Number.isInteger(millis)) {
+      return Result.err(
+        Object.freeze({ invalidInteger: Object.freeze({ value: millis }) }),
+      );
+    }
+    if (millis < INT32_MIN || millis > INT32_MAX) {
       return Result.err(
         millis < 1000
           ? Object.freeze({

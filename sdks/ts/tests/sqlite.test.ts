@@ -46,7 +46,12 @@ test("SQLite config smart constructors validate paths and busy timeouts and reje
   assert.equal(okPath, "/tmp/events.db");
 
   assert.ok(Result.isErr(BusyTimeout.parse(-1)));
-  assert.ok(Result.isErr(BusyTimeout.parse(1.5)));
+  const floatBt = BusyTimeout.parse(1.5);
+  assert.ok(Result.isErr(floatBt));
+  assert.ok("invalidInteger" in floatBt.err);
+  const nanBt = BusyTimeout.parse(Number.NaN);
+  assert.ok(Result.isErr(nanBt));
+  assert.ok("invalidInteger" in nanBt.err);
   assert.equal(unwrap(BusyTimeout.parse(5000)), 5000);
 
   const fileOpen = await SqliteDatabase.open(

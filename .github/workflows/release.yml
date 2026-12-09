@@ -183,6 +183,16 @@ jobs:
           set -euo pipefail
           test -n "$SITE_ASSET_NAME"
           test -f "$SITE_ASSET_PATH"
+      - name: Verify NPM_TOKEN before any irreversible publication
+        if: ${{ inputs.publish_npm }}
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$NPM_TOKEN" ]; then
+            echo "NPM_TOKEN secret is required when publish_npm=true" >&2
+            exit 1
+          fi
       - name: Verify requested version again
         env:
           RELEASE_VERSION: ${{ inputs.version }}
@@ -200,10 +210,6 @@ jobs:
           TEMP_NPMRC: ${{ runner.temp }}/eventing-publish.npmrc
         run: |
           set -euo pipefail
-          if [ -z "$NPM_TOKEN" ]; then
-            echo "NPM_TOKEN secret is required when publish_npm=true" >&2
-            exit 1
-          fi
           trap 'rm -f "$TEMP_NPMRC"' EXIT
           umask 077
           printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$TEMP_NPMRC"
@@ -213,8 +219,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_VERSION: ${{ inputs.version }}
+          PUBLISH_NPM: ${{ inputs.publish_npm }}
           SITE_ASSET_PATH: ${{ runner.temp }}/site-asset/${{ needs.site.outputs.asset }}
-        run: mise run release:github -- "$RELEASE_VERSION" "$SITE_ASSET_PATH"
+        run: |
+          if [ "$PUBLISH_NPM" = "true" ]; then
+            mise run release:github -- "$RELEASE_VERSION" --include-npm "$SITE_ASSET_PATH"
+          else
+            mise run release:github -- "$RELEASE_VERSION" "$SITE_ASSET_PATH"
+          fi
       - name: Deploy the docs site with the new release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

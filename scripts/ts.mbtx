@@ -39,7 +39,7 @@ let npm_packages_ordered : Array[(String, String)] = [
 
 ///|
 let forbidden_browser_tokens : Array[String] = [
-  "node:fs", "node:module", "require(", "@sqlite.org/sqlite-wasm",
+  "node:", "require(", "@sqlite.org/sqlite-wasm",
 ]
 
 ///|
@@ -206,6 +206,21 @@ async fn cmd_build() -> Unit {
     "build", "--target", "js", "--release", "bindings/js/core_bridge", "bindings/js/indexeddb",
     "bindings/js/jsonl", "bindings/js/sqlite",
   ])
+  println("🧹 Cleaning stale TypeScript dist outputs...")
+  for entry in npm_packages_ordered {
+    let (_, dir_name) = entry
+    let dist_dir = "sdks/ts/packages/\{dir_name}/dist"
+    if @fs.exists(dist_dir) {
+      @fs.rmdir(dist_dir, recursive=true)
+    }
+    let buildinfo = "sdks/ts/packages/\{dir_name}/.tsbuildinfo"
+    if @fs.exists(buildinfo) {
+      @fs.remove(buildinfo)
+    }
+  }
+  if @fs.exists("sdks/ts/tests/dist") {
+    @fs.rmdir("sdks/ts/tests/dist", recursive=true)
+  }
   println("📂 Staging JS/CJS bridge bundles and declarations...")
   let stages : Array[(String, String, String, String)] = [
     (
@@ -558,7 +573,7 @@ test "find_forbidden_browser_tokens detects Node.js imports and allows clean bun
   assert_eq(find_forbidden_browser_tokens("export const x = 1;"), [])
   assert_eq(
     find_forbidden_browser_tokens("import fs from 'node:fs'; require('x')"),
-    ["node:fs", "require("],
+    ["node:", "require("],
   )
 }
 
