@@ -131,3 +131,50 @@ Feature: One version across the workspace
         "0.0.1"
       }
       """
+
+  Scenario: An npm adapter package.json checks version and peerDependencies but ignores workspace devDependencies
+    Given a file "sdks/ts/packages/eventing-sqlite/package.json" with the text:
+      """
+      {
+        "name": "@moonrockz/eventing-sqlite",
+        "version": "0.4.0",
+        "peerDependencies": {
+          "@moonrockz/eventing": "0.3.0",
+          "@sqlite.org/sqlite-wasm": "3.54.1-build1"
+        },
+        "devDependencies": {
+          "@moonrockz/eventing": "workspace:*"
+        }
+      }
+      """
+    When I look for versions other than "0.4.0"
+    Then the mismatches are "sdks/ts/packages/eventing-sqlite/package.json: found 0.3.0, expected 0.4.0"
+
+  Scenario: Set updates package.json version and peerDependencies without touching workspace devDependencies
+    Given a file "sdks/ts/packages/eventing-jsonl/package.json" with the text:
+      """
+      {
+        "name": "@moonrockz/eventing-jsonl",
+        "version": "0.4.0",
+        "peerDependencies": {
+          "@moonrockz/eventing": "0.4.0"
+        },
+        "devDependencies": {
+          "@moonrockz/eventing": "workspace:*"
+        }
+      }
+      """
+    When I set the versions of the files to "0.5.0"
+    Then the result is:
+      """
+      {
+        "name": "@moonrockz/eventing-jsonl",
+        "version": "0.5.0",
+        "peerDependencies": {
+          "@moonrockz/eventing": "0.5.0"
+        },
+        "devDependencies": {
+          "@moonrockz/eventing": "workspace:*"
+        }
+      }
+      """

@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Pack @moonrockz/* npm tarballs and verify isolated local consumer install and smoke checks"
+set -euo pipefail
+export PATH="$(mise where http:moonbit)/bin:$PATH"
+exec moonx scripts/toolchain.mbtx scripts/ts.mbtx pack "$@"

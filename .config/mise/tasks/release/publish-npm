@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Publish pre-validated @moonrockz/* npm tarballs in dependency order (CI only)"
+set -euo pipefail
+export PATH="$(mise where http:moonbit)/bin:$PATH"
+exec moonx scripts/toolchain.mbtx scripts/ts.mbtx publish-npm "$@"

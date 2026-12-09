@@ -164,12 +164,36 @@ jobs:
     with:
       pages: false
 
+  ts:
+    name: TypeScript SDK (build, lint, conformance, Chromium, pack)
+    runs-on: ubuntu-latest
+    needs: [lint]
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: site-playwright-${{ runner.os }}-${{ hashFiles('sdks/ts/bun.lock') }}
+          restore-keys: |
+            site-playwright-${{ runner.os }}-
+      - run: mise run build:ts
+      - name: Ensure Playwright Chromium is installed
+        run: mise exec -- bash -c 'cd sdks/ts && bunx playwright install chromium'
+      - run: mise run lint:ts
+      - run: mise run test:ts
+      - run: mise run pack:ts
+
   ci-ok:
     name: ci-ok
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: always()
-    needs: [lint, build, test, windows, test-scripts, test-docker, test-indexeddb-browser, site]
+    needs: [lint, build, test, windows, test-scripts, test-docker, test-indexeddb-browser, site, ts]
     steps:
       - name: Require every job to succeed
         env:

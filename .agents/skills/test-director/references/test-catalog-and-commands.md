@@ -13,6 +13,7 @@ commands to run it. Update this file and `tests/README.md` whenever a new suite 
 | Workspace tests (one target) | `mise run test -- wasm` (or `wasm-gc`, `js`, `native`) |
 | Docker/testcontainers tests (real PostgreSQL) | `mise run test:docker` (set `EVENTING_REQUIRE_DOCKER=true` in CI) |
 | Real Chromium Playwright IndexedDB browser tests | `mise run test:indexeddb:browser` |
+| TypeScript SDK build, lint, test, and tarball check | `mise run build:ts && mise run lint:ts && mise run test:ts && mise run pack:ts` |
 | Single package check + test | `mise exec -- moon check <path> --deny-warn --target all && mise exec -- moon test <path> --target <target>` |
 | Lint (YAML, fmt, check, `.mbti`) | `mise run lint` |
 | Validate (packages, versions, OpenSpec) | `mise run validate` |
@@ -48,7 +49,10 @@ commands to run it. Update this file and `tests/README.md` whenever a new suite 
 | `tests/indexeddb-js-conformance` | Shared Phase 1 `EventStore` conformance suite on real `IndexedDbStore` backed by `fake-indexeddb` | `js` (`EVENTING_FAKE_IDB`) | Fails loudly when `EVENTING_FAKE_IDB` is unset |
 | `tests/indexeddb-acceptance` | IndexedDB Gherkin acceptance scenarios on `fake-indexeddb` covering reopen durability, open guards, sequential inline projections & rollback, idempotency, `BroadcastChannel` sync, and close lifecycle | `js` (`EVENTING_FAKE_IDB`) | Uses `moonrockz/moonspec` + `moonrockz/expect` |
 | `tests/indexeddb-browser-harness` | Real Chromium Playwright E2E harness (`run-playwright.mjs` + `scripts/test-indexeddb-browser.mbtx`) | `js` (`mise run test:indexeddb:browser`) | Verifies native Chromium `indexedDB` reload durability, inline projections, two-tab `BroadcastChannel`, and cross-tab `ConcurrencyConflict` |
-| `scripts/*.mbtx` | Task script unit and Gherkin feature tests (`toolchain`, `lint-moonbit`, `test`, `test-docker`, `test-indexeddb-browser`, `test-scripts`, `versions`, `credentials`, `release`, `publish`) | `wasm` (via `moonx` / `test:scripts`) | Run with `mise run test:scripts` |
+| `tests/ts-bridge-laws` | Four-target MoonBit wire round-trip, boundary, and golden-vector laws for `bindings/js/wire` | `wasm`, `wasm-gc`, `js`, `native` | Reads `@wire.golden_vectors_json` in memory |
+| `bindings/js/*` | Private JS `foreign_library` bridges and wire codecs (`wire`, `core_bridge`, `indexeddb_wire`, `indexeddb`, `jsonl_wire`, `jsonl`, `sqlite_wire`, `sqlite`) | `wire` / `indexeddb_wire` / `jsonl_wire`: 4 targets; `sqlite_wire`: `+native+js`; bridges: `js` | `private = true`; never imported by `pkgs/*` |
+| `sdks/ts/tests` | TypeScript SDK unit, `core-acceptance` parity, 4-store `EventStore` conformance, Node.js JSONL/SQLite adapter, and real Chromium Playwright IndexedDB tests | Node.js + Chromium (`mise run test:ts`) | Packed tarball verification via `mise run pack:ts` |
+| `scripts/*.mbtx` | Task script unit and Gherkin feature tests (`toolchain`, `lint-moonbit`, `test`, `test-docker`, `test-indexeddb-browser`, `test-scripts`, `versions`, `ts`, `credentials`, `release`, `publish`) | `wasm` (via `moonx` / `test:scripts`) | Run with `mise run test:scripts` |
 
 ## Planned suites by roadmap phase
 

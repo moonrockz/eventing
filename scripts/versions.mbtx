@@ -39,6 +39,13 @@ let version_files : Array[(String, String)] = [
 ]
 
 ///|
+/// The TypeScript npm package manifests kept in lockstep with `moon.mod`.
+let npm_package_files : Array[String] = [
+  "sdks/ts/packages/eventing/package.json", "sdks/ts/packages/eventing-indexeddb/package.json",
+  "sdks/ts/packages/eventing-jsonl/package.json", "sdks/ts/packages/eventing-sqlite/package.json",
+]
+
+///|
 /// The text before the version in `fn version`.
 let version_head : String = "pub fn version() -> String {\n  \""
 
@@ -193,16 +200,68 @@ fn head_of(path : String) -> String {
 }
 
 ///|
+/// Find the top-level `"version"` string and any `"@moonrockz/eventing"` pin inside
+/// `"peerDependencies": { ... }` in a `package.json` file. Leaves `devDependencies`
+/// (`"workspace:*"`) and third-party peer pins untouched.
+fn package_json_places(text : String) -> Array[(Int32, Int32, String)] {
+  let places : Array[(Int32, Int32, String)] = []
+  let ver_head = "\"version\": \""
+  if text.find(ver_head) is Some(at) {
+    let start = at + ver_head.length()
+    if text[start:].find("\"") is Some(len) {
+      places.push((start, start + len, text[start:start + len].to_owned()))
+    }
+  }
+  let peer_head = "\"peerDependencies\""
+  if text.find(peer_head) is Some(peer_pos) {
+    let after_key = peer_pos + peer_head.length()
+    if text[after_key:].find("{") is Some(open_rel) {
+      let block_start = after_key + open_rel + 1
+      if text[block_start:].find("}") is Some(close_rel) {
+        let block = text[block_start:block_start + close_rel].to_owned()
+        let dep_head = "\"@moonrockz/eventing\": \""
+        if block.find(dep_head) is Some(dep_rel) {
+          let val_start = block_start + dep_rel + dep_head.length()
+          if text[val_start:block_start + close_rel].find("\"") is Some(len) {
+            places.push(
+              (
+                val_start,
+                val_start + len,
+                text[val_start:val_start + len].to_owned(),
+              ),
+            )
+          }
+        }
+      }
+    }
+  }
+  places.sort_by((a, b) => a.0.compare(b.0))
+  places
+}
+
+///|
+/// Update a `package.json` file's top-level `"version"` and any `peerDependencies`
+/// pin on `"@moonrockz/eventing"` to `version`.
+fn set_package_json_versions(text : String, version : String) -> String {
+  splice(text, package_json_places(text), version)
+}
+
+///|
 /// The text of a file of `version_files` with its version set to `version`.
 fn set_source_version(path : String, text : String, version : String) -> String {
-  splice(text, versions_after(text, head_of(path)), version)
+  if path.has_suffix("package.json") {
+    set_package_json_versions(text, version)
+  } else {
+    splice(text, versions_after(text, head_of(path)), version)
+  }
 }
 
 ///|
 /// The lines `<path>: found X, expected Y` for each version in `files` that is not `expected`.
 /// A file is `(path, text)`. A `moon.mod` file is checked for its version and its sibling imports.
-/// The sibling modules are the other `moon.mod` files in `files`. Any other file is checked for the
-/// version strings that follow the text of `version_files`.
+/// A `package.json` file is checked for its `"version"` and any `peerDependencies` pin on
+/// `"@moonrockz/eventing"`. Any other file is checked for the version strings that follow the
+/// text of `version_files`.
 fn mismatches(
   files : Array[(String, String)],
   expected : String,
@@ -225,6 +284,12 @@ fn mismatches(
         versions.push(place.2)
       }
       versions
+    } else if path.has_suffix("package.json") {
+      let places = package_json_places(text)
+      if places.is_empty() {
+        lines.push("\{path}: missing version field")
+      }
+      places.map(place => place.2)
     } else {
       versions_after(text, head_of(path)).map(place => place.2)
     }
@@ -283,6 +348,9 @@ async fn workspace_files() -> Array[(String, String)] {
   }
   for entry in version_files {
     files.push((entry.0, read_text(entry.0)))
+  }
+  for pkg_path in npm_package_files {
+    files.push((pkg_path, read_text(pkg_path)))
   }
   files
 }
@@ -448,6 +516,45 @@ test "minor_of extracts X.Y from valid semver" {
   assert_eq(minor_of("12.34.56"), Some("12.34"))
   assert_eq(minor_of("0.2"), None)
   assert_eq(minor_of("v0.2.0"), None)
+}
+
+///|
+test "package.json lockstep updates version and peerDependencies while preserving workspace devDependencies and third-party pins" {
+  let pkg =
+    #|{
+    #|  "name": "@moonrockz/eventing-sqlite",
+    #|  "version": "0.4.0",
+    #|  "peerDependencies": {
+    #|    "@moonrockz/eventing": "0.3.0",
+    #|    "@sqlite.org/sqlite-wasm": "3.54.1-build1"
+    #|  },
+    #|  "devDependencies": {
+    #|    "@moonrockz/eventing": "workspace:*"
+    #|  }
+    #|}
+  assert_eq(
+    mismatches(
+      [("sdks/ts/packages/eventing-sqlite/package.json", pkg)],
+      "0.4.0",
+    ),
+    [
+      "sdks/ts/packages/eventing-sqlite/package.json: found 0.3.0, expected 0.4.0",
+    ],
+  )
+  let updated = set_package_json_versions(pkg, "0.5.0")
+  assert_true(updated.contains("\"version\": \"0.5.0\""))
+  assert_true(updated.contains("\"@moonrockz/eventing\": \"0.5.0\""))
+  assert_true(
+    updated.contains("\"@sqlite.org/sqlite-wasm\": \"3.54.1-build1\""),
+  )
+  assert_true(updated.contains("\"@moonrockz/eventing\": \"workspace:*\""))
+  assert_eq(
+    mismatches(
+      [("sdks/ts/packages/eventing-sqlite/package.json", updated)],
+      "0.5.0",
+    ),
+    [],
+  )
 }
 
 ///|
