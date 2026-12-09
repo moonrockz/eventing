@@ -57,7 +57,7 @@ pub fn clone_bytes(bytes : Bytes) -> Bytes {
 ///|
 /// Serializable metadata DTO persisted inside an IndexedDB event record.
 #derive(Eq, Debug)
-pub struct IdbMetadataDto {
+pub(all) struct IdbMetadataDto {
   correlation_id : String?
   causation_id : String?
   custom : ReadOnlyArray[(String, String)]
@@ -123,7 +123,7 @@ pub fn IdbMetadataDto::to_metadata(
 /// Persisted IndexedDB event record DTO stored in `eventing_events`.
 /// All 64-bit integer coordinates are carried as decimal strings alongside their 8-byte binary keys.
 #derive(Eq, Debug)
-pub struct IdbEventRecord {
+pub(all) struct IdbEventRecord {
   global_pos_key : Bytes
   global_position : String
   stream_id : String
@@ -259,7 +259,7 @@ pub fn IdbEventRecord::to_stored_event(
 ///|
 /// Persisted IndexedDB checkpoint record DTO stored in `eventing_checkpoints`.
 #derive(Eq, Debug)
-pub struct IdbCheckpointRecord {
+pub(all) struct IdbCheckpointRecord {
   position : String
 }
 
@@ -288,7 +288,7 @@ pub fn IdbCheckpointRecord::to_global_position(
 ///|
 /// Persisted IndexedDB snapshot record DTO stored in `eventing_snapshots`.
 #derive(Eq, Debug)
-pub struct IdbSnapshotRecord {
+pub(all) struct IdbSnapshotRecord {
   stream_version : String
   schema_version : Int32
   recorded_at : String

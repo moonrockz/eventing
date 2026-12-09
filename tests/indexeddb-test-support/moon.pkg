@@ -1,0 +1,9 @@
+// Target gate: fake-indexeddb test helper targets js only (Node.js dynamic ESM import from
+// EVENTING_FAKE_IDB). Never imported by published library packages.
+import {
+  "moonbitlang/async/js_async",
+  "moonbitlang/core/debug",
+  "moonrockz/eventing-indexeddb" @indexeddb,
+}
+
+supported_targets = "js"

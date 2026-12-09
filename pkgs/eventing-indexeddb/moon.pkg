@@ -1,0 +1,13 @@
+// Target gate: Browser / Web Platform IndexedDB runtime targets js only (via globalThis.indexedDB,
+// globalThis.BroadcastChannel, and moonbitlang/async/js_async) with zero Node.js or C dependencies.
+// The four-target pure transaction engine, 64-bit key codecs, domain config types, and
+// InMemoryIdbBackend live in moonrockz/eventing-indexeddb/core.
+import {
+  "moonbitlang/async/js_async",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "moonrockz/eventing",
+  "moonrockz/eventing-indexeddb/core",
+}
+
+supported_targets = "js"

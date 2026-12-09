@@ -96,7 +96,7 @@ pub fn CommitNotification::stream_version(Self) -> @eventing.StreamVersion
 pub fn CommitNotification::to_json_string(Self) -> String
 
 #derive(Eq, @debug.Debug)
-pub struct IdbCheckpointRecord {
+pub(all) struct IdbCheckpointRecord {
   position : String
 }
 pub fn IdbCheckpointRecord::from_global_position(@eventing.GlobalPosition) -> Self
@@ -117,7 +117,7 @@ pub(all) enum IdbDurability {
 pub fn IdbDurability::as_string(Self) -> String
 
 #derive(Eq, @debug.Debug)
-pub struct IdbEventRecord {
+pub(all) struct IdbEventRecord {
   global_pos_key : Bytes
   global_position : String
   stream_id : String
@@ -145,7 +145,7 @@ pub(all) enum IdbKeyRange {
 pub fn IdbKeyRange::contains(Self, IdbTxKey) -> Bool
 
 #derive(Eq, @debug.Debug)
-pub struct IdbMetadataDto {
+pub(all) struct IdbMetadataDto {
   correlation_id : String?
   causation_id : String?
   custom : ReadOnlyArray[(String, String)]
@@ -199,7 +199,7 @@ pub(all) enum IdbRecord {
 }
 
 #derive(Eq, @debug.Debug)
-pub struct IdbSnapshotRecord {
+pub(all) struct IdbSnapshotRecord {
   stream_version : String
   schema_version : Int32
   recorded_at : String

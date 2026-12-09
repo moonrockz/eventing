@@ -1,0 +1,131 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing-indexeddb"
+
+import {
+  "moonrockz/eventing",
+  "moonrockz/eventing-indexeddb/core",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+pub struct BrowserIdbBackend {
+  // private fields
+}
+pub async fn BrowserIdbBackend::open(@core.IndexedDbConfig, env? : IdbEnvironment) -> Self raise @core.IndexedDbOpenError
+pub impl @core.IdbBackend for BrowserIdbBackend
+
+#external
+pub type IdbEnvironment
+pub fn IdbEnvironment::global() -> Self
+pub fn IdbEnvironment::unavailable() -> Self
+
+pub struct IndexedDbCheckpointStore {
+  // private fields
+}
+pub async fn IndexedDbCheckpointStore::load(Self, @eventing.ProjectionName) -> @eventing.GlobalPosition? raise @eventing.EventStoreError
+pub async fn IndexedDbCheckpointStore::save(Self, @eventing.ProjectionName, @eventing.GlobalPosition) -> Unit raise @eventing.EventStoreError
+pub impl @eventing.CheckpointStore for IndexedDbCheckpointStore
+
+pub struct IndexedDbEventStore {
+  // private fields
+}
+pub async fn IndexedDbEventStore::append(Self, @eventing.StreamId, @eventing.ExpectedVersion, ReadOnlyArray[@eventing.ProposedEvent], stream_type? : @eventing.StreamType?) -> @eventing.AppendResult raise @eventing.EventStoreError
+pub async fn IndexedDbEventStore::read_all(Self, options? : @eventing.ReadAllOptions) -> ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]] raise @eventing.EventStoreError
+pub async fn IndexedDbEventStore::read_stream(Self, @eventing.StreamId, options? : @eventing.ReadStreamOptions) -> ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]] raise @eventing.EventStoreError
+pub async fn IndexedDbEventStore::stream_version(Self, @eventing.StreamId) -> @eventing.StreamVersion? raise @eventing.EventStoreError
+pub impl @eventing.EventStore for IndexedDbEventStore
+
+pub struct IndexedDbSnapshotStore {
+  // private fields
+}
+pub async fn IndexedDbSnapshotStore::load(Self, @eventing.StreamId) -> @eventing.Snapshot? raise @eventing.EventStoreError
+pub async fn IndexedDbSnapshotStore::save(Self, @eventing.Snapshot) -> Unit raise @eventing.EventStoreError
+pub impl @eventing.SnapshotStore for IndexedDbSnapshotStore
+
+pub struct IndexedDbStore {
+  // private fields
+}
+pub fn IndexedDbStore::checkpoint_store(Self) -> IndexedDbCheckpointStore
+pub async fn IndexedDbStore::close(Self) -> Unit
+pub fn IndexedDbStore::close_reason(Self) -> @core.IndexedDbCloseReason?
+pub fn IndexedDbStore::config(Self) -> @core.IndexedDbConfig
+pub fn IndexedDbStore::event_store(Self) -> IndexedDbEventStore
+pub fn IndexedDbStore::is_closed(Self) -> Bool
+pub async fn IndexedDbStore::open(@core.IndexedDbConfig, env? : IdbEnvironment) -> Self raise @core.IndexedDbOpenError
+pub async fn IndexedDbStore::read_projection(Self, @core.ObjectStoreName, String) -> @core.IdbProjectionValue? raise @eventing.EventStoreError
+pub fn IndexedDbStore::snapshot_store(Self) -> IndexedDbSnapshotStore
+pub fn[P : @core.IndexedDbInlineProjection] IndexedDbStore::with_inline_projection(Self, P) -> Self
+
+// Type aliases
+pub using @core {type BroadcastChannelName}
+
+pub using @core {type CommitNotification}
+
+pub using @core {type IdbCheckpointRecord}
+
+pub using @core {type IdbCursorDirection}
+
+pub using @core {type IdbDurability}
+
+pub using @core {type IdbEventRecord}
+
+pub using @core {type IdbKeyRange}
+
+pub using @core {type IdbMetadataDto}
+
+pub using @core {type IdbPayloadDto}
+
+pub using @core {type IdbProjectionKey}
+
+pub using @core {type IdbProjectionOp}
+
+pub using @core {type IdbProjectionSnapshot}
+
+pub using @core {type IdbProjectionValue}
+
+pub using @core {type IdbRecord}
+
+pub using @core {type IdbSnapshotRecord}
+
+pub using @core {type IdbTxKey}
+
+pub using @core {type IdbTxMode}
+
+pub using @core {type IdbTxRequest}
+
+pub using @core {type IdbTxResponse}
+
+pub using @core {type IdbTxStep}
+
+pub using @core {type InMemoryIdbBackend}
+
+pub using @core {type IndexedDbCloseReason}
+
+pub using @core {type IndexedDbCodecError}
+
+pub using @core {type IndexedDbConfig}
+
+pub using @core {type IndexedDbConfigError}
+
+pub using @core {type IndexedDbEngine}
+
+pub using @core {type IndexedDbInlineProjectionFn}
+
+pub using @core {type IndexedDbName}
+
+pub using @core {type IndexedDbOpenError}
+
+pub using @core {type IndexedDbSchemaVersion}
+
+pub using @core {type ObjectStoreName}
+
+pub using @core {type ProjectionStoreSpec}
+
+pub using @core {trait IdbBackend}
+
+pub using @core {trait IndexedDbInlineProjection}
+
+// Traits
