@@ -1,0 +1,48 @@
+{
+  "name": "@moonrockz/eventing",
+  "version": "0.4.0",
+  "description": "Pure functional Event Sourcing, Decider, View, Reactor, and EventStore primitives backed by moonrockz/eventing",
+  "type": "module",
+  "sideEffects": false,
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/moonrockz/eventing.git",
+    "directory": "sdks/ts/packages/eventing"
+  },
+  "homepage": "https://moonrockz.github.io/eventing/",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./memory": {
+      "types": "./dist/memory/index.d.ts",
+      "import": "./dist/memory/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing/index.d.ts",
+      "import": "./dist/testing/index.js"
+    },
+    "./bridge": {
+      "types": "./dist/bridge/index.d.ts",
+      "import": "./dist/bridge/index.js"
+    }
+  },
+  "keywords": [
+    "event-sourcing",
+    "decider",
+    "cqrs",
+    "event-store",
+    "functional",
+    "moonbit"
+  ]
+}
