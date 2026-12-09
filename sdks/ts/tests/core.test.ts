@@ -21,6 +21,7 @@ import {
   Payload,
   PayloadKind,
   ProjectionName,
+  projectStream,
   ProposedEvent,
   Reactor,
   ReadDirection,
@@ -28,6 +29,7 @@ import {
   RetryPolicy,
   SchemaVersion,
   Snapshot,
+  SnapshotCodec,
   SnapshotPolicy,
   SnapshotVersion,
   StreamId,
@@ -359,6 +361,84 @@ describe("@moonrockz/eventing core primitives and immutability", () => {
     };
     assert.ok(parsed.err?.storageError?.reason);
     assert.match(parsed.err.storageError.reason, /invalid handle kind/);
+  });
+
+  it("compares EventMetadata contents in BDD assertions and skips stream replay at INT64_MAX snapshot version", async () => {
+    const metaA = EventMetadata.empty().withCustom("tenant", "a");
+    const metaB = EventMetadata.empty().withCustom("tenant", "b");
+    const metaDecider = Decider.create<string, number, { readonly meta: EventMetadata }, string>({
+      initial: 0,
+      decide: (_cmd, _s) => Result.ok([{ meta: metaA }]),
+      evolve: (s, _e) => s + 1,
+    });
+    assert.ok(Result.isOk(given(metaDecider, []).when("go").thenEvents([{ meta: metaA }])));
+    assert.ok(Result.isErr(given(metaDecider, []).when("go").thenEvents([{ meta: metaB }])));
+
+    // Restoring a snapshot at INT64_MAX skips tail stream replay instead of replaying from v1
+    const store = InMemoryEventStore.create();
+    const snapStore = InMemorySnapshotStore.create();
+    const sid = unwrap(StreamId.parse("max-ver-stream"));
+    const et = unwrap(EventType.parse("Inc"));
+    unwrap(
+      await store.append(sid, ExpectedVersion.noStream(), [
+        ProposedEvent.create({
+          eventId: unwrap(EventId.parse("inc-1")),
+          eventType: et,
+          payload: unwrap(Payload.json({ delta: 5 })),
+        }),
+      ]),
+    );
+    const maxVersion = unwrap(StreamVersion.parse(INT64_MAX));
+    unwrap(
+      await snapStore.save(
+        Snapshot.create({
+          streamId: sid,
+          streamVersion: maxVersion,
+          payload: unwrap(Payload.json({ total: 100 })),
+          recordedAt: unwrap(Timestamp.parse(1000n)),
+        }),
+      ),
+    );
+    const incCodec = EventCodec.create<number>({
+      encode: (n) =>
+        Result.ok(
+          EncodedEvent.create({
+            eventType: et,
+            payload: unwrap(Payload.json({ delta: n })),
+          }),
+        ),
+      decode: (_type, payload) => {
+        if ("json" in payload && typeof payload.json === "object" && payload.json !== null && !Array.isArray(payload.json)) {
+          return Result.ok(Number((payload.json as Record<string, unknown>)["delta"] ?? 0));
+        }
+        return Result.err({ malformedPayload: { eventType: et, reason: "bad" } });
+      },
+    });
+    const snapCodec = SnapshotCodec.create<number>({
+      encode: (state: number) =>
+        Result.ok(unwrap(Payload.json({ total: state }))),
+      decode: (payload: Payload) => {
+        if ("json" in payload && typeof payload.json === "object" && payload.json !== null && !Array.isArray(payload.json)) {
+          return Result.ok(Number((payload.json as Record<string, unknown>)["total"] ?? 0));
+        }
+        return Result.err({ malformedPayload: { eventType: et, reason: "bad snapshot" } });
+      },
+    });
+    const sumView = View.create<number, number>({
+      initial: 0,
+      evolve: (s, d) => s + d,
+    });
+    // Must stay 100 (NOT 105 from replaying inc-1!)
+    const projected = unwrap(
+      await projectStream({
+        store,
+        streamId: sid,
+        view: sumView,
+        codec: incCodec,
+        snapshots: { store: snapStore, codec: snapCodec },
+      }),
+    );
+    assert.equal(projected, 100);
   });
 
   it("handles Clock.custom concurrent writes safely and fails closed on throw", async () => {

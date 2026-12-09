@@ -453,17 +453,19 @@ export type SnapshotPolicyError =
   | { readonly nonPositiveInterval: { readonly interval: number } }
   | { readonly invalidInteger: { readonly value: number } };
 
+declare const snapshotPolicyBrand: unique symbol;
+
 export type SnapshotPolicy =
-  | { readonly never: Record<string, never> }
-  | { readonly always: Record<string, never> }
-  | { readonly every: { readonly interval: number } };
+  | { readonly never: Record<string, never>; readonly [snapshotPolicyBrand]: "SnapshotPolicy" }
+  | { readonly always: Record<string, never>; readonly [snapshotPolicyBrand]: "SnapshotPolicy" }
+  | { readonly every: { readonly interval: number }; readonly [snapshotPolicyBrand]: "SnapshotPolicy" };
 
 export const SnapshotPolicy = {
   never(): SnapshotPolicy {
-    return Object.freeze({ never: UNIT_OBJ });
+    return Object.freeze({ never: UNIT_OBJ }) as SnapshotPolicy;
   },
   always(): SnapshotPolicy {
-    return Object.freeze({ always: UNIT_OBJ });
+    return Object.freeze({ always: UNIT_OBJ }) as SnapshotPolicy;
   },
   every(interval: number): Result<SnapshotPolicy, SnapshotPolicyError> {
     if (!isValidInt32(interval)) {
@@ -475,7 +477,9 @@ export const SnapshotPolicy = {
     if (interval === 1) {
       return Result.ok(SnapshotPolicy.always());
     }
-    return Result.ok(Object.freeze({ every: Object.freeze({ interval }) }));
+    return Result.ok(
+      Object.freeze({ every: Object.freeze({ interval }) }) as SnapshotPolicy,
+    );
   },
   interval(policy: SnapshotPolicy): number | undefined {
     if ("never" in policy) return undefined;

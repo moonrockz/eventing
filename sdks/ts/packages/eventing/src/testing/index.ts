@@ -4,6 +4,7 @@ import {
   BinaryValue,
   Clock,
   createSlotClock,
+  EventMetadata,
   IdGenerator,
 } from "../models.js";
 import {
@@ -175,6 +176,12 @@ export function deepEqual(a: unknown, b: unknown): boolean {
   if (a instanceof BinaryValue && b instanceof BinaryValue) {
     return deepEqual(a.toBytes(), b.toBytes());
   }
+  if (a instanceof EventMetadata && b instanceof EventMetadata) {
+    if (a.correlationId !== b.correlationId || a.causationId !== b.causationId) {
+      return false;
+    }
+    return deepEqual(a.entries(), b.entries());
+  }
   if (a instanceof Uint8Array && b instanceof Uint8Array) {
     if (a.byteLength !== b.byteLength) return false;
     for (let i = 0; i < a.byteLength; i++) {
@@ -207,7 +214,10 @@ export function deepEqual(a: unknown, b: unknown): boolean {
     Array.isArray(a) !== Array.isArray(b) ||
     a instanceof Uint8Array !== b instanceof Uint8Array ||
     a instanceof Map !== b instanceof Map ||
-    a instanceof Set !== b instanceof Set
+    a instanceof Set !== b instanceof Set ||
+    a instanceof EventMetadata !== b instanceof EventMetadata ||
+    a instanceof BinaryPayload !== b instanceof BinaryPayload ||
+    a instanceof BinaryValue !== b instanceof BinaryValue
   ) {
     return false;
   }
@@ -238,6 +248,13 @@ function formatValue(value: unknown): string {
       }
       if (v instanceof BinaryValue) {
         return `BinaryValue(${v.byteLength}B)`;
+      }
+      if (v instanceof EventMetadata) {
+        return {
+          correlationId: v.correlationId,
+          causationId: v.causationId,
+          custom: v.entries(),
+        };
       }
       if (v instanceof Map) return Object.fromEntries(v.entries());
       if (v instanceof Set) return Array.from(v.values());

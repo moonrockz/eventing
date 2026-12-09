@@ -704,6 +704,7 @@ export class DeciderRunner<C, S, E, R> {
       let currentVersion: StreamVersion | undefined;
       let previousSnapshotVersion: StreamVersion | undefined;
       let fromVersion: StreamVersion | undefined;
+      let skipTailRead = false;
 
       if (this.#snapshots !== undefined) {
         const snapRes = await this.#snapshots.store.load(streamId);
@@ -722,28 +723,32 @@ export class DeciderRunner<C, S, E, R> {
             const nextV = StreamVersion.next(snapRes.ok.streamVersion);
             if (Result.isOk(nextV)) {
               fromVersion = nextV.ok;
+            } else {
+              skipTailRead = true;
             }
           }
         }
       }
 
-      const rawEventsRes = await readStreamPages(
-        this.#store,
-        streamId,
-        fromVersion,
-        this.#readBatchSize,
-      );
-      if (Result.isErr(rawEventsRes)) {
-        return rawEventsRes;
-      }
-
-      for (const stored of rawEventsRes.ok) {
-        const decoded = this.#codec.decode(stored.eventType, stored.data);
-        if (Result.isErr(decoded)) {
-          return Result.err({ codecError: decoded.err });
+      if (!skipTailRead) {
+        const rawEventsRes = await readStreamPages(
+          this.#store,
+          streamId,
+          fromVersion,
+          this.#readBatchSize,
+        );
+        if (Result.isErr(rawEventsRes)) {
+          return rawEventsRes;
         }
-        state = this.#decider.evolve(state, decoded.ok);
-        currentVersion = stored.streamVersion;
+
+        for (const stored of rawEventsRes.ok) {
+          const decoded = this.#codec.decode(stored.eventType, stored.data);
+          if (Result.isErr(decoded)) {
+            return Result.err({ codecError: decoded.err });
+          }
+          state = this.#decider.evolve(state, decoded.ok);
+          currentVersion = stored.streamVersion;
+        }
       }
 
       const decision = this.#decider.decide(command, state);
@@ -1011,6 +1016,7 @@ export async function projectStream<S, E>(spec: {
       : spec.codec;
   let state = spec.view.initial;
   let fromVersion: StreamVersion | undefined;
+  let skipTailRead = false;
 
   if (spec.snapshots !== undefined) {
     const snapRes = await spec.snapshots.store.load(spec.streamId);
@@ -1027,9 +1033,15 @@ export async function projectStream<S, E>(spec: {
         const nextV = StreamVersion.next(snapRes.ok.streamVersion);
         if (Result.isOk(nextV)) {
           fromVersion = nextV.ok;
+        } else {
+          skipTailRead = true;
         }
       }
     }
+  }
+
+  if (skipTailRead) {
+    return Result.ok(state);
   }
 
   const eventsRes = await readStreamPages(
