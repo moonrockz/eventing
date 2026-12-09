@@ -32,7 +32,7 @@ The repository SHALL include a private MoonBit workspace module `bindings/native
 - **THEN** `libeventing_native.a` links statically into a Scala Native binary exporting only `eventing_native_*` (on Linux/macOS) without colliding on `moonbit_init`, `sqlite3_*`, or `mi_*`, and `libeventing_native.{so,dylib,dll}` loads via JDK Panama FFM exporting only `eventing_native_*` symbols and requiring no external SQLite or OpenSSL link-time dependencies
 
 ### Requirement: Dedicated single-threaded MoonBit runtime actor with ExternalEventLoop and signal hygiene
-The native C shim SHALL run `moonbit_init()` and the `moonbitlang/async` event loop on one dedicated OS thread (minimum 4 MB stack) driven via `@async.set_external_event_loop` over a cross-platform mutex and condition variable. Before starting the loop, it SHALL call `@signal.set_global_cancellation_signals([])` and install a non-panicking `@async.set_deadlock_handler`, and every spawned task SHALL catch all MoonBit errors.
+The native C shim SHALL run `moonbit_init()` and `@async.run_async_main` on one dedicated OS thread (minimum 4 MB stack) driven via `@async.set_external_event_loop` with a mutex, condition variable, and `wakeup_pending` flag (`poll(Some(0))` non-blocking). Before starting the loop, it SHALL call `@signal.set_global_cancellation_signals([])`, and `actor_main`, `poll`, `terminate`, and every spawned task SHALL never raise uncaught errors.
 
 #### Scenario: Host signals remain intact and requests run safely on the single MoonBit thread
 - **WHEN** multiple host threads concurrently submit JSONL, SQLite, PostgreSQL, and `OP_CORE_VALIDATE_PRIMITIVE` operations and a host JVM process receives `SIGTERM`

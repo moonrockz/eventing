@@ -48,12 +48,12 @@ On JVM, `eventing-native-runtime` SHALL resolve `libeventing_native.{so,dylib,dl
 - **WHEN** JVM and Scala Native Docker integration tests execute against a real PostgreSQL container (`EVENTING_REQUIRE_DOCKER=true` in CI)
 - **THEN** `PgEventStore` passes the full Scala conformance suite, async `PgInlineProjection` commits or rolls back atomically with FIFO-serialized `PgTx` (`execute`, `query`, `queryOne`, `executeSql`, `querySql`, `queryOneSql`, `appendInTx`, `loadCheckpoint`, `saveCheckpoint`), `PgNotificationListener` receives commit notifications, `PgLeaderCoordinator` enforces mutual exclusion, and `GapAwareCatchUp` holds and resolves sequence gaps using advancing `Clock` timestamps
 
-### Requirement: Fail-closed serialized Clock.custom writes across all durable Scala adapters
-Every durable Scala adapter SHALL serialize clock-reading writes per store handle under `Clock.custom(fn)` (`append`, `checkpointStore.save`, and on PostgreSQL also `archiveStream` and `withTransaction`). It SHALL sample `fn()` inside `try/catch` before crossing FFI, send `"timestamp"` on the request, and return `Left(EventStoreError.StorageError(_))` without invoking MoonBit if `fn()` throws. `Clock.system` and `Clock.fixed` SHALL NOT serialize writes.
+### Requirement: Fail-closed Clock.custom writes across all durable Scala adapters
+Under `Clock.custom(fn)`, every durable adapter SHALL sample `fn()` inside `try/catch` before crossing FFI, pass `"timestamp"`, and fail closed with `Left(EventStoreError.StorageError(_))` if `fn()` throws. IndexedDB, JSONL, and SQLite SHALL serialize clock-reading writes per store handle; PostgreSQL SHALL bind a per-request `Clock::fixed(ts)` view without locking `withTransaction`. `Clock.system` and `Clock.fixed` SHALL NOT serialize writes.
 
 #### Scenario: Concurrent Clock.custom writes stamp distinct timestamps and throwing clocks fail closed
-- **WHEN** concurrent `append`, `checkpointStore.save`, and PostgreSQL `archiveStream`/`withTransaction` (including `PgTx.appendInTx` and `PgTx.saveCheckpoint`) calls execute under an incrementing `Clock.custom`, and another write runs under a throwing `Clock.custom`
-- **THEN** each concurrent write records its own sampled timestamp without racing, and the throwing clock resolves to `Left(EventStoreError.StorageError(_))` without persisting any event
+- **WHEN** concurrent `append`, `checkpointStore.save`, and PostgreSQL `archiveStream`/`withTransaction` (including nested outer `store.append` and `PgTx.appendInTx`/`saveCheckpoint`) calls execute under an incrementing `Clock.custom`, and another write runs under a throwing `Clock.custom`
+- **THEN** each concurrent write records its own sampled timestamp without racing or deadlocking, and the throwing clock resolves to `Left(EventStoreError.StorageError(_))` without persisting any event
 
 ### Requirement: Shared cross-platform Scala EventStore conformance suite
 `sdks/scala/modules/conformance/` SHALL run one shared Scala `EventStore` conformance suite covering append ordering, optimistic concurrency (`Any`, `NoStream`, `StreamExists`, `Exact`), idempotent duplicate event IDs, forward and backward stream reads, global `readAll` pagination and `streamType` filtering, binary/JSON immutability, checkpoints, and snapshots across every store supported on each target.
