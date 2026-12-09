@@ -2,15 +2,15 @@ name = "moonrockz/eventing-js-bridge"
 
 private = true
 
-version = "0.4.0"
+version = "0.5.0"
 
 preferred_target = "js"
 
 import {
-  "moonrockz/eventing@0.4.0",
-  "moonrockz/eventing-indexeddb@0.4.0",
-  "moonrockz/eventing-jsonl@0.4.0",
-  "moonrockz/eventing-sqlite@0.4.0",
+  "moonrockz/eventing@0.5.0",
+  "moonrockz/eventing-indexeddb@0.5.0",
+  "moonrockz/eventing-jsonl@0.5.0",
+  "moonrockz/eventing-sqlite@0.5.0",
   "moonbitstack/moondb@0.3.3",
   "moonbitlang/async@0.22.11",
 }

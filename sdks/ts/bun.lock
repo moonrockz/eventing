@@ -18,36 +18,36 @@
     },
     "packages/eventing": {
       "name": "@moonrockz/eventing",
-      "version": "0.4.0",
+      "version": "0.5.0",
     },
     "packages/eventing-indexeddb": {
       "name": "@moonrockz/eventing-indexeddb",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "devDependencies": {
         "@moonrockz/eventing": "workspace:*",
       },
       "peerDependencies": {
-        "@moonrockz/eventing": "0.4.0",
+        "@moonrockz/eventing": "0.5.0",
       },
     },
     "packages/eventing-jsonl": {
       "name": "@moonrockz/eventing-jsonl",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "devDependencies": {
         "@moonrockz/eventing": "workspace:*",
       },
       "peerDependencies": {
-        "@moonrockz/eventing": "0.4.0",
+        "@moonrockz/eventing": "0.5.0",
       },
     },
     "packages/eventing-sqlite": {
       "name": "@moonrockz/eventing-sqlite",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "devDependencies": {
         "@moonrockz/eventing": "workspace:*",
       },
       "peerDependencies": {
-        "@moonrockz/eventing": "0.4.0",
+        "@moonrockz/eventing": "0.5.0",
         "@sqlite.org/sqlite-wasm": "3.54.1-build1",
       },
     },

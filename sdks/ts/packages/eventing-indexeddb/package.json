@@ -1,6 +1,6 @@
 {
   "name": "@moonrockz/eventing-indexeddb",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Browser and Web Platform IndexedDB EventStore, CheckpointStore, SnapshotStore, inline projections, and BroadcastChannel tab sync for @moonrockz/eventing",
   "type": "module",
   "sideEffects": false,
@@ -20,7 +20,7 @@
     "LICENSE"
   ],
   "peerDependencies": {
-    "@moonrockz/eventing": "0.4.0"
+    "@moonrockz/eventing": "0.5.0"
   },
   "devDependencies": {
     "@moonrockz/eventing": "workspace:*"

@@ -1,11 +1,11 @@
 name = "moonrockz/eventing-indexeddb"
 
-version = "0.4.0"
+version = "0.5.0"
 
 preferred_target = "js"
 
 import {
-  "moonrockz/eventing@0.4.0",
+  "moonrockz/eventing@0.5.0",
   "moonbitlang/async@0.22.11",
 }
 
