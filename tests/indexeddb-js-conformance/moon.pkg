@@ -1,0 +1,14 @@
+// Target gate: Phase 1 EventStore conformance suite for moonrockz/eventing-indexeddb on js
+// backed by fake-indexeddb (via tests/indexeddb-test-support).
+import {
+  "moonbitlang/async",
+  "moonbitlang/core/json",
+  "moonrockz/eventing",
+  "moonrockz/eventing/testing",
+  "moonrockz/eventing-indexeddb" @indexeddb,
+  "moonrockz/eventing-tests/event-store-conformance",
+  "moonrockz/eventing-tests/indexeddb-test-support",
+  "moonrockz/expect",
+} for "test"
+
+supported_targets = "js"

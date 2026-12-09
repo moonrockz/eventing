@@ -1,0 +1,11 @@
+// Shared Phase 1 EventStore, CheckpointStore, and SnapshotStore conformance suite for
+// moonrockz/eventing-indexeddb/core using InMemoryIdbBackend across all four targets
+// (wasm, wasm-gc, js, native).
+import {
+  "moonbitlang/core/json",
+  "moonrockz/eventing",
+  "moonrockz/eventing/testing",
+  "moonrockz/eventing-indexeddb/core" @idb_core,
+  "moonrockz/eventing-tests/event-store-conformance",
+  "moonrockz/expect",
+} for "test"

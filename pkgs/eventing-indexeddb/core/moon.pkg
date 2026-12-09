@@ -1,0 +1,16 @@
+// Pure four-target IndexedDB configuration, lossless 64-bit key codecs, record DTOs,
+// synchronous transaction state machine, and deterministic in-memory backend.
+// Imports only MoonBit core and moonrockz/eventing so wasm, wasm-gc, js, and native stay free of browser I/O.
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+  "moonrockz/eventing",
+}
+
+import {
+  "moonbitlang/core/int64",
+  "moonbitlang/core/json",
+  "moonrockz/eventing/testing",
+  "moonrockz/eventing-indexeddb/core",
+} for "test"

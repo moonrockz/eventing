@@ -1,6 +1,6 @@
 ---
 title: Storage adapters
-summary: Choose between InMemory, SQLite, PostgreSQL and JSONL EventStore adapters across MoonBit targets.
+summary: Choose between InMemory, SQLite, PostgreSQL, JSONL and IndexedDB EventStore adapters across MoonBit targets.
 order: 3
 ---
 # Storage adapters
@@ -18,11 +18,16 @@ shared Phase 1 conformance suite.
 | [`moonrockz/eventing-sqlite`](../../pkgs/eventing-sqlite/README.mbt.md) | `native`, `js` | Embedded SQLite (`STRICT` + WAL) | Yes (`SqliteInlineProjection`) | FIFO async gate, `BEGIN IMMEDIATE`, code `2067` normalization |
 | [`moonrockz/eventing-postgres`](../../pkgs/eventing-postgres/README.mbt.md) | `native`, `wasm` (`sql` subpackage: all 4) | PostgreSQL | Yes (`PgInlineProjection`) | `pg_advisory_xact_lock`, `LISTEN/NOTIFY` gap-aware catch-up, leader leases |
 | [`moonrockz/eventing-jsonl`](../../pkgs/eventing-jsonl/README.mbt.md) | `native`, `wasm`, `js` (`core` subpackage: all 4) | Append-only JSONL files (`SingleLog` or `PerStream`) | No (use Live / CatchUp) | OS `File::lock` (`native`/`wasm`), tokenized `"wx"` lease takeover (`js`), 64 KiB streaming torn-tail repair |
+| [`moonrockz/eventing-indexeddb`](../../pkgs/eventing-indexeddb/README.mbt.md) | `js` (`core` subpackage: all 4) | Browser IndexedDB (`globalThis.indexedDB`) | Yes (`IndexedDbInlineProjection`) | Single-transaction callback chain, 8-byte big-endian 64-bit keys, `Strict` durability, `BroadcastChannel` tab sync |
 
 ## Choosing an adapter
 
 - **Unit tests and browser/Wasm sandboxes:** Start with `moonrockz/eventing/memory`
   for zero-dependency four-target determinism.
+- **Offline-first browser apps, PWAs, Web Workers, Electron and Tauri:** Use
+  `moonrockz/eventing-indexeddb` for browser-managed IndexedDB persistence on `js`,
+  atomic sequential inline projections, and `BroadcastChannel` same-tab plus cross-tab
+  commit notifications.
 - **Git-readable logs, agent transcripts and standalone scripts:** Use
   `moonrockz/eventing-jsonl` when you want human-readable append-only JSONL files
   with zero C stubs and no database server. Choose `JsonlLayout::SingleLog` for a

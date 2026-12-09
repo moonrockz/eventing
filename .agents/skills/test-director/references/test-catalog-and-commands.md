@@ -12,6 +12,7 @@ commands to run it. Update this file and `tests/README.md` whenever a new suite 
 | Workspace tests (all four targets) | `mise run test` |
 | Workspace tests (one target) | `mise run test -- wasm` (or `wasm-gc`, `js`, `native`) |
 | Docker/testcontainers tests (real PostgreSQL) | `mise run test:docker` (set `EVENTING_REQUIRE_DOCKER=true` in CI) |
+| Real Chromium Playwright IndexedDB browser tests | `mise run test:indexeddb:browser` |
 | Single package check + test | `mise exec -- moon check <path> --deny-warn --target all && mise exec -- moon test <path> --target <target>` |
 | Lint (YAML, fmt, check, `.mbti`) | `mise run lint` |
 | Validate (packages, versions, OpenSpec) | `mise run validate` |
@@ -26,6 +27,10 @@ commands to run it. Update this file and `tests/README.md` whenever a new suite 
 | `pkgs/eventing-sqlite` | Embedded SQLite adapter unit tests + `README.mbt.md` doc checks (`moondb` + `moonsqlite`) | `native`, `js` (`+native+js`) | Isolated from `wasm` and `wasm-gc`; `js` uses `MOONSQLITE_ENGINE` |
 | `pkgs/eventing-postgres/sql` | Pure PostgreSQL SQL, config, and sequence-gap subpackage unit tests + `README.mbt.md` doc checks | `wasm`, `wasm-gc`, `js`, `native` | Imports `moonrockz/eventing` only |
 | `pkgs/eventing-postgres` | PostgreSQL adapter driver, listener, catch-up, and leader unit tests + `README.mbt.md` doc checks | `native`, `wasm` (`+native+wasm`) | Isolated from `wasm-gc` and `js` |
+| `pkgs/eventing-jsonl/core` | Pure four-target JSONL engine, codecs, scanner, and `InMemoryFileSystem` unit tests | `wasm`, `wasm-gc`, `js`, `native` | Imports `moonrockz/eventing` only |
+| `pkgs/eventing-jsonl` | OS filesystem JSONL adapter unit tests (`native`, `wasm`, `js`) + `README.mbt.md` doc checks | `native`, `wasm`, `js` (`+native+wasm+js`) | Isolated from `wasm-gc` |
+| `pkgs/eventing-indexeddb/core` | Pure four-target IndexedDB config, 64-bit key codecs, DTOs, `IdbTransactionProgram`, sequential inline projections, and `InMemoryIdbBackend` unit tests | `wasm`, `wasm-gc`, `js`, `native` | Imports `moonrockz/eventing` only |
+| `pkgs/eventing-indexeddb` | Browser / Web Platform IndexedDB `BrowserIdbBackend`, `IndexedDbStore`, and `BroadcastChannel` sync + `README.mbt.md` doc checks | `js` (`supported_targets = "js"`, `preferred_target = "js"`) | Zero Node/env imports; injectable `IdbEnvironment` |
 | `tests/smoke` | Workspace import and version wiring check | `wasm`, `wasm-gc`, `js`, `native` | Private test module (`moonrockz/eventing-tests`) |
 | `tests/core-laws` | Property-based parser, monotonicity, immutability, `Decider`/`View`/`Reactor` algebraic, codec, and upcaster laws (`moonrockz/expect` `for_all`) | `wasm`, `wasm-gc`, `js`, `native` | Fixed seeds, case counts, and size limits |
 | `tests/core-acceptance` | Gherkin acceptance scenarios (`moonrockz/moonspec` sync runner + `moonrockz/expect`) | `wasm`, `wasm-gc`, `js`, `native` | Portable embedded Gherkin features running across all four targets |
@@ -35,7 +40,15 @@ commands to run it. Update this file and `tests/README.md` whenever a new suite 
 | `tests/postgres-laws` | Four-target property-based QuickCheck laws for PostgreSQL config smart constructors, DDL identifier safety, JSONB `?` escaping, `PgQuery`, `SQLSTATE` error normalization, and `SequenceGapTracker` invariants | `wasm`, `wasm-gc`, `js`, `native` | Fixed seeds, case counts, and size limits |
 | `tests/postgres-conformance` | Real PostgreSQL Phase 1 `EventStore`, `CheckpointStore`, and `SnapshotStore` conformance and store integration suite (`moonrockz/testcontainers-postgres` + `moonpostgres`) | `native` (`mise run test:docker`) | Marked `// Needs a Docker Engine`; skips explicitly when Docker is unavailable locally, fails under `EVENTING_REQUIRE_DOCKER=true` |
 | `tests/postgres-acceptance` | Real PostgreSQL Gherkin acceptance scenarios (`moonrockz/moonspec` + `moonrockz/expect`) for inline transactional projections, typed `PgTx` handle, JSONB `?` operators, atomic checkpoints, concurrent race recovery, dedicated `LISTEN`/`NOTIFY`, sequence-gap catch-up, and dedicated-session advisory lock leader coordination | `native` (`mise run test:docker`) | Marked `// Needs a Docker Engine`; skips explicitly when Docker is unavailable locally, fails under `EVENTING_REQUIRE_DOCKER=true` |
-| `scripts/*.mbtx` | Task script unit and Gherkin feature tests (`toolchain`, `lint-moonbit`, `test`, `test-docker`, `test-scripts`, `versions`, `credentials`, `release`, `publish`) | `wasm` (via `moonx` / `test:scripts`) | Run with `mise run test:scripts` |
+| `tests/jsonl-laws` | Four-target property-based QuickCheck laws for JSONL config, `SafeFileStem`, codecs, and scanner | `wasm`, `wasm-gc`, `js`, `native` | Fixed seeds, case counts, and size limits |
+| `tests/jsonl-conformance` | Shared Phase 1 `EventStore` conformance suite on `InMemoryFileSystem` (`SingleLog` and `PerStream`) | `wasm`, `wasm-gc`, `js`, `native` | Four-target parity verification |
+| `tests/jsonl-acceptance` | JSONL Gherkin acceptance scenarios on real OS filesystems | `native`, `wasm`, `js` (`+native+wasm+js`) | Covers reopen durability, manifest guards, torn-tail repair, and locking |
+| `tests/indexeddb-laws` | Four-target property-based QuickCheck laws for 64-bit big-endian key order, `IndexedDbSchemaVersion`, `IdbEventRecord`, and `CommitNotification` | `wasm`, `wasm-gc`, `js`, `native` | Fixed seeds, case counts, and size limits |
+| `tests/indexeddb-conformance` | Shared Phase 1 `EventStore` conformance suite on `InMemoryIdbBackend` plus untyped-stream coexistence | `wasm`, `wasm-gc`, `js`, `native` | Verifies identical `IdbTransactionProgram` across all four targets |
+| `tests/indexeddb-js-conformance` | Shared Phase 1 `EventStore` conformance suite on real `IndexedDbStore` backed by `fake-indexeddb` | `js` (`EVENTING_FAKE_IDB`) | Fails loudly when `EVENTING_FAKE_IDB` is unset |
+| `tests/indexeddb-acceptance` | IndexedDB Gherkin acceptance scenarios on `fake-indexeddb` covering reopen durability, open guards, sequential inline projections & rollback, idempotency, `BroadcastChannel` sync, and close lifecycle | `js` (`EVENTING_FAKE_IDB`) | Uses `moonrockz/moonspec` + `moonrockz/expect` |
+| `tests/indexeddb-browser-harness` | Real Chromium Playwright E2E harness (`run-playwright.mjs` + `scripts/test-indexeddb-browser.mbtx`) | `js` (`mise run test:indexeddb:browser`) | Verifies native Chromium `indexedDB` reload durability, inline projections, two-tab `BroadcastChannel`, and cross-tab `ConcurrencyConflict` |
+| `scripts/*.mbtx` | Task script unit and Gherkin feature tests (`toolchain`, `lint-moonbit`, `test`, `test-docker`, `test-indexeddb-browser`, `test-scripts`, `versions`, `credentials`, `release`, `publish`) | `wasm` (via `moonx` / `test:scripts`) | Run with `mise run test:scripts` |
 
 ## Planned suites by roadmap phase
 

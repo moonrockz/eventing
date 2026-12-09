@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Run real Chromium Playwright E2E tests for moonrockz/eventing-indexeddb"
+set -euo pipefail
+export PATH="$(mise where http:moonbit)/bin:$PATH"
+exec moonx scripts/toolchain.mbtx scripts/test-indexeddb-browser.mbtx "$@"

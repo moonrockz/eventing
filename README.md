@@ -4,19 +4,21 @@ Pure functional Event Sourcing, Decider, View, Reactor, and EventStore primitive
 [MoonBit](https://docs.moonbitlang.com), designed for strict domain modeling, deterministic testing,
 and multi-target portability.
 
-> **Status:** `v0.3.0` — Phases 1, 2, and 3 plus the append-only JSONL adapter are implemented and
-> verified across the workspace (`moonrockz/eventing`, `moonrockz/eventing-sqlite`,
-> `moonrockz/eventing-postgres`, and `moonrockz/eventing-jsonl`). Read the documentation at
+> **Status:** `v0.3.0` — Phases 1, 2, and 3 plus the append-only JSONL and browser IndexedDB
+> adapters are implemented and verified across the workspace (`moonrockz/eventing`,
+> `moonrockz/eventing-sqlite`, `moonrockz/eventing-postgres`, `moonrockz/eventing-jsonl`, and
+> `moonrockz/eventing-indexeddb`). Read the documentation at
 > [moonrockz.github.io/eventing](https://moonrockz.github.io/eventing/). Work is tracked through
 > OpenSpec (`openspec/`) and Beads (`bd`).
 
 ## Installation
 
 ```shell
-moon add moonrockz/eventing@0.3.0           # Zero-dependency 4-target functional core
-moon add moonrockz/eventing-sqlite@0.3.0    # Optional embedded SQLite adapter (+native+js)
-moon add moonrockz/eventing-postgres@0.3.0  # Optional PostgreSQL adapter (+native+wasm; pure 4-target sql/)
-moon add moonrockz/eventing-jsonl@0.3.0     # Optional append-only JSONL adapter (+native+wasm+js; pure 4-target core/)
+moon add moonrockz/eventing@0.3.0            # Zero-dependency 4-target functional core
+moon add moonrockz/eventing-sqlite@0.3.0     # Optional embedded SQLite adapter (+native+js)
+moon add moonrockz/eventing-postgres@0.3.0   # Optional PostgreSQL adapter (+native+wasm; pure 4-target sql/)
+moon add moonrockz/eventing-jsonl@0.3.0      # Optional append-only JSONL adapter (+native+wasm+js; pure 4-target core/)
+moon add moonrockz/eventing-indexeddb@0.3.0  # Optional browser IndexedDB adapter (js; pure 4-target core/)
 ```
 
 ## Vision
@@ -51,6 +53,7 @@ Eventing separates pure domain logic from storage and infrastructure:
 | `pkgs/eventing-sqlite` | `moonrockz/eventing-sqlite` | Embedded SQLite `EventStore`, `CheckpointStore`, `SnapshotStore`, and inline projections (`+native+js`) |
 | `pkgs/eventing-postgres` | `moonrockz/eventing-postgres` | Marten-inspired PostgreSQL `EventStore`, checkpoints, snapshots, inline projections, and async coordination (`+native+wasm`, plus pure four-target `sql/`) |
 | `pkgs/eventing-jsonl` | `moonrockz/eventing-jsonl` | Append-only JSONL `EventStore`, `CheckpointStore`, and `SnapshotStore` (`SingleLog` and `PerStream`) with zero C stubs (`+native+wasm+js`, plus pure four-target `core/`) |
+| `pkgs/eventing-indexeddb` | `moonrockz/eventing-indexeddb` | Browser / Web Platform IndexedDB `EventStore`, `CheckpointStore`, `SnapshotStore`, sequential inline projections, and `BroadcastChannel` tab sync (`js`, plus pure four-target `core/`) |
 | `tests` | `moonrockz/eventing-tests` | Private acceptance, property-law, and conformance suites |
 | `apps/site` | `moonrockz/eventing-site` | Private native Telescope documentation site generator and version assembler |
 | `site/`, `docs/` | — | Documentation site landing page, brand assets, guides, design docs, and release articles |
@@ -85,6 +88,7 @@ mise run lint                # Lint YAML, formatting, moon check --deny-warn --t
 mise run validate            # Validate packages, shared versions, and OpenSpec
 mise run test                # Run tests across wasm, wasm-gc, js, and native
 mise run test:docker         # Run real PostgreSQL integration and conformance tests via Docker
+mise run test:indexeddb:browser  # Run real Chromium Playwright E2E tests for IndexedDB
 mise run test:scripts        # Run task script unit and feature tests
 mise run build               # Build all workspace members across all four targets
 mise run check               # Run the full local gate: lint, validate, test, build

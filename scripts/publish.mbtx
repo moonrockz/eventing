@@ -25,6 +25,7 @@ let publish_list : Array[(String, String)] = [
   ("pkgs/eventing-sqlite", "moonrockz/eventing-sqlite"),
   ("pkgs/eventing-postgres", "moonrockz/eventing-postgres"),
   ("pkgs/eventing-jsonl", "moonrockz/eventing-jsonl"),
+  ("pkgs/eventing-indexeddb", "moonrockz/eventing-indexeddb"),
 ]
 
 ///|

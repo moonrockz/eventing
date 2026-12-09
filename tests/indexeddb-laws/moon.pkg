@@ -1,0 +1,9 @@
+// Four-target property-based QuickCheck laws for moonrockz/eventing-indexeddb/core.
+import {
+  "moonbitlang/core/int64",
+  "moonbitlang/core/json",
+  "moonbitlang/core/quickcheck",
+  "moonrockz/eventing",
+  "moonrockz/eventing-indexeddb/core" @idb_core,
+  "moonrockz/expect",
+} for "test"

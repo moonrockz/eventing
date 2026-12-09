@@ -1,0 +1,15 @@
+// Target gate: Gherkin acceptance suite for moonrockz/eventing-indexeddb on js backed by
+// fake-indexeddb (via tests/indexeddb-test-support).
+import {
+  "moonbitlang/async",
+  "moonbitlang/core/json",
+  "moonrockz/eventing",
+  "moonrockz/eventing/testing",
+  "moonrockz/eventing-indexeddb" @indexeddb,
+  "moonrockz/eventing-tests/indexeddb-test-support",
+  "moonrockz/expect",
+  "moonrockz/moonspec",
+  "moonrockz/moonspec/format",
+} for "test"
+
+supported_targets = "js"

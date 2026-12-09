@@ -1,0 +1,365 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing-indexeddb/core"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "moonrockz/eventing",
+}
+
+// Values
+pub let by_event_id_index : String
+
+pub let by_stream_type_pos_index : String
+
+pub let by_stream_version_index : String
+
+pub let checkpoints_store_name : String
+
+pub fn clone_bytes(Bytes) -> Bytes
+
+pub fn compare_key_bytes(Bytes, Bytes) -> Int32
+
+pub let current_schema_format_version : Int32
+
+pub fn decode_int64_key(Bytes) -> Int64 raise IndexedDbCodecError
+
+pub fn encode_int64_key(Int64) -> Bytes raise IndexedDbCodecError
+
+pub let events_store_name : String
+
+pub fn global_position_key(@eventing.GlobalPosition) -> Bytes
+
+pub let max_indexeddb_schema_version : Int64
+
+pub fn max_int64_key() -> Bytes
+
+pub let meta_store_name : String
+
+pub fn min_int64_key() -> Bytes
+
+pub let snapshots_store_name : String
+
+pub fn stream_version_key(@eventing.StreamVersion) -> Bytes
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub suberror IndexedDbCodecError {
+  InvalidKeyLength(expected~ : Int32, actual~ : Int32)
+  NegativeKey(value~ : Int64)
+  NegativeKeyBytes
+  InvalidCommitRange(first~ : @eventing.GlobalPosition, last~ : @eventing.GlobalPosition)
+  InvalidRecord(reason~ : String)
+}
+
+#derive(Eq, @debug.Debug)
+pub suberror IndexedDbConfigError {
+  EmptyName(field~ : String)
+  ControlCharacter(field~ : String, input~ : String)
+  ReservedStoreName(name~ : String)
+  InvalidSchemaVersion(value~ : Int64)
+  DuplicateStoreName(name~ : String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror IndexedDbOpenError {
+  Unavailable(reason~ : String)
+  UnsupportedSchemaVersion(found~ : Int32, max_supported~ : Int32)
+  VersionTooLow(requested~ : Int64, existing~ : Int64)
+  Blocked(reason~ : String)
+  UpgradeAborted(reason~ : String)
+  MissingProjectionStore(name~ : ObjectStoreName)
+  MissingEventingStores(reason~ : String)
+  StorageError(reason~ : String)
+}
+
+// Types and methods
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct BroadcastChannelName {
+  // private fields
+}
+pub fn BroadcastChannelName::BroadcastChannelName(String) -> Self raise IndexedDbConfigError
+pub fn BroadcastChannelName::as_string(Self) -> String
+pub impl Show for BroadcastChannelName
+
+#derive(Eq, @debug.Debug)
+pub struct CommitNotification {
+  // private fields
+}
+pub fn CommitNotification::CommitNotification(database~ : IndexedDbName, stream_id~ : @eventing.StreamId, stream_type? : @eventing.StreamType?, first_position~ : @eventing.GlobalPosition, last_position~ : @eventing.GlobalPosition, stream_version~ : @eventing.StreamVersion) -> Self raise IndexedDbCodecError
+pub fn CommitNotification::database(Self) -> IndexedDbName
+pub fn CommitNotification::first_position(Self) -> @eventing.GlobalPosition
+pub fn CommitNotification::last_position(Self) -> @eventing.GlobalPosition
+pub fn CommitNotification::parse_untrusted(String) -> Self?
+pub fn CommitNotification::stream_id(Self) -> @eventing.StreamId
+pub fn CommitNotification::stream_type(Self) -> @eventing.StreamType?
+pub fn CommitNotification::stream_version(Self) -> @eventing.StreamVersion
+pub fn CommitNotification::to_json_string(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct IdbCheckpointRecord {
+  position : String
+}
+pub fn IdbCheckpointRecord::from_global_position(@eventing.GlobalPosition) -> Self
+pub fn IdbCheckpointRecord::to_global_position(Self) -> @eventing.GlobalPosition raise IndexedDbCodecError
+
+#derive(Eq, @debug.Debug)
+pub(all) enum IdbCursorDirection {
+  Next
+  Prev
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum IdbDurability {
+  Strict
+  Relaxed
+  Default
+}
+pub fn IdbDurability::as_string(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct IdbEventRecord {
+  global_pos_key : Bytes
+  global_position : String
+  stream_id : String
+  stream_type : String?
+  stream_version_key : Bytes
+  stream_version : String
+  event_id : String
+  event_type : String
+  schema_version : Int32
+  recorded_at : String
+  metadata : IdbMetadataDto
+  payload : IdbPayloadDto
+}
+pub fn IdbEventRecord::from_stored_event(@eventing.StoredEvent[@eventing.Payload]) -> Self
+pub fn IdbEventRecord::to_stored_event(Self) -> @eventing.StoredEvent[@eventing.Payload] raise IndexedDbCodecError
+
+#derive(Eq, @debug.Debug)
+pub(all) enum IdbKeyRange {
+  All
+  Only(IdbTxKey)
+  LowerBound(key~ : IdbTxKey, open~ : Bool)
+  UpperBound(key~ : IdbTxKey, open~ : Bool)
+  Bound(lower~ : IdbTxKey, upper~ : IdbTxKey, lower_open~ : Bool, upper_open~ : Bool)
+}
+pub fn IdbKeyRange::contains(Self, IdbTxKey) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) struct IdbMetadataDto {
+  correlation_id : String?
+  causation_id : String?
+  custom : ReadOnlyArray[(String, String)]
+}
+pub fn IdbMetadataDto::from_metadata(@eventing.EventMetadata) -> Self
+pub fn IdbMetadataDto::to_metadata(Self) -> @eventing.EventMetadata raise IndexedDbCodecError
+
+#derive(Eq, @debug.Debug)
+pub(all) enum IdbPayloadDto {
+  Json(String)
+  Binary(content_type~ : String, bytes~ : Bytes)
+}
+pub fn IdbPayloadDto::from_payload(@eventing.Payload) -> Self
+pub fn IdbPayloadDto::to_payload(Self) -> @eventing.Payload raise IndexedDbCodecError
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct IdbProjectionKey {
+  // private fields
+}
+pub fn IdbProjectionKey::IdbProjectionKey(store~ : ObjectStoreName, key~ : String) -> Self
+pub fn IdbProjectionKey::key(Self) -> String
+pub fn IdbProjectionKey::store(Self) -> ObjectStoreName
+
+#derive(Eq, @debug.Debug)
+pub(all) enum IdbProjectionOp {
+  Put(store~ : ObjectStoreName, key~ : String, value~ : IdbProjectionValue)
+  Delete(store~ : ObjectStoreName, key~ : String)
+}
+
+pub struct IdbProjectionSnapshot {
+  // private fields
+}
+pub fn IdbProjectionSnapshot::from_entries(ReadOnlyArray[(IdbProjectionKey, IdbProjectionValue?)]) -> Self
+pub fn IdbProjectionSnapshot::get(Self, IdbProjectionKey) -> IdbProjectionValue?
+pub fn IdbProjectionSnapshot::length(Self) -> Int32
+
+#derive(Eq, @debug.Debug)
+pub(all) enum IdbProjectionValue {
+  Json(@json.Json)
+  Binary(Bytes)
+}
+pub fn IdbProjectionValue::clone(Self) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum IdbRecord {
+  Event(IdbEventRecord)
+  Checkpoint(IdbCheckpointRecord)
+  Snapshot(IdbSnapshotRecord)
+  Projection(IdbProjectionValue)
+  SchemaMeta(Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct IdbSnapshotRecord {
+  stream_version : String
+  schema_version : Int32
+  recorded_at : String
+  payload : IdbPayloadDto
+}
+pub fn IdbSnapshotRecord::from_snapshot(@eventing.Snapshot) -> Self
+pub fn IdbSnapshotRecord::to_snapshot(Self, @eventing.StreamId) -> @eventing.Snapshot raise IndexedDbCodecError
+
+#derive(Eq, @debug.Debug)
+pub(all) enum IdbTxKey {
+  Str(String)
+  Bin(Bytes)
+  StrBin(String, Bytes)
+}
+pub impl Compare for IdbTxKey
+
+#derive(Eq, @debug.Debug)
+pub(all) enum IdbTxMode {
+  ReadOnly
+  ReadWrite(IdbDurability)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum IdbTxRequest {
+  Get(store~ : String, key~ : IdbTxKey)
+  GetByIndex(store~ : String, index~ : String, key~ : IdbTxKey)
+  ReadCursor(store~ : String, index~ : String?, range~ : IdbKeyRange, direction~ : IdbCursorDirection, limit~ : Int32?)
+  Put(store~ : String, key~ : IdbTxKey?, value~ : IdbRecord)
+  Delete(store~ : String, key~ : IdbTxKey)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum IdbTxResponse {
+  Record(IdbRecord?)
+  Records(ReadOnlyArray[IdbRecord])
+  Written
+}
+
+pub(all) enum IdbTxStep {
+  Batch(requests~ : ReadOnlyArray[IdbTxRequest], next~ : (ReadOnlyArray[IdbTxResponse]) -> IdbTxStep)
+  Complete
+  Abort(@eventing.EventStoreError)
+}
+
+pub struct InMemoryIdbBackend {
+  // private fields
+}
+pub fn InMemoryIdbBackend::close_with_reason(Self, IndexedDbCloseReason) -> Unit
+pub fn InMemoryIdbBackend::open(IndexedDbConfig) -> Self
+pub fn InMemoryIdbBackend::schema_format_version(Self) -> Int32
+pub impl IdbBackend for InMemoryIdbBackend
+
+pub struct IndexedDbCheckpointStore[B] {
+  // private fields
+}
+pub async fn[B : IdbBackend] IndexedDbCheckpointStore::load(Self[B], @eventing.ProjectionName) -> @eventing.GlobalPosition? raise @eventing.EventStoreError
+pub async fn[B : IdbBackend] IndexedDbCheckpointStore::save(Self[B], @eventing.ProjectionName, @eventing.GlobalPosition) -> Unit raise @eventing.EventStoreError
+pub impl[B : IdbBackend] @eventing.CheckpointStore for IndexedDbCheckpointStore[B]
+
+#derive(Eq, @debug.Debug)
+pub(all) enum IndexedDbCloseReason {
+  Explicit
+  VersionChange
+  Abnormal
+}
+
+pub struct IndexedDbConfig {
+  // private fields
+}
+pub fn IndexedDbConfig::IndexedDbConfig(database~ : IndexedDbName, clock~ : @eventing.Clock, schema_version? : IndexedDbSchemaVersion, durability? : IdbDurability, projection_stores? : ReadOnlyArray[ProjectionStoreSpec], broadcast_channel? : BroadcastChannelName?) -> Self raise IndexedDbConfigError
+pub fn IndexedDbConfig::broadcast_channel(Self) -> BroadcastChannelName?
+pub fn IndexedDbConfig::clock(Self) -> @eventing.Clock
+pub fn IndexedDbConfig::database(Self) -> IndexedDbName
+pub fn IndexedDbConfig::durability(Self) -> IdbDurability
+pub fn IndexedDbConfig::has_projection_store(Self, ObjectStoreName) -> Bool
+pub fn IndexedDbConfig::projection_stores(Self) -> ReadOnlyArray[ProjectionStoreSpec]
+pub fn IndexedDbConfig::schema_version(Self) -> IndexedDbSchemaVersion
+
+pub struct IndexedDbEngine[B] {
+  // private fields
+}
+pub fn[B] IndexedDbEngine::IndexedDbEngine(backend~ : B, config~ : IndexedDbConfig, projections? : ReadOnlyArray[&IndexedDbInlineProjection]) -> Self[B]
+pub fn[B] IndexedDbEngine::backend(Self[B]) -> B
+pub fn[B] IndexedDbEngine::checkpoint_store(Self[B]) -> IndexedDbCheckpointStore[B]
+pub fn[B : IdbBackend] IndexedDbEngine::close(Self[B]) -> Unit
+pub fn[B : IdbBackend] IndexedDbEngine::close_reason(Self[B]) -> IndexedDbCloseReason?
+pub fn[B] IndexedDbEngine::config(Self[B]) -> IndexedDbConfig
+pub fn[B] IndexedDbEngine::event_store(Self[B]) -> IndexedDbEventStore[B]
+pub fn[B : IdbBackend] IndexedDbEngine::is_closed(Self[B]) -> Bool
+pub fn[B] IndexedDbEngine::on_commit(Self[B], (CommitNotification) -> Unit) -> () -> Unit
+pub async fn[B : IdbBackend] IndexedDbEngine::read_projection(Self[B], ObjectStoreName, String) -> IdbProjectionValue? raise @eventing.EventStoreError
+pub fn[B] IndexedDbEngine::snapshot_store(Self[B]) -> IndexedDbSnapshotStore[B]
+pub fn[B, P : IndexedDbInlineProjection] IndexedDbEngine::with_inline_projection(Self[B], P) -> Self[B]
+
+pub struct IndexedDbEventStore[B] {
+  // private fields
+}
+pub async fn[B : IdbBackend] IndexedDbEventStore::append(Self[B], @eventing.StreamId, @eventing.ExpectedVersion, ReadOnlyArray[@eventing.ProposedEvent], stream_type? : @eventing.StreamType?) -> @eventing.AppendResult raise @eventing.EventStoreError
+pub async fn[B : IdbBackend] IndexedDbEventStore::read_all(Self[B], options? : @eventing.ReadAllOptions) -> ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]] raise @eventing.EventStoreError
+pub async fn[B : IdbBackend] IndexedDbEventStore::read_stream(Self[B], @eventing.StreamId, options? : @eventing.ReadStreamOptions) -> ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]] raise @eventing.EventStoreError
+pub async fn[B : IdbBackend] IndexedDbEventStore::stream_version(Self[B], @eventing.StreamId) -> @eventing.StreamVersion? raise @eventing.EventStoreError
+pub impl[B : IdbBackend] @eventing.EventStore for IndexedDbEventStore[B]
+
+pub struct IndexedDbInlineProjectionFn {
+  // private fields
+}
+pub fn IndexedDbInlineProjectionFn::IndexedDbInlineProjectionFn(keys_to_read? : (ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]]) -> ReadOnlyArray[IdbProjectionKey], project~ : (ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]], IdbProjectionSnapshot) -> ReadOnlyArray[IdbProjectionOp] raise @eventing.EventStoreError) -> Self
+pub impl IndexedDbInlineProjection for IndexedDbInlineProjectionFn
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct IndexedDbName {
+  // private fields
+}
+pub fn IndexedDbName::IndexedDbName(String) -> Self raise IndexedDbConfigError
+pub fn IndexedDbName::as_string(Self) -> String
+pub impl Show for IndexedDbName
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct IndexedDbSchemaVersion {
+  // private fields
+}
+pub fn IndexedDbSchemaVersion::IndexedDbSchemaVersion(Int64) -> Self raise IndexedDbConfigError
+pub fn IndexedDbSchemaVersion::first() -> Self
+pub fn IndexedDbSchemaVersion::to_int64(Self) -> Int64
+pub impl Show for IndexedDbSchemaVersion
+
+pub struct IndexedDbSnapshotStore[B] {
+  // private fields
+}
+pub async fn[B : IdbBackend] IndexedDbSnapshotStore::load(Self[B], @eventing.StreamId) -> @eventing.Snapshot? raise @eventing.EventStoreError
+pub async fn[B : IdbBackend] IndexedDbSnapshotStore::save(Self[B], @eventing.Snapshot) -> Unit raise @eventing.EventStoreError
+pub impl[B : IdbBackend] @eventing.SnapshotStore for IndexedDbSnapshotStore[B]
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct ObjectStoreName {
+  // private fields
+}
+pub fn ObjectStoreName::ObjectStoreName(String) -> Self raise IndexedDbConfigError
+pub fn ObjectStoreName::as_string(Self) -> String
+pub impl Show for ObjectStoreName
+
+#derive(Eq, @debug.Debug)
+pub struct ProjectionStoreSpec {
+  // private fields
+}
+pub fn ProjectionStoreSpec::ProjectionStoreSpec(ObjectStoreName) -> Self
+pub fn ProjectionStoreSpec::name(Self) -> ObjectStoreName
+
+// Type aliases
+
+// Traits
+pub(open) trait IdbBackend {
+  async fn run_tx(Self, stores~ : ReadOnlyArray[String], mode~ : IdbTxMode, start~ : () -> IdbTxStep) -> Unit raise @eventing.EventStoreError
+  fn is_closed(Self) -> Bool
+  fn close_reason(Self) -> IndexedDbCloseReason?
+  fn close(Self) -> Unit
+}
+
+pub(open) trait IndexedDbInlineProjection {
+  fn keys_to_read(Self, ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]]) -> ReadOnlyArray[IdbProjectionKey] = _
+  fn project(Self, ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]], IdbProjectionSnapshot) -> ReadOnlyArray[IdbProjectionOp] raise @eventing.EventStoreError
+}
