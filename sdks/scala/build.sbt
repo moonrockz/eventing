@@ -82,6 +82,8 @@ lazy val root = project
     sqlite.jvm,
     sqlite.js,
     sqlite.native,
+    postgres.jvm,
+    postgres.native,
     conformance.jvm,
     conformance.js,
     conformance.native
@@ -176,6 +178,18 @@ lazy val sqlite = crossProject(JVMPlatform, JSPlatform, NativePlatform)
   )
   .jvmSettings(jvm17Settings)
   .jsSettings(jsTestSettings)
+  .nativeSettings(nativeBaseSettings)
+
+lazy val postgres = crossProject(JVMPlatform, NativePlatform)
+  .crossType(CrossType.Full)
+  .in(file("modules/postgres"))
+  .dependsOn(core)
+  .settings(commonSettings)
+  .settings(
+    name := "eventing-postgres",
+    description := "PostgreSQL EventStore, CheckpointStore, SnapshotStore, LISTEN/NOTIFY, leader leases, and gap-aware catch-up adapter for moonrockz/eventing"
+  )
+  .jvmSettings(jvm17Settings)
   .nativeSettings(nativeBaseSettings)
 
 lazy val conformance = crossProject(JVMPlatform, JSPlatform, NativePlatform)
