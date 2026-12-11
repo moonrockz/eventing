@@ -5,10 +5,11 @@ Pure functional Event Sourcing, Decider, View, Reactor, and EventStore primitive
 and multi-target portability.
 
 > **Status:** `v0.5.0` — Phases 1, 2, and 3, the append-only JSONL and browser IndexedDB
-> adapters, the TypeScript/npm SDK (`@moonrockz/eventing*`), and the cross-compiled Scala 3 SDK
-> (`io.github.moonrockz.eventing`) are implemented and verified across the workspace
-> (`moonrockz/eventing`, `moonrockz/eventing-sqlite`, `moonrockz/eventing-postgres`,
-> `moonrockz/eventing-jsonl`, and `moonrockz/eventing-indexeddb`). Read the documentation at
+> adapters, and the TypeScript/npm SDK (`@moonrockz/eventing*`) are implemented and verified across
+> the workspace (`moonrockz/eventing`, `moonrockz/eventing-sqlite`, `moonrockz/eventing-postgres`,
+> `moonrockz/eventing-jsonl`, and `moonrockz/eventing-indexeddb`). Versioned cross-runtime contracts
+> in `contracts/` keep this repository interoperable with the sibling native Scala 3 + Kyo runtime
+> (`moonrockz/eventing-scala`). Read the documentation at
 > [moonrockz.github.io/eventing](https://moonrockz.github.io/eventing/). Work is tracked through
 > OpenSpec (`openspec/`) and Beads (`bd`).
 
@@ -33,22 +34,12 @@ npm install @moonrockz/eventing-jsonl@0.5.0      # Node.js filesystem JSONL adap
 npm install @moonrockz/eventing-sqlite@0.5.0     # Node.js SQLite (sqlite-wasm) adapter + inline projections
 ```
 
-### Scala 3 SDK (JVM, Scala.js, Scala Native 0.5)
+### Scala 3 Runtime (`moonrockz/eventing-scala`)
 
-Built from `sdks/scala/` under Maven group `io.github.moonrockz.eventing` in lockstep with the
-MoonBit workspace (see [sdks/scala/README.md](sdks/scala/README.md) for JVM `--enable-native-access`,
-Scala.js ESM, and Scala Native static linking instructions):
-
-```scala
-libraryDependencies ++= Seq(
-  "io.github.moonrockz.eventing" %%% "eventing-core"      % "0.5.0", // JVM (JDK 17+), JS, Native 0.5 (zero runtime deps)
-  "io.github.moonrockz.eventing" %%% "eventing-testing"   % "0.5.0", // BDD kit, FakeClock, SequentialIdGenerator
-  "io.github.moonrockz.eventing" %%% "eventing-indexeddb" % "0.5.0", // Scala.js browser IndexedDB adapter
-  "io.github.moonrockz.eventing" %%% "eventing-jsonl"     % "0.5.0", // JVM (JDK 22+), JS (Node), Native 0.5
-  "io.github.moonrockz.eventing" %%% "eventing-sqlite"    % "0.5.0", // JVM (JDK 22+), JS (Node), Native 0.5
-  "io.github.moonrockz.eventing" %%% "eventing-postgres"  % "0.5.0"  // JVM (JDK 22+), Native 0.5
-)
-```
+The native Scala 3 + Kyo runtime (`io.github.moonrockz.eventing` across JVM, Scala.js, and Scala
+Native) lives in its dedicated repository
+[`moonrockz/eventing-scala`](https://github.com/moonrockz/eventing-scala) and interoperates with
+`moonrockz/eventing` through the versioned contract suite in [contracts/README.md](contracts/README.md).
 
 ## Vision
 
@@ -83,10 +74,9 @@ Eventing separates pure domain logic from storage and infrastructure:
 | `pkgs/eventing-postgres` | `moonrockz/eventing-postgres` | Marten-inspired PostgreSQL `EventStore`, checkpoints, snapshots, inline projections, and async coordination (`+native+wasm`, plus pure four-target `sql/`) |
 | `pkgs/eventing-jsonl` | `moonrockz/eventing-jsonl` | Append-only JSONL `EventStore`, `CheckpointStore`, and `SnapshotStore` (`SingleLog` and `PerStream`) with zero C stubs (`+native+wasm+js`, plus pure four-target `core/`) |
 | `pkgs/eventing-indexeddb` | `moonrockz/eventing-indexeddb` | Browser / Web Platform IndexedDB `EventStore`, `CheckpointStore`, `SnapshotStore`, sequential inline projections, and `BroadcastChannel` tab sync (`js`, plus pure four-target `core/`) |
-| `bindings/js` | `moonrockz/eventing-js-bridge` | Private MoonBit JS `foreign_library` bridges and externally tagged camelCase wire codecs powering the TypeScript/npm and Scala.js SDKs |
-| `bindings/native` | `moonrockz/eventing-native-bridge` | Private MoonBit native C-ABI bridge (`eventing_native_*`), C shim, and four-target PostgreSQL wire codecs powering the Scala JVM (Panama FFM) and Scala Native SDKs |
+| `bindings/js` | `moonrockz/eventing-js-bridge` | Private MoonBit JS `foreign_library` bridges and externally tagged camelCase wire codecs powering the TypeScript/npm SDK |
 | `sdks/ts` | `@moonrockz/eventing*` | Strict-TypeScript ESM npm workspace (`@moonrockz/eventing`, `-indexeddb`, `-jsonl`, `-sqlite`) plus shared 4-store conformance and Chromium Playwright suites |
-| `sdks/scala` | `io.github.moonrockz.eventing` | Cross-compiled Scala 3 SDK (`eventing-core`, `-testing`, `-native-runtime`, `-indexeddb`, `-jsonl`, `-sqlite`, `-postgres`) plus cross-platform conformance and parity suites |
+| `contracts/` | — | Versioned cross-runtime contracts (`VERSION`, `MANIFEST.sha256`, core primitive and wire vectors) shared with `moonrockz/eventing-scala` |
 | `tests` | `moonrockz/eventing-tests` | Private acceptance, property-law, and conformance suites |
 | `apps/site` | `moonrockz/eventing-site` | Private native Telescope documentation site generator and version assembler |
 | `site/`, `docs/` | — | Documentation site landing page, brand assets, guides, design docs, and release articles |
@@ -118,7 +108,8 @@ pinned toolchain directory.
 ```shell
 mise run format              # Format MoonBit packages and task scripts
 mise run lint                # Lint YAML, formatting, moon check --deny-warn --target all, and pkg.generated.mbti
-mise run validate            # Validate packages, shared versions, and OpenSpec
+mise run validate            # Validate packages, shared versions, OpenSpec, and cross-runtime contracts
+mise run validate:contracts  # Verify contracts/VERSION, MANIFEST.sha256, JSON, and wire/primitives sync
 mise run test                # Run tests across wasm, wasm-gc, js, and native
 mise run test:docker         # Run real PostgreSQL integration and conformance tests via Docker
 mise run test:indexeddb:browser  # Run real Chromium Playwright E2E tests for IndexedDB
@@ -129,10 +120,6 @@ mise run build:ts            # Build MoonBit JS bridges and compile @moonrockz/*
 mise run lint:ts             # Check golden vectors sync, strict tsc --noEmit, and browser bundle hygiene
 mise run test:ts             # Run TypeScript unit, parity, 4-store conformance, and Chromium Playwright tests
 mise run pack:ts             # Pack @moonrockz/* npm tarballs and verify isolated local consumer install
-mise run build:scala         # Build JS/native bridges and compile all Scala 3 SDK modules (JVM, JS, Native)
-mise run lint:scala          # Check vectors sync, version lockstep, scalafmt, -Werror, zero-dep POM, and symbol hygiene
-mise run test:scala          # Run C-host bridge tests and full Scala 3 test suite across JVM, JS, and Native
-mise run pack:scala          # Stage Maven + npm artifacts and verify isolated consumer builds on JVM, JS, and Native
 mise run build:site          # Build the documentation site into _site/
 mise run check:site          # Check internal links and rendered HTML under _site/
 mise run test:site           # Run site unit, highlight, and Playwright browser smoke tests

@@ -1,5 +1,0 @@
-#!/usr/bin/env bash
-#MISE description="Build native bridge, JS bridges, and compile all Scala 3 SDK modules"
-set -euo pipefail
-export PATH="$(mise where http:moonbit)/bin:$PATH"
-exec moonx scripts/toolchain.mbtx scripts/scala.mbtx build "$@"

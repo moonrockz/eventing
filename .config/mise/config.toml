@@ -26,11 +26,6 @@ lefthook = "2.2.4"
 # C compiler for native and cross-compilation workflows.
 zig = "0.17.1"
 
-# JVM (JDK 25 LTS with finalized Panama FFM) and sbt for the cross-compiled Scala 3 SDK under sdks/scala/.
-# Scala Native also requires system clang/LLVM >= 14.
-java = "temurin-25.0.5.1+2.0.LTS"
-sbt = "1.13.2"
-
 # MoonBit toolchain, pinned. mise cannot resolve "latest" for an http: tool, and a pinned version
 # keeps CI and every machine on the same compiler. To move to a newer release, change the version
 # here and in each URL (with "+" written as "%2B"), taken from

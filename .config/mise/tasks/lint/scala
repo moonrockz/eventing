@@ -1,5 +1,0 @@
-#!/usr/bin/env bash
-#MISE description="Lint Scala 3 SDK formatting, -Werror compile, zero-dep POM, version lockstep, and native symbol hygiene"
-set -euo pipefail
-export PATH="$(mise where http:moonbit)/bin:$PATH"
-exec moonx scripts/toolchain.mbtx scripts/scala.mbtx lint "$@"

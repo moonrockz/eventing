@@ -86,13 +86,3 @@ _site/
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
-
-# Scala / sbt SDK build artifacts
-sdks/scala/target/
-sdks/scala/project/target/
-sdks/scala/project/project/
-sdks/scala/modules/**/target/
-sdks/scala/native-libs/
-sdks/scala/.bsp/
-sdks/scala/.metals/
-sdks/scala/.bloop/

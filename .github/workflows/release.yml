@@ -15,10 +15,6 @@ on:
         description: Publish @moonrockz/* TypeScript packages to npm (requires NPM_TOKEN secret)
         type: boolean
         default: false
-      publish_maven:
-        description: Publish io.github.moonrockz.eventing Scala 3 artifacts to Maven Central
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -152,134 +148,10 @@ jobs:
           path: ${{ runner.temp }}/npm-tarballs/*.tgz
           if-no-files-found: error
 
-  scala-native-libs:
-    name: Build and smoke-test native bridge (${{ matrix.target }})
-    needs: [validate]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: linux-x86_64
-            os: ubuntu-latest
-            zig_glibc: 'true'
-          - target: linux-aarch64
-            os: ubuntu-24.04-arm
-            zig_glibc: 'true'
-          - target: osx-aarch64
-            os: macos-15
-            zig_glibc: 'false'
-          - target: windows-x86_64
-            os: windows-latest
-            zig_glibc: 'false'
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ needs.validate.outputs.sha }}
-      - name: Setup Unix toolchain
-        if: runner.os != 'Windows'
-        uses: ./.github/actions/setup
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Setup Windows toolchain
-        if: runner.os == 'Windows'
-        uses: hustcer/setup-moonbit@v1
-        with:
-          version: '1.0.0-rc1+3c0520448'
-          core-version: '1.0.0-rc1+3c0520448'
-      - name: Setup Windows Java and sbt
-        if: runner.os == 'Windows'
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '25'
-      - name: Setup Windows sbt
-        if: runner.os == 'Windows'
-        uses: sbt/setup-sbt@v1
-      - name: Build native bridge library (Unix)
-        if: runner.os != 'Windows'
-        env:
-          TARGET: ${{ matrix.target }}
-          ZIG_GLIBC: ${{ matrix.zig_glibc }}
-        run: |
-          set -euo pipefail
-          if [ "$ZIG_GLIBC" = "true" ]; then
-            mise run build:scala -- --native-only --zig-glibc-2.28 --target "$TARGET"
-          else
-            mise run build:scala -- --native-only --target "$TARGET"
-          fi
-      - name: Build native bridge library (Windows)
-        if: runner.os == 'Windows'
-        run: |
-          moon update
-          moonx scripts/scala.mbtx build --native-only --target windows-x86_64
-      - name: Panama FFM runtime smoke test (Unix)
-        if: runner.os != 'Windows'
-        run: |
-          set -euo pipefail
-          cd sdks/scala
-          mise exec -- sbt -batch "sqliteJVM/testOnly *SqliteNativeSuite"
-      - name: Panama FFM runtime smoke test (Windows)
-        if: runner.os == 'Windows'
-        run: |
-          Set-Location sdks/scala
-          sbt -batch "sqliteJVM/testOnly *SqliteNativeSuite"
-      - name: Upload native bridge artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: scala-native-lib-${{ matrix.target }}
-          path: sdks/scala/native-libs/**
-          if-no-files-found: error
-
-  maven:
-    name: Validate and pack Scala 3 SDK
-    needs: [validate, scala-native-libs]
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    env:
-      EVENTING_REQUIRE_DOCKER: 'true'
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ needs.validate.outputs.sha }}
-      - uses: ./.github/actions/setup
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Download all 4 platform native bridge libraries
-        uses: actions/download-artifact@v4
-        with:
-          pattern: scala-native-lib-*
-          merge-multiple: true
-          path: sdks/scala/native-libs
-      - name: Verify all 4 target native artifacts are staged
-        run: |
-          set -euo pipefail
-          for f in \
-            shared/linux-x86_64/libeventing_native.so \
-            shared/linux-aarch64/libeventing_native.so \
-            shared/osx-aarch64/libeventing_native.dylib \
-            shared/windows-x86_64/eventing_native.dll \
-            static/linux-x86_64/libeventing_native.a \
-            static/linux-aarch64/libeventing_native.a \
-            static/osx-aarch64/libeventing_native.a \
-            static/windows-x86_64/libeventing_native.a; do
-            test -f "sdks/scala/native-libs/$f"
-          done
-      - run: mise run build:ts
-      - name: Install local Scala.js Node dependencies
-        run: |
-          set -euo pipefail
-          cd sdks/scala
-          mise exec -- npm install --no-package-lock --ignore-scripts --no-audit --no-fund
-      - run: mise run lint:scala
-      - run: mise run test:scala
-      - run: mise run pack:scala
-
   publish:
     name: Publish libraries and GitHub release
     if: ${{ !inputs.dry_run }}
-    needs: [validate, windows, site, npm, scala-native-libs, maven]
+    needs: [validate, windows, site, npm]
     runs-on: ubuntu-latest
     timeout-minutes: 35
     permissions:
@@ -303,12 +175,6 @@ jobs:
         with:
           name: npm-tarballs
           path: ${{ runner.temp }}/npm-tarballs
-      - name: Download all 4 platform native bridge libraries
-        uses: actions/download-artifact@v4
-        with:
-          pattern: scala-native-lib-*
-          merge-multiple: true
-          path: sdks/scala/native-libs
       - name: Verify the site asset file before publishing
         env:
           SITE_ASSET_NAME: ${{ needs.site.outputs.asset }}
@@ -327,21 +193,6 @@ jobs:
             echo "NPM_TOKEN secret is required when publish_npm=true" >&2
             exit 1
           fi
-      - name: Verify Maven Central secrets before any irreversible publication
-        if: ${{ inputs.publish_maven }}
-        env:
-          PGP_SECRET: ${{ secrets.PGP_SECRET }}
-          PGP_PASSPHRASE: ${{ secrets.PGP_PASSPHRASE }}
-          SONATYPE_USERNAME: ${{ secrets.SONATYPE_USERNAME }}
-          SONATYPE_PASSWORD: ${{ secrets.SONATYPE_PASSWORD }}
-        run: |
-          set -euo pipefail
-          for v in PGP_SECRET PGP_PASSPHRASE SONATYPE_USERNAME SONATYPE_PASSWORD; do
-            if [ -z "${!v}" ]; then
-              echo "$v secret is required when publish_maven=true" >&2
-              exit 1
-            fi
-          done
       - name: Verify requested version again
         env:
           RELEASE_VERSION: ${{ inputs.version }}
@@ -364,43 +215,19 @@ jobs:
           printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$TEMP_NPMRC"
           export NPM_CONFIG_USERCONFIG="$TEMP_NPMRC"
           mise run release:publish-npm -- --dir "$TARBALL_DIR"
-      - name: Publish io.github.moonrockz.eventing artifacts to Maven Central
-        if: ${{ inputs.publish_maven }}
-        env:
-          PGP_SECRET: ${{ secrets.PGP_SECRET }}
-          PGP_PASSPHRASE: ${{ secrets.PGP_PASSPHRASE }}
-          SONATYPE_USERNAME: ${{ secrets.SONATYPE_USERNAME }}
-          SONATYPE_PASSWORD: ${{ secrets.SONATYPE_PASSWORD }}
-        run: mise run release:publish-maven
-      - name: Stage platform static native archives for GitHub release
-        run: |
-          set -euo pipefail
-          mkdir -p "${{ runner.temp }}/native-release-assets"
-          for target in linux-x86_64 linux-aarch64 osx-aarch64 windows-x86_64; do
-            cp "sdks/scala/native-libs/static/$target/libeventing_native.a" \
-              "${{ runner.temp }}/native-release-assets/libeventing_native-$target.a"
-          done
       - name: Create the GitHub release at the validated commit
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_VERSION: ${{ inputs.version }}
           PUBLISH_NPM: ${{ inputs.publish_npm }}
-          PUBLISH_MAVEN: ${{ inputs.publish_maven }}
           SITE_ASSET_PATH: ${{ runner.temp }}/site-asset/${{ needs.site.outputs.asset }}
-          NATIVE_ASSET_DIR: ${{ runner.temp }}/native-release-assets
         run: |
           set -euo pipefail
           args=("$RELEASE_VERSION")
           if [ "$PUBLISH_NPM" = "true" ]; then
             args+=("--include-npm")
           fi
-          if [ "$PUBLISH_MAVEN" = "true" ]; then
-            args+=("--include-maven")
-          fi
           args+=("$SITE_ASSET_PATH")
-          for f in "$NATIVE_ASSET_DIR"/libeventing_native-*.a; do
-            args+=("$f")
-          done
           mise run release:github -- "${args[@]}"
       - name: Deploy the docs site with the new release
         env:

@@ -256,9 +256,7 @@ async fn main {
 
 ///|
 test "validate_module_deps restricts site dependencies to apps/site and keeps core zero-dep" {
-  let bindings = [
-    "moonrockz/eventing-js-bridge", "moonrockz/eventing-native-bridge", "moonrockz/custom-bridge",
-  ]
+  let bindings = ["moonrockz/eventing-js-bridge", "moonrockz/custom-bridge"]
   let site_mod =
     #|name = "moonrockz/eventing-site"
     #|import {
@@ -312,16 +310,16 @@ test "validate_module_deps restricts site dependencies to apps/site and keeps co
   )
   assert_eq(
     validate_module_deps(
-      "bindings/native",
-      "name = \"moonrockz/eventing-native-bridge\"\nversion = \"0.5.0\"\n",
+      "bindings/custom",
+      "name = \"moonrockz/custom-bridge\"\nversion = \"0.5.0\"\n",
       binding_modules=bindings,
     ),
-    ["bindings/native/moon.mod under bindings/ must set private = true"],
+    ["bindings/custom/moon.mod under bindings/ must set private = true"],
   )
   assert_eq(
     validate_module_deps(
-      "bindings/native",
-      "name = \"moonrockz/eventing-native-bridge\"\nprivate = true\nversion = \"0.5.0\"\nimport {\n  \"moonrockz/eventing-js-bridge@0.5.0\",\n}\n",
+      "bindings/custom",
+      "name = \"moonrockz/custom-bridge\"\nprivate = true\nversion = \"0.5.0\"\nimport {\n  \"moonrockz/eventing-js-bridge@0.5.0\",\n}\n",
       binding_modules=bindings,
     ),
     [],
@@ -338,16 +336,6 @@ test "validate_module_deps restricts site dependencies to apps/site and keeps co
   )
   assert_eq(
     validate_module_deps(
-      "pkgs/eventing-postgres",
-      "name = \"moonrockz/eventing-postgres\"\nimport {\n  \"moonrockz/eventing-native-bridge@0.5.0\",\n}\n",
-      binding_modules=bindings,
-    ),
-    [
-      "pkgs/eventing-postgres/moon.mod may not import private bridge moonrockz/eventing-native-bridge",
-    ],
-  )
-  assert_eq(
-    validate_module_deps(
       "pkgs/eventing-sqlite",
       "name = \"moonrockz/eventing-sqlite\"\nimport {\n  \"moonrockz/custom-bridge@0.5.0\",\n}\n",
       binding_modules=bindings,
@@ -359,13 +347,13 @@ test "validate_module_deps restricts site dependencies to apps/site and keeps co
   assert_eq(
     validate_module_deps(
       "tests",
-      "name = \"moonrockz/eventing-tests\"\nprivate = true\nimport {\n  \"moonrockz/eventing-native-bridge@0.5.0\",\n}\n",
+      "name = \"moonrockz/eventing-tests\"\nprivate = true\nimport {\n  \"moonrockz/custom-bridge@0.5.0\",\n}\n",
       binding_modules=bindings,
     ),
     [],
   )
   assert_eq(
-    module_name("name = \"moonrockz/eventing-native-bridge\"\nprivate = true\n"),
-    Some("moonrockz/eventing-native-bridge"),
+    module_name("name = \"moonrockz/custom-bridge\"\nprivate = true\n"),
+    Some("moonrockz/custom-bridge"),
   )
 }

@@ -1,5 +1,0 @@
-#!/usr/bin/env bash
-#MISE description="Run C-host native bridge tests and full Scala 3 test suite across JVM, JS, and Native"
-set -euo pipefail
-export PATH="$(mise where http:moonbit)/bin:$PATH"
-exec moonx scripts/toolchain.mbtx scripts/scala.mbtx test "$@"

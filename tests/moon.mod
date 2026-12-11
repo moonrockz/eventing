@@ -11,7 +11,6 @@ import {
   "moonrockz/eventing-jsonl@0.5.0",
   "moonrockz/eventing-indexeddb@0.5.0",
   "moonrockz/eventing-js-bridge@0.5.0",
-  "moonrockz/eventing-native-bridge@0.5.0",
   "moonrockz/moonspec@0.13.0",
   "moonrockz/expect@0.8.0",
   "moonrockz/testcontainers@0.1.0",
