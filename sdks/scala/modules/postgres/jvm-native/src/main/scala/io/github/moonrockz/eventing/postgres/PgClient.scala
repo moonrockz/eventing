@@ -469,8 +469,8 @@ final class PgEventStore private (
               projections.map(p => JsonValue.Str(p.name.asString))
             )
           )
-        config.callbackTimeoutMillis.foreach(ms =>
-          fields += ("callbackTimeoutMs" -> JsonValue.fromInt(ms))
+        config.callbackTimeout.foreach(t =>
+          fields += ("callbackTimeoutMs" -> JsonValue.fromInt(t.millis))
         )
         val ec = summon[ExecutionContext]
         val projHandler: Option[ProjectionInvoke => Unit] =
@@ -670,8 +670,8 @@ final class PgEventStore private (
       case Right(tsOpt) =>
         val fields = ArrayBuffer.empty[(String, JsonValue)]
         tsOpt.foreach(ts => fields += ("timestamp" -> WireCodec.encodeInt64(ts.epochMillis)))
-        config.callbackTimeoutMillis.foreach(ms =>
-          fields += ("callbackTimeoutMs" -> JsonValue.fromInt(ms))
+        config.callbackTimeout.foreach(t =>
+          fields += ("callbackTimeoutMs" -> JsonValue.fromInt(t.millis))
         )
         val ec = summon[ExecutionContext]
         @volatile var resultBox: Option[R] = None
@@ -763,8 +763,8 @@ object PgEventStore:
       ExecutionContext
   ): Future[Either[EventStoreError, PgEventStore]] =
     val fields = ArrayBuffer[(String, JsonValue)]("config" -> PgWireJson.encodeStoreConfig(config))
-    config.callbackTimeoutMillis.foreach(ms =>
-      fields += ("callbackTimeoutMs" -> JsonValue.fromInt(ms))
+    config.callbackTimeout.foreach(t =>
+      fields += ("callbackTimeoutMs" -> JsonValue.fromInt(t.millis))
     )
     pool.owner.session
       .request(
@@ -1001,6 +1001,7 @@ final class GapAwareCatchUp[E](
 ):
   @volatile private var tracker: SequenceGapTracker = SequenceGapTracker(clock, policy, None)
   @volatile private var checkpointLoaded: Boolean = false
+  private val inProgress = new AtomicBoolean(false)
 
   def lastCheckpoint: Option[GlobalPosition] = tracker.lastCheckpoint
   def pendingGap: Option[PendingGap] = tracker.pendingGap
@@ -1019,46 +1020,59 @@ final class GapAwareCatchUp[E](
       }
 
   def catchUpOnce()(using ExecutionContext): Future[Either[EventStoreError, GapCatchUpSummary]] =
-    ensureCheckpointLoaded().flatMap {
-      case Left(err) => Future.successful(Left(err))
-      case Right(()) =>
-        store.readAllWithSnapshot(tracker.lastCheckpoint, batchSize).flatMap {
-          case Left(err) => Future.successful(Left(err))
-          case Right((rawEvents, snapshot)) =>
-            val (nextTracker, step) = tracker.advance(rawEvents, snapshot)
-            val deliverFut = step.deliverable.foldLeft(
-              Future.successful(Right(0): Either[EventStoreError, Int])
-            ) { (accF, stored) =>
-              accF.flatMap {
-                case Left(err) => Future.successful(Left(err))
-                case Right(count) =>
-                  val matchesStreamType = streamType.forall(st => stored.streamType.contains(st))
-                  if !matchesStreamType then Future.successful(Right(count))
-                  else
-                    val effectiveCodec = codec.withUpcaster(upcaster)
-                    effectiveCodec.decodeStored(stored) match
-                      case Left(cerr) =>
-                        Future.successful(Left(EventStoreError.StorageError(s"codec error: $cerr")))
-                      case Right(typedEv) =>
-                        handler(typedEv).map(_.map(_ => count + 1))
-              }
-            }
-            deliverFut.flatMap {
-              case Left(err) => Future.successful(Left(err))
-              case Right(processed) =>
-                val saveF: Future[Either[EventStoreError, Unit]] = step.nextCheckpoint match
-                  case Some(cp) if !tracker.lastCheckpoint.contains(cp) =>
-                    checkpoints.save(projectionName, cp)
-                  case _ => Future.successful(Right(()))
-                saveF.map {
-                  case Left(err) => Left(err)
-                  case Right(()) =>
-                    tracker = nextTracker
-                    Right(GapCatchUpSummary(processed, nextTracker.lastCheckpoint, step.status))
+    if !inProgress.compareAndSet(false, true) then
+      Future.successful(
+        Left(
+          EventStoreError.StorageError(
+            "GapAwareCatchUp.catchUpOnce cannot be invoked concurrently on the same instance"
+          )
+        )
+      )
+    else
+      val res = ensureCheckpointLoaded().flatMap {
+        case Left(err) => Future.successful(Left(err))
+        case Right(()) =>
+          store.readAllWithSnapshot(tracker.lastCheckpoint, batchSize).flatMap {
+            case Left(err) => Future.successful(Left(err))
+            case Right((rawEvents, snapshot)) =>
+              val (nextTracker, step) = tracker.advance(rawEvents, snapshot)
+              val deliverFut = step.deliverable.foldLeft(
+                Future.successful(Right(0): Either[EventStoreError, Int])
+              ) { (accF, stored) =>
+                accF.flatMap {
+                  case Left(err) => Future.successful(Left(err))
+                  case Right(count) =>
+                    val matchesStreamType = streamType.forall(st => stored.streamType.contains(st))
+                    if !matchesStreamType then Future.successful(Right(count))
+                    else
+                      val effectiveCodec = codec.withUpcaster(upcaster)
+                      effectiveCodec.decodeStored(stored) match
+                        case Left(cerr) =>
+                          Future.successful(
+                            Left(EventStoreError.StorageError(s"codec error: $cerr"))
+                          )
+                        case Right(typedEv) =>
+                          handler(typedEv).map(_.map(_ => count + 1))
                 }
-            }
-        }
-    }
+              }
+              deliverFut.flatMap {
+                case Left(err) => Future.successful(Left(err))
+                case Right(processed) =>
+                  val saveF: Future[Either[EventStoreError, Unit]] = step.nextCheckpoint match
+                    case Some(cp) if !tracker.lastCheckpoint.contains(cp) =>
+                      checkpoints.save(projectionName, cp)
+                    case _ => Future.successful(Right(()))
+                  saveF.map {
+                    case Left(err) => Left(err)
+                    case Right(()) =>
+                      tracker = nextTracker
+                      Right(GapCatchUpSummary(processed, nextTracker.lastCheckpoint, step.status))
+                  }
+              }
+          }
+      }
+      res.onComplete(_ => inProgress.set(false))
+      res
 
   def catchUpAll()(using ExecutionContext): Future[Either[EventStoreError, GapCatchUpSummary]] =
     def loop(total: Int): Future[Either[EventStoreError, GapCatchUpSummary]] =

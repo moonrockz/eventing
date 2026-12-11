@@ -36,7 +36,7 @@ final case class ProjectionInvoke(
     blobs: Vector[IArray[Byte]]
 ) derives CanEqual
 
-final case class RawNativeEvent(
+private[runtime] final case class RawNativeEvent(
     sessionId: Long,
     reqId: Long,
     auxId: Long,

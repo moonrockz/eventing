@@ -51,6 +51,10 @@ class PgModelsSuite extends FunSuite:
     )
     assert(PoolConfig(minConnections = 2, maxConnections = 1).isLeft)
     assert(PoolConfig(minConnections = 0, maxConnections = 8).isRight)
+    assertEquals(CallbackTimeout(0), Left(PgConfigError.NonPositiveCallbackTimeout(0)))
+    assertEquals(CallbackTimeout(-10), Left(PgConfigError.NonPositiveCallbackTimeout(-10)))
+    assert(CallbackTimeout(1).isRight)
+    assert(CallbackTimeout(Int.MaxValue).isRight)
   }
 
   test("PgXid8 handles full unsigned 64-bit range and PgTxSnapshot enforces xmin <= xmax") {

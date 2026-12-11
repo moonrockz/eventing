@@ -12,6 +12,7 @@ enum SqliteConfigError derives CanEqual:
   case ReservedMemoryPath
   case NegativeBusyTimeout(millis: Int)
   case BusyTimeoutTooLarge(millis: Int, maxMillis: Int)
+  case NonPositiveCallbackTimeout(millis: Int)
 
 enum SqliteOpenError derives CanEqual:
   case UnsupportedTargetStorage(target: String, reason: String)
@@ -74,17 +75,30 @@ object BusyTimeout:
 
   extension (self: BusyTimeout) def millis: Int = self
 
+opaque type CallbackTimeout = Int
+object CallbackTimeout:
+  val default: CallbackTimeout = 30000
+
+  def apply(millis: Int): Either[SqliteConfigError, CallbackTimeout] =
+    if millis <= 0 then Left(SqliteConfigError.NonPositiveCallbackTimeout(millis))
+    else Right(millis)
+
+  given CanEqual[CallbackTimeout, CallbackTimeout] = CanEqual.derived
+  given Ordering[CallbackTimeout] = Ordering.Int
+
+  extension (self: CallbackTimeout) def millis: Int = self
+
 final class SqliteConfig private (
     val storage: SqliteStorage,
     val clock: Clock,
     val busyTimeout: Option[BusyTimeout],
-    val callbackTimeoutMillis: Option[Int]
+    val callbackTimeout: Option[CallbackTimeout]
 ):
   def withBusyTimeout(timeout: BusyTimeout): SqliteConfig =
-    new SqliteConfig(storage, clock, Some(timeout), callbackTimeoutMillis)
+    new SqliteConfig(storage, clock, Some(timeout), callbackTimeout)
 
-  def withCallbackTimeoutMillis(millis: Int): SqliteConfig =
-    new SqliteConfig(storage, clock, busyTimeout, Some(millis))
+  def withCallbackTimeout(timeout: CallbackTimeout): SqliteConfig =
+    new SqliteConfig(storage, clock, busyTimeout, Some(timeout))
 
 object SqliteConfig:
   def inMemory(clock: Clock = Clock.system): SqliteConfig =
@@ -232,8 +246,8 @@ private[sqlite] object SqliteWire:
       "initialMillis" -> JsonValue.Str(initialMillis)
     )
     config.busyTimeout.foreach(t => fields += ("busyTimeoutMillis" -> JsonValue.fromInt(t.millis)))
-    config.callbackTimeoutMillis.foreach(ms =>
-      fields += ("callbackTimeoutMs" -> JsonValue.fromInt(ms))
+    config.callbackTimeout.foreach(t =>
+      fields += ("callbackTimeoutMs" -> JsonValue.fromInt(t.millis))
     )
     JsonValue.Obj(fields.toVector)
 

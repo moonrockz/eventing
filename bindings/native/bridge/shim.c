@@ -16,6 +16,7 @@
 #include "eventing_native.h"
 #include <moonbit.h>
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -25,7 +26,11 @@
 #else
 #include <errno.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <time.h>
+#if defined(__linux__)
+#include <sys/prctl.h>
+#endif
 #endif
 
 /* Internal-only op-code emitted by eventing_native_close_session to release handles on the
@@ -162,7 +167,23 @@ static ev_mutex_t g_sessions_mu;
 static session_entry_t *g_sessions = NULL;
 static uint64_t g_next_session_id = 0;
 
-static int g_runtime_started = 0;
+#if defined(_WIN32)
+static volatile LONG g_runtime_started = 0;
+static inline int runtime_is_started(void) {
+  return InterlockedCompareExchange(&g_runtime_started, 0, 0) != 0;
+}
+static inline void runtime_mark_started(void) {
+  InterlockedExchange(&g_runtime_started, 1);
+}
+#else
+static _Atomic int g_runtime_started = 0;
+static inline int runtime_is_started(void) {
+  return atomic_load_explicit(&g_runtime_started, memory_order_acquire) != 0;
+}
+static inline void runtime_mark_started(void) {
+  atomic_store_explicit(&g_runtime_started, 1, memory_order_release);
+}
+#endif
 static int g_runtime_init_failed = 0;
 
 /* Single-threaded scratch state owned exclusively by moonbit-eventing-rt. */
@@ -192,7 +213,7 @@ static BOOL CALLBACK init_runtime_once(PINIT_ONCE once, PVOID param, PVOID *ctx)
     return TRUE;
   }
   CloseHandle(h);
-  g_runtime_started = 1;
+  runtime_mark_started();
   return TRUE;
 }
 
@@ -206,7 +227,7 @@ static pthread_once_t g_init_once = PTHREAD_ONCE_INIT;
 static void *runtime_thread_main(void *arg) {
   (void)arg;
 #if defined(__linux__)
-  /* Best-effort thread name for profiler/debugger diagnostics. */
+  prctl(PR_SET_NAME, "eventing-rt", 0, 0, 0);
 #elif defined(__APPLE__)
   pthread_setname_np("moonbit-eventing-rt");
 #endif
@@ -235,7 +256,7 @@ static void init_runtime_once(void) {
     g_runtime_init_failed = 1;
     return;
   }
-  g_runtime_started = 1;
+  runtime_mark_started();
 }
 
 static int ensure_runtime_started(void) {
@@ -355,7 +376,7 @@ EVENTING_API uint64_t eventing_native_open_session(void) {
 }
 
 EVENTING_API int32_t eventing_native_close_session(uint64_t session_id) {
-  if (!g_runtime_started || session_id == 0) {
+  if (!runtime_is_started() || session_id == 0) {
     return EVENTING_ERR_SESSION_CLOSED;
   }
   session_entry_t *found = NULL;
@@ -427,7 +448,7 @@ EVENTING_API int32_t eventing_native_submit(
     int32_t blob_count,
     const uint8_t *const *blob_ptrs,
     const int32_t *blob_lens) {
-  if (!g_runtime_started || session_id == 0) {
+  if (!runtime_is_started() || session_id == 0) {
     return EVENTING_ERR_SESSION_CLOSED;
   }
   if (op == OP_INTERNAL_SESSION_CLOSE) {
@@ -505,7 +526,7 @@ EVENTING_API int32_t eventing_native_next_event(uint64_t session_id, eventing_ev
     return EVENTING_ERR_INVALID_ARG;
   }
   memset(out_event, 0, sizeof(*out_event));
-  if (!g_runtime_started || session_id == 0) {
+  if (!runtime_is_started() || session_id == 0) {
     return EVENTING_ERR_SESSION_CLOSED;
   }
 
@@ -691,7 +712,11 @@ void eventing_shim_out_begin(
     g_cur_outbound = NULL;
   }
   outbound_node_t *node = (outbound_node_t *)calloc(1, sizeof(outbound_node_t));
-  if (!node) return;
+  if (!node) {
+    fprintf(stderr, "eventing_native: out of memory allocating outbound reply (session=%llu req=%llu)\n",
+            (unsigned long long)session_id, (unsigned long long)req_id);
+    return;
+  }
   node->ev.session_id = session_id;
   node->ev.req_id = req_id;
   node->ev.aux_id = aux_id;

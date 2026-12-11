@@ -202,7 +202,7 @@ class PgDockerSuite extends FunSuite:
       val cfg = PgStoreConfig(
         clock = Clock.fixed(Timestamp(5000L).toOption.get),
         schema = schema
-      ).withCallbackTimeoutMillis(400)
+      ).withCallbackTimeout(CallbackTimeout(400).toOption.get)
       val sid = StreamId("acct-pg-1").toOption.get
       val et = EventType("Credited").toOption.get
       val projName = ProjectionName("balances_proj").toOption.get

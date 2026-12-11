@@ -30,14 +30,18 @@ private[runtime] object PlatformRuntimeSupport:
 
   def newProjectionExecutor(prefix: String): ExecutorService = daemonCachedPool(prefix)
 
-  def registerShutdownHook(session: NativeBridgeSession): Unit =
+  def registerShutdownHook(session: NativeBridgeSession): () => Unit =
+    val hook = new Thread(
+      new Runnable:
+        override def run(): Unit = session.close()
+      ,
+      s"eventing-native-shutdown-${session.sessionId}"
+    )
     try
-      Runtime.getRuntime.addShutdownHook(
-        new Thread(
-          new Runnable:
-            override def run(): Unit = session.close()
-          ,
-          s"eventing-native-shutdown-${session.sessionId}"
-        )
-      )
-    catch case _: IllegalStateException => ()
+      Runtime.getRuntime.addShutdownHook(hook)
+      () =>
+        if Thread.currentThread() ne hook then
+          try
+            val _ = Runtime.getRuntime.removeShutdownHook(hook)
+          catch case _: IllegalStateException => ()
+    catch case _: IllegalStateException => () => ()

@@ -194,6 +194,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+      - name: Setup Windows sbt
+        if: runner.os == 'Windows'
+        uses: sbt/setup-sbt@v1
       - name: Build native bridge library (Unix)
         if: runner.os != 'Windows'
         env:
@@ -220,8 +223,6 @@ jobs:
       - name: Panama FFM runtime smoke test (Windows)
         if: runner.os == 'Windows'
         run: |
-          choco install sbt --no-progress -y
-          refreshenv
           Set-Location sdks/scala
           sbt -batch "sqliteJVM/testOnly *SqliteNativeSuite"
       - name: Upload native bridge artifacts

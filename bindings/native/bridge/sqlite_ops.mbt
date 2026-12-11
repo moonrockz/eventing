@@ -108,6 +108,7 @@ async fn run_sqlite_inline_projection(
     async fn() {
       for ;; {
         let cmd = tx_queue.get()
+        tx_registry.mark_in_flight(tx_id, cmd.session_id, cmd.req_id)
         match cmd.op {
           OP_SQLITE_TX_EXECUTE => {
             let decoded = Ok(decode_sqlite_sql_req(cmd.json_text, cmd.blobs)) catch {
@@ -214,6 +215,7 @@ async fn run_sqlite_inline_projection(
             match parsed {
               Err(err) => {
                 send_wire_decode_err(cmd.session_id, cmd.req_id, err)
+                tx_registry.clear_in_flight(tx_id)
                 return Err(
                   @eventing.EventStoreError::StorageError(
                     reason="invalid SQLite projection completion payload: \{err.message()}",
@@ -226,6 +228,7 @@ async fn run_sqlite_inline_projection(
                   cmd.req_id,
                   @wire.WireReply::ok_unit(),
                 )
+                tx_registry.clear_in_flight(tx_id)
                 return Ok(())
               }
               Ok(CompleteErr(store_err)) => {
@@ -234,6 +237,7 @@ async fn run_sqlite_inline_projection(
                   cmd.req_id,
                   @wire.WireReply::ok_unit(),
                 )
+                tx_registry.clear_in_flight(tx_id)
                 return Err(store_err)
               }
             }
@@ -246,6 +250,7 @@ async fn run_sqlite_inline_projection(
               "unexpected SQLite tx op \{cmd.op}",
             )
         }
+        tx_registry.clear_in_flight(tx_id)
       }
     },
   ) catch {

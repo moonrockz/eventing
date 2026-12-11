@@ -72,10 +72,14 @@ priv struct TxCommand {
 }
 
 ///|
+const MAX_CLOSED_TX_PER_SESSION : Int32 = 256
+
+///|
 priv struct ActiveTx {
   session_id : UInt64
   kind : TxKind
   queue : @aqueue.Queue[TxCommand]
+  mut in_flight_cmd : (UInt64, UInt64)?
 }
 
 ///|
@@ -84,6 +88,7 @@ priv struct TxRegistry {
   mut next_invoke_id : UInt64
   active : Map[UInt64, ActiveTx]
   closed_by_session : Map[UInt64, UInt64]
+  closed_order_by_session : Map[UInt64, Array[UInt64]]
 }
 
 ///|
@@ -93,6 +98,7 @@ fn TxRegistry::new() -> TxRegistry {
     next_invoke_id: 1UL,
     active: Map([]),
     closed_by_session: Map([]),
+    closed_order_by_session: Map([]),
   }
 }
 
@@ -109,8 +115,76 @@ fn TxRegistry::begin(
   let queue : @aqueue.Queue[TxCommand] = @aqueue.Queue(
     kind=@aqueue.Kind::Unbounded,
   )
-  self.active[tx_id] = { session_id, kind, queue, }
+  self.active[tx_id] = { session_id, kind, queue, in_flight_cmd: None, }
   (tx_id, invoke_id, queue)
+}
+
+///|
+fn TxRegistry::mark_in_flight(
+  self : TxRegistry,
+  tx_id : UInt64,
+  session_id : UInt64,
+  req_id : UInt64,
+) -> Unit {
+  if self.active.get(tx_id) is Some(entry) {
+    entry.in_flight_cmd = Some((session_id, req_id))
+  }
+}
+
+///|
+fn TxRegistry::clear_in_flight(self : TxRegistry, tx_id : UInt64) -> Unit {
+  if self.active.get(tx_id) is Some(entry) {
+    entry.in_flight_cmd = None
+  }
+}
+
+///|
+fn TxRegistry::record_closed_bounded(
+  self : TxRegistry,
+  tx_id : UInt64,
+  session_id : UInt64,
+) -> Unit {
+  self.closed_by_session[tx_id] = session_id
+  let order = match self.closed_order_by_session.get(session_id) {
+    Some(arr) => arr
+    None => {
+      let arr : Array[UInt64] = []
+      self.closed_order_by_session[session_id] = arr
+      arr
+    }
+  }
+  order.push(tx_id)
+  if order.length() > MAX_CLOSED_TX_PER_SESSION {
+    let evicted = order.remove(0)
+    self.closed_by_session.remove(evicted)
+  }
+}
+
+///|
+fn drain_tx_entry(tx_id : UInt64, entry : ActiveTx) -> Unit {
+  if entry.in_flight_cmd is Some((sid, rid)) {
+    entry.in_flight_cmd = None
+    send_bridge_error(
+      sid,
+      rid,
+      @pg_wire.BridgeErrorCode::HandleClosed,
+      "transaction \{tx_id} ended while command was in flight",
+    )
+  }
+  for ;; {
+    let next_opt : TxCommand? = entry.queue.try_get() catch { _ => None }
+    match next_opt {
+      Some(pending) =>
+        send_bridge_error(
+          pending.session_id,
+          pending.req_id,
+          @pg_wire.BridgeErrorCode::HandleClosed,
+          "transaction \{tx_id} ended before queued command ran",
+        )
+      None => break
+    }
+  }
+  entry.queue.close(clear=true)
 }
 
 ///|
@@ -121,9 +195,9 @@ fn TxRegistry::finish(
 ) -> Unit {
   if self.active.get(tx_id) is Some(entry) {
     self.active.remove(tx_id)
-    entry.queue.close(clear=true)
+    drain_tx_entry(tx_id, entry)
   }
-  self.closed_by_session[tx_id] = session_id
+  self.record_closed_bounded(tx_id, session_id)
 }
 
 ///|
@@ -138,17 +212,14 @@ fn TxRegistry::abort_session(self : TxRegistry, session_id : UInt64) -> Unit {
   for tx_id in active_ids {
     if self.active.get(tx_id) is Some(entry) {
       self.active.remove(tx_id)
-      entry.queue.close(clear=true)
+      drain_tx_entry(tx_id, entry)
     }
   }
-  let closed_ids : Array[UInt64] = []
-  for tx_id, sid in self.closed_by_session {
-    if sid == session_id {
-      closed_ids.push(tx_id)
+  if self.closed_order_by_session.get(session_id) is Some(order) {
+    for tx_id in order {
+      self.closed_by_session.remove(tx_id)
     }
-  }
-  for tx_id in closed_ids {
-    self.closed_by_session.remove(tx_id)
+    self.closed_order_by_session.remove(session_id)
   }
 }
 

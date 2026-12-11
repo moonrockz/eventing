@@ -84,11 +84,16 @@ class SqliteNativeSuite extends FunSuite:
     val et = EventType("Deposited").toOption.get
     var stashedTx: Option[SqliteTransaction] = None
 
+    assertEquals(CallbackTimeout(0), Left(SqliteConfigError.NonPositiveCallbackTimeout(0)))
+    assertEquals(CallbackTimeout(-1), Left(SqliteConfigError.NonPositiveCallbackTimeout(-1)))
+    assert(CallbackTimeout(1).isRight)
+    assert(CallbackTimeout(Int.MaxValue).isRight)
+
     for
       opened <- SqliteDatabase.open(
         SqliteConfig
           .inMemory(Clock.fixed(Timestamp(2000L).toOption.get))
-          .withCallbackTimeoutMillis(250)
+          .withCallbackTimeout(CallbackTimeout(250).toOption.get)
       )
       db = opened.fold(e => fail(s"open failed: $e"), identity)
       _ <- db.execute("CREATE TABLE balances (stream_id TEXT PRIMARY KEY, total INTEGER NOT NULL)")

@@ -1,6 +1,5 @@
 package io.github.moonrockz.eventing
 
-import java.util.Arrays
 import scala.annotation.targetName
 import scala.collection.immutable.ListMap
 
@@ -34,13 +33,24 @@ final class BinaryPayload private (
 
   override def equals(that: Any): Boolean = that match
     case other: BinaryPayload =>
-      contentType == other.contentType &&
-      bytes.length == other.bytes.length &&
-      Arrays.equals(toByteArray, other.toByteArray)
+      if this eq other then true
+      else if contentType != other.contentType || bytes.length != other.bytes.length then false
+      else
+        var i = 0
+        var same = true
+        while i < bytes.length && same do
+          if bytes(i) != other.bytes(i) then same = false
+          i += 1
+        same
     case _ => false
 
   override def hashCode(): Int =
-    31 * contentType.hashCode + Arrays.hashCode(toByteArray)
+    var h = 1
+    var i = 0
+    while i < bytes.length do
+      h = 31 * h + bytes(i)
+      i += 1
+    31 * contentType.hashCode + h
 
   override def toString: String =
     s"BinaryPayload(length=${bytes.length}, contentType=${contentType.asString})"

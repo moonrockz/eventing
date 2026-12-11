@@ -1,6 +1,7 @@
 package io.github.moonrockz.eventing.runtime
 
-import java.nio.file.{Files, Path, Paths, StandardCopyOption}
+import java.nio.file.{Files, LinkOption, Path, Paths, StandardCopyOption}
+import java.nio.file.attribute.PosixFilePermissions
 import java.security.MessageDigest
 import java.util.Locale
 
@@ -73,6 +74,41 @@ object NativeLibraryLoader:
       .getOrElse(System.getProperty("java.io.tmpdir", "/tmp"))
     Paths.get(raw).toAbsolutePath.normalize()
 
+  private def sanitizedUserName(): String =
+    val raw = Option(System.getProperty("user.name")).filter(_.nonEmpty).getOrElse("user")
+    val cleaned = raw.map(ch =>
+      if (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_'
+      then ch
+      else '_'
+    )
+    if cleaned.isEmpty then "user" else cleaned
+
+  private def ensurePrivateUserDir(tmpRoot: Path, osArch: String): Path =
+    val isPosix = tmpRoot.getFileSystem.supportedFileAttributeViews().contains("posix")
+    val candidate = tmpRoot.resolve(s"eventing-native-${sanitizedUserName()}-$osArch")
+    if !isPosix then
+      Files.createDirectories(candidate)
+      candidate
+    else
+      val ownerOnly = PosixFilePermissions.fromString("rwx------")
+      val ownerOnlyAttr = PosixFilePermissions.asFileAttribute(ownerOnly)
+      if !Files.exists(candidate, LinkOption.NOFOLLOW_LINKS) then
+        try Files.createDirectory(candidate, ownerOnlyAttr)
+        catch case _: java.nio.file.FileAlreadyExistsException => ()
+      val secureExisting =
+        try
+          !Files.isSymbolicLink(candidate) &&
+            Files.isDirectory(candidate, LinkOption.NOFOLLOW_LINKS) &&
+            Files.getOwner(candidate, LinkOption.NOFOLLOW_LINKS).getName == System.getProperty(
+              "user.name"
+            ) && {
+              Files.setPosixFilePermissions(candidate, ownerOnly)
+              true
+            }
+        catch case _: Throwable => false
+      if secureExisting then candidate
+      else Files.createTempDirectory(tmpRoot, s"eventing-native-$osArch-", ownerOnlyAttr)
+
   private def extractContentAddressed(
       tmpRoot: Path,
       osArch: String,
@@ -82,21 +118,34 @@ object NativeLibraryLoader:
   ): Either[NativeRuntimeError, Path] =
     try
       Files.createDirectories(tmpRoot)
-      val dirPrefix = s"eventing-native-$osArch-"
-      val targetDir = tmpRoot.resolve(s"$dirPrefix${sha256.take(16)}")
-      Files.createDirectories(targetDir)
+      val userBase = ensurePrivateUserDir(tmpRoot, osArch)
+      val targetDir = userBase.resolve(sha256.take(16))
+      val isPosix = tmpRoot.getFileSystem.supportedFileAttributeViews().contains("posix")
+      if !Files.exists(targetDir, LinkOption.NOFOLLOW_LINKS) then
+        if isPosix then
+          val attr = PosixFilePermissions.asFileAttribute(
+            PosixFilePermissions.fromString("rwx------")
+          )
+          try Files.createDirectory(targetDir, attr)
+          catch case _: java.nio.file.FileAlreadyExistsException => ()
+        else Files.createDirectories(targetDir)
       val targetFile = targetDir.resolve(fileName)
 
-      // Clean stale version directories best-effort (never fail if locked by another process)
-      cleanupStaleDirs(tmpRoot, dirPrefix, targetDir)
-
       val alreadyValid =
-        Files.isRegularFile(targetFile) && sha256Hex(Files.readAllBytes(targetFile)) == sha256
+        !Files.isSymbolicLink(targetFile) &&
+          Files.isRegularFile(targetFile, LinkOption.NOFOLLOW_LINKS) &&
+          sha256Hex(Files.readAllBytes(targetFile)) == sha256
       if !alreadyValid then
         val tmpFile = Files.createTempFile(targetDir, "lib-", ".tmp")
         try
           Files.write(tmpFile, bytes)
-          val _ = tmpFile.toFile.setExecutable(true, true)
+          if isPosix then
+            Files.setPosixFilePermissions(
+              tmpFile,
+              PosixFilePermissions.fromString("rwx------")
+            )
+          else
+            val _ = tmpFile.toFile.setExecutable(true, true)
           try
             Files.move(
               tmpFile,
@@ -109,7 +158,13 @@ object NativeLibraryLoader:
               Files.move(tmpFile, targetFile, StandardCopyOption.REPLACE_EXISTING)
         finally
           val _ = Files.deleteIfExists(tmpFile)
-      Right(targetFile)
+      if sha256Hex(Files.readAllBytes(targetFile)) != sha256 then
+        Left(
+          NativeRuntimeError.LibraryLoadError(
+            s"extracted native library failed SHA-256 verification: $targetFile"
+          )
+        )
+      else Right(targetFile)
     catch
       case err: Throwable =>
         val msg = Option(err.getMessage).filter(_.nonEmpty).getOrElse(err.getClass.getName)
@@ -118,26 +173,6 @@ object NativeLibraryLoader:
             s"failed to extract native library into $tmpRoot: $msg"
           )
         )
-
-  private def cleanupStaleDirs(tmpRoot: Path, prefix: String, keepDir: Path): Unit =
-    try
-      val stream = Files.list(tmpRoot)
-      try
-        val it = stream.iterator()
-        while it.hasNext do
-          val child = it.next()
-          val name = Option(child.getFileName).map(_.toString).getOrElse("")
-          if name.startsWith(prefix) && child != keepDir && Files.isDirectory(child) then
-            try
-              val inner = Files.list(child)
-              try
-                val iit = inner.iterator()
-                while iit.hasNext do Files.deleteIfExists(iit.next())
-              finally inner.close()
-              Files.deleteIfExists(child)
-            catch case _: Throwable => ()
-      finally stream.close()
-    catch case _: Throwable => ()
 
   private[runtime] def sha256Hex(bytes: Array[Byte]): String =
     val md = MessageDigest.getInstance("SHA-256")

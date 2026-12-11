@@ -22,6 +22,7 @@ enum PgConfigError derives CanEqual:
   case InvalidIdentifierStart(field: PgIdentifierField, input: String)
   case InvalidIdentifierCharacter(field: PgIdentifierField, input: String, ch: Char)
   case NonPositiveDuration(millis: Long)
+  case NonPositiveCallbackTimeout(millis: Int)
   case NegativeMinConnections(minConnections: Int)
   case NonPositiveMaxConnections(maxConnections: Int)
   case MinExceedsMaxConnections(minConnections: Int, maxConnections: Int)
@@ -419,31 +420,44 @@ object PgConnectionConfig:
       d <- PgValidation.parseConnectionField(PgConnectionField.Database, database)
     yield new PgConnectionConfig(h, port, u, password, d)
 
+opaque type CallbackTimeout = Int
+object CallbackTimeout:
+  val default: CallbackTimeout = 30000
+
+  def apply(millis: Int): Either[PgConfigError, CallbackTimeout] =
+    if millis <= 0 then Left(PgConfigError.NonPositiveCallbackTimeout(millis))
+    else Right(millis)
+
+  given CanEqual[CallbackTimeout, CallbackTimeout] = CanEqual.derived
+  given Ordering[CallbackTimeout] = Ordering.Int
+
+  extension (self: CallbackTimeout) def millis: Int = self
+
 final class PgStoreConfig private (
     val clock: Clock,
     val schema: PgSchemaName,
     val tablePrefix: TablePrefix,
     val notifyChannel: Option[PgChannelName],
     val pool: PoolConfig,
-    val callbackTimeoutMillis: Option[Int]
+    val callbackTimeout: Option[CallbackTimeout]
 ):
   def withClock(next: Clock): PgStoreConfig =
-    new PgStoreConfig(next, schema, tablePrefix, notifyChannel, pool, callbackTimeoutMillis)
+    new PgStoreConfig(next, schema, tablePrefix, notifyChannel, pool, callbackTimeout)
 
   def withSchema(next: PgSchemaName): PgStoreConfig =
-    new PgStoreConfig(clock, next, tablePrefix, notifyChannel, pool, callbackTimeoutMillis)
+    new PgStoreConfig(clock, next, tablePrefix, notifyChannel, pool, callbackTimeout)
 
   def withTablePrefix(next: TablePrefix): PgStoreConfig =
-    new PgStoreConfig(clock, schema, next, notifyChannel, pool, callbackTimeoutMillis)
+    new PgStoreConfig(clock, schema, next, notifyChannel, pool, callbackTimeout)
 
   def withNotifyChannel(next: Option[PgChannelName]): PgStoreConfig =
-    new PgStoreConfig(clock, schema, tablePrefix, next, pool, callbackTimeoutMillis)
+    new PgStoreConfig(clock, schema, tablePrefix, next, pool, callbackTimeout)
 
   def withPool(next: PoolConfig): PgStoreConfig =
-    new PgStoreConfig(clock, schema, tablePrefix, notifyChannel, next, callbackTimeoutMillis)
+    new PgStoreConfig(clock, schema, tablePrefix, notifyChannel, next, callbackTimeout)
 
-  def withCallbackTimeoutMillis(millis: Int): PgStoreConfig =
-    new PgStoreConfig(clock, schema, tablePrefix, notifyChannel, pool, Some(millis))
+  def withCallbackTimeout(timeout: CallbackTimeout): PgStoreConfig =
+    new PgStoreConfig(clock, schema, tablePrefix, notifyChannel, pool, Some(timeout))
 
 object PgStoreConfig:
   def apply(

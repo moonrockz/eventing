@@ -613,6 +613,82 @@ static void test_sqlite_inline_projections_nonblocking_and_rollback(uint64_t sid
   assert(str_contains(ev.json_ptr, ev.json_len, "\"nextExpectedVersion\":\"1\""));
   eventing_native_event_free(&ev);
 
+  /* 4. Queued command submitted right after OP_SQLITE_PROJ_COMPLETE must receive HandleClosed (never dangle) */
+  const char *append_drain =
+      "{\"streamId\":\"acct-drain\",\"expectedVersion\":{\"noStream\":{}},\"inlineProjectionCount\":1,"
+      "\"events\":[{\"eventId\":\"e-drain\",\"eventType\":\"Deposited\",\"schemaVersion\":1,"
+      "\"payload\":{\"json\":{\"amount\":10}}}]}";
+  assert(eventing_native_submit(sid, 440, OP_SQLITE_APPEND, db1,
+                                (const uint8_t *)append_drain, (int32_t)strlen(append_drain),
+                                0, NULL, NULL) == EVENTING_OK);
+  assert(eventing_native_next_event(sid, &ev) == EVENTING_OK);
+  assert(ev.kind == EVENTING_EVENT_SQLITE_PROJ_INVOKE);
+  uint64_t tx_drain = ev.aux_id;
+  eventing_native_event_free(&ev);
+
+  const char *ok_done = "{\"ok\":null}";
+  const char *late_sql = "{\"sql\":\"SELECT 1\",\"params\":[]}";
+  assert(eventing_native_submit(sid, 441, OP_SQLITE_PROJ_COMPLETE, tx_drain,
+                                (const uint8_t *)ok_done, (int32_t)strlen(ok_done),
+                                0, NULL, NULL) == EVENTING_OK);
+  assert(eventing_native_submit(sid, 442, OP_SQLITE_TX_EXECUTE, tx_drain,
+                                (const uint8_t *)late_sql, (int32_t)strlen(late_sql),
+                                0, NULL, NULL) == EVENTING_OK);
+  int got_440 = 0, got_441 = 0, got_442 = 0;
+  for (int i = 0; i < 3; i++) {
+    assert(eventing_native_next_event(sid, &ev) == EVENTING_OK);
+    if (ev.req_id == 440) {
+      assert(str_contains(ev.json_ptr, ev.json_len, "\"nextExpectedVersion\":\"1\""));
+      got_440 = 1;
+    } else if (ev.req_id == 441) {
+      got_441 = 1;
+    } else if (ev.req_id == 442) {
+      assert(str_contains(ev.json_ptr, ev.json_len, "\"bridgeErr\""));
+      assert(str_contains(ev.json_ptr, ev.json_len, "\"handleClosed\""));
+      got_442 = 1;
+    } else {
+      abort();
+    }
+    eventing_native_event_free(&ev);
+  }
+  assert(got_440 && got_441 && got_442);
+
+  /* 5. Bounded closed-tx history: run 265 sequential transactions and verify oldest tx_id is evicted */
+  uint64_t first_closed_tx = tx_id;
+  uint64_t last_closed_tx = 0;
+  for (int iter = 0; iter < 265; iter++) {
+    char req_buf[256];
+    snprintf(req_buf, sizeof(req_buf),
+             "{\"streamId\":\"acct-bound-%d\",\"expectedVersion\":{\"noStream\":{}},\"inlineProjectionCount\":1,"
+             "\"events\":[{\"eventId\":\"eb-%d\",\"eventType\":\"Deposited\",\"schemaVersion\":1,"
+             "\"payload\":{\"json\":{\"amount\":1}}}]}",
+             iter, iter);
+    uint64_t app_req = 10000 + (uint64_t)iter * 2;
+    uint64_t done_req = app_req + 1;
+    assert(eventing_native_submit(sid, app_req, OP_SQLITE_APPEND, db1,
+                                  (const uint8_t *)req_buf, (int32_t)strlen(req_buf),
+                                  0, NULL, NULL) == EVENTING_OK);
+    assert(eventing_native_next_event(sid, &ev) == EVENTING_OK);
+    assert(ev.kind == EVENTING_EVENT_SQLITE_PROJ_INVOKE);
+    last_closed_tx = ev.aux_id;
+    eventing_native_event_free(&ev);
+    assert(eventing_native_submit(sid, done_req, OP_SQLITE_PROJ_COMPLETE, last_closed_tx,
+                                  (const uint8_t *)ok_done, (int32_t)strlen(ok_done),
+                                  0, NULL, NULL) == EVENTING_OK);
+    for (int k = 0; k < 2; k++) {
+      assert(eventing_native_next_event(sid, &ev) == EVENTING_OK);
+      eventing_native_event_free(&ev);
+    }
+  }
+  /* Most recent tx_id still classified as HandleClosed */
+  submit_and_wait(sid, 19001, OP_SQLITE_TX_EXECUTE, last_closed_tx, late_sql, 0, NULL, NULL, &ev);
+  assert(str_contains(ev.json_ptr, ev.json_len, "\"handleClosed\""));
+  eventing_native_event_free(&ev);
+  /* Very old tx_id (> 256 tx ago) evicted from bounded ring -> InvalidHandle (zero unbounded map growth) */
+  submit_and_wait(sid, 19002, OP_SQLITE_TX_EXECUTE, first_closed_tx, late_sql, 0, NULL, NULL, &ev);
+  assert(str_contains(ev.json_ptr, ev.json_len, "\"invalidHandle\""));
+  eventing_native_event_free(&ev);
+
   submit_and_wait(sid, 434, OP_SQLITE_CLOSE, db1, "{}", 0, NULL, NULL, &ev);
   eventing_native_event_free(&ev);
   submit_and_wait(sid, 435, OP_SQLITE_CLOSE, db2, "{}", 0, NULL, NULL, &ev);

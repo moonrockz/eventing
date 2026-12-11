@@ -233,6 +233,7 @@ async fn run_pg_tx_loop(
     async fn() {
       for ;; {
         let cmd = tx_queue.get()
+        tx_registry.mark_in_flight(tx_id, cmd.session_id, cmd.req_id)
         match cmd.op {
           OP_PG_TX_EXECUTE => {
             let blob_table = @wire.BlobTable::from_blobs(cmd.blobs)
@@ -527,6 +528,7 @@ async fn run_pg_tx_loop(
             match parsed {
               Err(err) => {
                 send_wire_decode_err(cmd.session_id, cmd.req_id, err)
+                tx_registry.clear_in_flight(tx_id)
                 return Err(
                   @eventing.EventStoreError::StorageError(
                     reason="invalid PostgreSQL transaction completion payload: \{err.message()}",
@@ -539,6 +541,7 @@ async fn run_pg_tx_loop(
                   cmd.req_id,
                   @wire.WireReply::ok_unit(),
                 )
+                tx_registry.clear_in_flight(tx_id)
                 return Ok(val)
               }
               Ok(CompleteErr(store_err)) => {
@@ -547,6 +550,7 @@ async fn run_pg_tx_loop(
                   cmd.req_id,
                   @wire.WireReply::ok_unit(),
                 )
+                tx_registry.clear_in_flight(tx_id)
                 return Err(store_err)
               }
             }
@@ -559,6 +563,7 @@ async fn run_pg_tx_loop(
               "unexpected PostgreSQL tx op \{cmd.op}",
             )
         }
+        tx_registry.clear_in_flight(tx_id)
       }
     },
   ) catch {

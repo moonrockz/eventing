@@ -893,7 +893,20 @@ async fn cmd_test() -> Unit {
     OsxArm64 | WindowsX64 => ()
   }
   println("🧪 Running full Scala 3 test suite across JVM, JS, and Native...")
-  run_checked("sbt", ["-batch", "test"], cwd=scala_dir)
+  // Run each platform / Scala Native link sequentially within one sbt JVM to avoid
+  // Scala Native 0.5 concurrent nativeLink ThreadPoolExecutor shutdown races and
+  // keep CI runner memory bounded.
+  run_checked(
+    "sbt",
+    [
+      "-batch", "coreJVM/test", "testingJVM/test", "nativeRuntimeJVM/test", "jsonlJVM/test",
+      "sqliteJVM/test", "postgresJVM/test", "conformanceJVM/test", "coreJS/test",
+      "testingJS/test", "indexeddb/test", "jsonlJS/test", "sqliteJS/test", "conformanceJS/test",
+      "coreNative/test", "testingNative/test", "nativeRuntimeNative/test", "jsonlNative/test",
+      "sqliteNative/test", "postgresNative/test", "conformanceNative/test",
+    ],
+    cwd=scala_dir,
+  )
   println("✅ Scala SDK test suite passed")
 }
 
@@ -1192,6 +1205,25 @@ async fn cmd_pack(out_dir_opt : String?) -> Unit {
 }
 
 ///|
+fn is_armored_pgp_key(secret : String) -> Bool {
+  secret.trim().has_prefix("-----BEGIN PGP")
+}
+
+///|
+fn parse_sbt_printed_version(out : String) -> String {
+  let lines = out
+    .split("\n")
+    .map(s => s.trim().to_owned())
+    .filter(s => !s.is_empty())
+    .collect()
+  if lines.is_empty() {
+    ""
+  } else {
+    lines[lines.length() - 1]
+  }
+}
+
+///|
 async fn cmd_publish_maven(dry_run : Bool) -> Unit {
   let version = match parse_mod_version(@fs.read_file("moon.mod").text()) {
     Some(v) => v
@@ -1203,6 +1235,32 @@ async fn cmd_publish_maven(dry_run : Bool) -> Unit {
   if version == "0.0.0" {
     fail_with("Refusing to publish 0.0.0 to Maven Central.")
   }
+  let sbt_file_version = match
+    parse_version_sbt(@fs.read_file("\{scala_dir}/version.sbt").text()) {
+    Some(v) => v
+    None => {
+      fail_with("\{scala_dir}/version.sbt has no version assignment")
+      ""
+    }
+  }
+  if sbt_file_version != version {
+    fail_with(
+      "sdks/scala/version.sbt (\{sbt_file_version}) does not match moon.mod (\{version})",
+    )
+  }
+  let sbt_ver_out = collect_checked(
+    "sbt",
+    ["-batch", "-error", "print coreJVM/version"],
+    cwd=scala_dir,
+  )
+  let actual_sbt_version = parse_sbt_printed_version(sbt_ver_out)
+  if actual_sbt_version != version {
+    fail_with(
+      "sbt resolved version '\{actual_sbt_version}' does not match moon.mod '\{version}'",
+    )
+  }
+  println("✓ sbt version (\{actual_sbt_version}) matches moon.mod")
+
   let pgp_secret = @env.get_env_var("PGP_SECRET").unwrap_or("")
   let pgp_passphrase = @env.get_env_var("PGP_PASSPHRASE").unwrap_or("")
   if pgp_secret.is_empty() || pgp_passphrase.is_empty() {
@@ -1223,7 +1281,15 @@ async fn cmd_publish_maven(dry_run : Bool) -> Unit {
   defer @fs.rmdir(gnupg_home, recursive=true)
   run_checked("chmod", ["700", gnupg_home])
   let key_file = "\{gnupg_home}/secret.asc"
-  @fs.write_file(key_file, pgp_secret, permission=0o600)
+  if is_armored_pgp_key(pgp_secret) {
+    @fs.write_file(key_file, pgp_secret, permission=0o600)
+  } else {
+    let b64_file = "\{gnupg_home}/secret.b64"
+    @fs.write_file(b64_file, pgp_secret, permission=0o600)
+    let decoded = collect_checked("base64", ["-d", b64_file])
+    @fs.remove(b64_file)
+    @fs.write_file(key_file, decoded, permission=0o600)
+  }
   let gpg_env : Map[String, String] = { "GNUPGHOME": gnupg_home }
   println("🔐 Importing PGP signing key into temporary GNUPGHOME...")
   run_checked(
@@ -1236,10 +1302,34 @@ async fn cmd_publish_maven(dry_run : Bool) -> Unit {
   let sbt_args = if dry_run {
     ["-batch", "publishSigned"]
   } else {
-    ["-batch", "publishSigned; sonaRelease"]
+    ["-batch", "publishSigned", "sonaRelease"]
   }
   println("🚀 Running sbt \{sbt_args.join(" ")} (dry_run=\{dry_run})...")
   run_checked("sbt", sbt_args, cwd=scala_dir, extra_env=gpg_env)
+
+  let staged_core_dir = "\{scala_dir}/target/sonatype-staging/\{version}/io/github/moonrockz/eventing/eventing-core_3/\{version}"
+  for suffix in [".pom", ".pom.asc", ".jar", ".jar.asc"] {
+    let f = "\{staged_core_dir}/eventing-core_3-\{version}\{suffix}"
+    if !@fs.exists(f) {
+      fail_with("Expected signed staging artifact missing: \{f}")
+    }
+  }
+  println("✓ Signed staging artifacts verified in \{staged_core_dir}")
+
+  if !dry_run {
+    let central_url = "https://repo1.maven.org/maven2/io/github/moonrockz/eventing/eventing-core_3/\{version}/eventing-core_3-\{version}.pom"
+    println("🔍 Checking Maven Central publication at \{central_url}...")
+    let (code, _, _) = @process.collect_output("curl", ["-fsSI", central_url])
+    if code == 0 {
+      println(
+        "✓ Confirmed eventing-core_3@\{version} is live on Maven Central",
+      )
+    } else {
+      println(
+        "ℹ️ Central Portal sonaRelease succeeded; Maven Central CDN propagation for \{version} may take a few minutes",
+      )
+    }
+  }
   println("✅ Maven Central publish step complete (dry_run=\{dry_run})")
 }
 
@@ -1367,4 +1457,14 @@ test "verify_local_classpath_entries requires local staging paths" {
     verify_local_classpath_entries(remote_cp, "/tmp/stage", ["eventing-core_3"])
     is Err(_),
   )
+}
+
+///|
+test "is_armored_pgp_key and parse_sbt_printed_version handle both key encodings and multi-line sbt output" {
+  assert_true(
+    is_armored_pgp_key("-----BEGIN PGP PRIVATE KEY BLOCK-----\nabc\n"),
+  )
+  assert_false(is_armored_pgp_key("LS0tLS1CRUdJTiBQR1A="))
+  assert_eq(parse_sbt_printed_version("[warn] something\n0.5.0\n"), "0.5.0")
+  assert_eq(parse_sbt_printed_version(""), "")
 }

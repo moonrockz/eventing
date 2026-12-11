@@ -40,7 +40,8 @@ Version `0.0.0` is an unpublished scaffold and must never be released.
    Beads task, and sync with `bd dolt pull && bd dolt push`.
 
 Publishing requires `MOONCAKES_USER_TOKEN` (plus `NPM_TOKEN` when `publish_npm=true`, and
-`PGP_SECRET`, `PGP_PASSPHRASE`, `SONATYPE_USERNAME`, `SONATYPE_PASSWORD` when `publish_maven=true`)
+`PGP_SECRET`, `PGP_PASSPHRASE`, `SONATYPE_USERNAME`, `SONATYPE_PASSWORD` when `publish_maven=true`,
+where `PGP_SECRET` may be either base64-encoded per `sbt-ci-release` or raw ASCII-armored PGP text)
 and is permanent. Never publish `0.0.0`, publish from a workstation, delete releases, or move tags.
 Rerun failed jobs after transient network failures. See [TROUBLESHOOTING.md](TROUBLESHOOTING.md) for
 recovery steps.

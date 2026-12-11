@@ -116,11 +116,11 @@ private final class NativeSqliteTransaction(
 final class SqliteEventStore private[sqlite] (
     private val owner: NativeHandleOwner,
     private val clockCoordinator: ClockWriteCoordinator,
-    private val callbackTimeoutMillis: Option[Int],
+    private val callbackTimeout: Option[CallbackTimeout],
     private val projections: Vector[SqliteInlineProjection]
 ) extends EventStore:
   def withInlineProjection(projection: SqliteInlineProjection): SqliteEventStore =
-    new SqliteEventStore(owner, clockCoordinator, callbackTimeoutMillis, projections :+ projection)
+    new SqliteEventStore(owner, clockCoordinator, callbackTimeout, projections :+ projection)
 
   override def append(
       streamId: StreamId,
@@ -142,13 +142,11 @@ final class SqliteEventStore private[sqlite] (
         tsOpt.foreach(ts => fields += ("timestamp" -> WireCodec.encodeInt64(ts.epochMillis)))
         if projections.nonEmpty then
           fields += ("inlineProjectionCount" -> JsonValue.fromInt(projections.length))
-        callbackTimeoutMillis.foreach(ms =>
-          fields += ("callbackTimeoutMs" -> JsonValue.fromInt(ms))
-        )
+        callbackTimeout.foreach(t => fields += ("callbackTimeoutMs" -> JsonValue.fromInt(t.millis)))
 
         val reqJson = JsonValue.stringify(JsonValue.Obj(fields.toVector))
         val opTimeout =
-          callbackTimeoutMillis.map(ms => (ms.toLong + 5000L).millis).getOrElse(35.seconds)
+          callbackTimeout.map(t => (t.millis.toLong + 5000L).millis).getOrElse(35.seconds)
 
         val projHandler: Option[ProjectionInvoke => Unit] =
           if projections.isEmpty then None
@@ -404,7 +402,7 @@ final class SqliteDatabase private (
     private val clockCoordinator: ClockWriteCoordinator
 ):
   def eventStore: SqliteEventStore =
-    new SqliteEventStore(owner, clockCoordinator, config.callbackTimeoutMillis, Vector.empty)
+    new SqliteEventStore(owner, clockCoordinator, config.callbackTimeout, Vector.empty)
 
   val checkpointStore: SqliteCheckpointStore =
     new SqliteCheckpointStore(owner, clockCoordinator)

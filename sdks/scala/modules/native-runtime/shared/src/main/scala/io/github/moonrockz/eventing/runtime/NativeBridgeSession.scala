@@ -119,8 +119,15 @@ final class NativeBridgeSession private[runtime] (
         )
       catch case _: Throwable => ()
 
+  @volatile private var unregisterShutdownHook: () => Unit = () => ()
+
+  private[runtime] def setShutdownHookUnregister(fn: () => Unit): Unit =
+    unregisterShutdownHook = fn
+
   def close(): Unit =
     if closed.compareAndSet(false, true) then
+      unregisterShutdownHook()
+      unregisterShutdownHook = () => ()
       try
         val _ = transport.closeSession(sessionId)
       catch case _: Throwable => ()
@@ -237,21 +244,26 @@ final class NativeBridgeSession private[runtime] (
 
 object NativeBridgeSession:
   def open(transport: NativeBridgeTransport): Either[NativeRuntimeError, NativeBridgeSession] =
-    val ver = transport.wireVersion()
-    if ver != NativeOpCodes.WireVersion then
-      Left(NativeRuntimeError.WireVersionMismatch(NativeOpCodes.WireVersion, ver))
-    else
-      val sid = transport.openSession()
-      if sid == 0L then
-        Left(
-          NativeRuntimeError.LibraryLoadError(
-            "eventing_native_open_session returned 0 (init failed)"
-          )
-        )
+    try
+      val ver = transport.wireVersion()
+      if ver != NativeOpCodes.WireVersion then
+        Left(NativeRuntimeError.WireVersionMismatch(NativeOpCodes.WireVersion, ver))
       else
-        val session = new NativeBridgeSession(transport, sid)
-        PlatformRuntimeSupport.registerShutdownHook(session)
-        Right(session)
+        val sid = transport.openSession()
+        if sid == 0L then
+          Left(
+            NativeRuntimeError.LibraryLoadError(
+              "eventing_native_open_session returned 0 (init failed)"
+            )
+          )
+        else
+          val session = new NativeBridgeSession(transport, sid)
+          session.setShutdownHookUnregister(PlatformRuntimeSupport.registerShutdownHook(session))
+          Right(session)
+    catch
+      case err: Throwable =>
+        val msg = Option(err.getMessage).filter(_.nonEmpty).getOrElse(err.getClass.getName)
+        Left(NativeRuntimeError.BridgeFault(BridgeError(BridgeErrorCode.Internal, msg)))
 
   /** Parse a `NativeReply` envelope into `Ok`, domain `Err`, or `BridgeFault`. */
   def parseReply[A, E](

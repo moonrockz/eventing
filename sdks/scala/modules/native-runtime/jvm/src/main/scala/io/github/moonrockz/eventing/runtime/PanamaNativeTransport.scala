@@ -1,5 +1,7 @@
 package io.github.moonrockz.eventing.runtime
 
+import io.github.moonrockz.eventing.*
+
 import java.lang.foreign.{Arena, MemoryLayout, MemorySegment, ValueLayout}
 import java.nio.file.Path
 
@@ -117,7 +119,11 @@ final class PanamaNativeTransport private (
     catch
       case err: Throwable =>
         val msg = Option(err.getMessage).filter(_.nonEmpty).getOrElse(err.getClass.getName)
-        Left(NativeRuntimeError.LibraryLoadError(s"FFM nextEvent failed: $msg"))
+        Left(
+          NativeRuntimeError.BridgeFault(
+            BridgeError(BridgeErrorCode.Internal, s"FFM nextEvent failed: $msg")
+          )
+        )
     finally arena.close()
 
 object PanamaNativeTransport:
