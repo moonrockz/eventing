@@ -233,7 +233,7 @@ private[sqlite] object SqliteWire:
     )
     config.busyTimeout.foreach(t => fields += ("busyTimeoutMillis" -> JsonValue.fromInt(t.millis)))
     config.callbackTimeoutMillis.foreach(ms =>
-      fields += ("callbackTimeoutMillis" -> JsonValue.fromInt(ms))
+      fields += ("callbackTimeoutMs" -> JsonValue.fromInt(ms))
     )
     JsonValue.Obj(fields.toVector)
 

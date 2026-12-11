@@ -224,6 +224,13 @@ lazy val indexeddb = project
     description := "Scala.js IndexedDB EventStore, CheckpointStore, SnapshotStore, and inline projection adapter for moonrockz/eventing"
   )
 
+def jvmNativeSharedSources(moduleDir: String) = Seq(
+  Compile / unmanagedSourceDirectories +=
+    (ThisBuild / baseDirectory).value / "modules" / moduleDir / "jvm-native" / "src" / "main" / "scala",
+  Test / unmanagedSourceDirectories +=
+    (ThisBuild / baseDirectory).value / "modules" / moduleDir / "jvm-native" / "src" / "test" / "scala"
+)
+
 lazy val jsonl = crossProject(JVMPlatform, JSPlatform, NativePlatform)
   .crossType(CrossType.Full)
   .in(file("modules/jsonl"))
@@ -233,9 +240,13 @@ lazy val jsonl = crossProject(JVMPlatform, JSPlatform, NativePlatform)
     name := "eventing-jsonl",
     description := "JSONL filesystem EventStore, CheckpointStore, and SnapshotStore adapter for moonrockz/eventing"
   )
-  .jvmSettings(jvm17Settings)
+  .jvmConfigure(_.dependsOn(nativeRuntime.jvm))
+  .jvmSettings(jvm22Settings)
+  .jvmSettings(jvmNativeSharedSources("jsonl"))
   .jsSettings(jsTestSettings)
-  .nativeSettings(nativeBaseSettings)
+  .nativeConfigure(_.dependsOn(nativeRuntime.native))
+  .nativeSettings(nativeBridgeLinkSettings)
+  .nativeSettings(jvmNativeSharedSources("jsonl"))
 
 lazy val sqlite = crossProject(JVMPlatform, JSPlatform, NativePlatform)
   .crossType(CrossType.Full)
@@ -246,21 +257,27 @@ lazy val sqlite = crossProject(JVMPlatform, JSPlatform, NativePlatform)
     name := "eventing-sqlite",
     description := "SQLite EventStore, CheckpointStore, SnapshotStore, and transactional inline projection adapter for moonrockz/eventing"
   )
-  .jvmSettings(jvm17Settings)
+  .jvmConfigure(_.dependsOn(nativeRuntime.jvm))
+  .jvmSettings(jvm22Settings)
+  .jvmSettings(jvmNativeSharedSources("sqlite"))
   .jsSettings(jsTestSettings)
-  .nativeSettings(nativeBaseSettings)
+  .nativeConfigure(_.dependsOn(nativeRuntime.native))
+  .nativeSettings(nativeBridgeLinkSettings)
+  .nativeSettings(jvmNativeSharedSources("sqlite"))
 
 lazy val postgres = crossProject(JVMPlatform, NativePlatform)
   .crossType(CrossType.Full)
   .in(file("modules/postgres"))
-  .dependsOn(core)
+  .dependsOn(core, nativeRuntime)
   .settings(commonSettings)
   .settings(
     name := "eventing-postgres",
     description := "PostgreSQL EventStore, CheckpointStore, SnapshotStore, LISTEN/NOTIFY, leader leases, and gap-aware catch-up adapter for moonrockz/eventing"
   )
-  .jvmSettings(jvm17Settings)
-  .nativeSettings(nativeBaseSettings)
+  .jvmSettings(jvm22Settings)
+  .jvmSettings(jvmNativeSharedSources("postgres"))
+  .nativeSettings(nativeBridgeLinkSettings)
+  .nativeSettings(jvmNativeSharedSources("postgres"))
 
 lazy val conformance = crossProject(JVMPlatform, JSPlatform, NativePlatform)
   .crossType(CrossType.Full)
@@ -272,7 +289,11 @@ lazy val conformance = crossProject(JVMPlatform, JSPlatform, NativePlatform)
     publish / skip := true,
     publishLocal / skip := true
   )
-  .jvmSettings(jvm17Settings)
+  .jvmConfigure(_.dependsOn(nativeRuntime.jvm, postgres.jvm))
+  .jvmSettings(jvm22Settings)
+  .jvmSettings(jvmNativeSharedSources("conformance"))
   .jsConfigure(_.dependsOn(indexeddb))
   .jsSettings(jsTestSettings)
-  .nativeSettings(nativeBaseSettings)
+  .nativeConfigure(_.dependsOn(nativeRuntime.native, postgres.native))
+  .nativeSettings(nativeBridgeLinkSettings)
+  .nativeSettings(jvmNativeSharedSources("conformance"))
