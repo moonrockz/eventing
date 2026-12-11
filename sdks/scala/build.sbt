@@ -74,7 +74,14 @@ lazy val root = project
     core.native,
     testing.jvm,
     testing.js,
-    testing.native
+    testing.native,
+    indexeddb,
+    jsonl.jvm,
+    jsonl.js,
+    jsonl.native,
+    sqlite.jvm,
+    sqlite.js,
+    sqlite.native
   )
   .settings(
     name := "eventing-scala-root",
@@ -126,6 +133,43 @@ lazy val testing = crossProject(JVMPlatform, JSPlatform, NativePlatform)
   .settings(
     name := "eventing-testing",
     description := "Given-When-Then BDD specification kit, FakeClock, and SequentialIdGenerator for moonrockz/eventing"
+  )
+  .jvmSettings(jvm17Settings)
+  .jsSettings(jsTestSettings)
+  .nativeSettings(nativeBaseSettings)
+
+lazy val indexeddb = project
+  .in(file("modules/indexeddb"))
+  .enablePlugins(ScalaJSPlugin)
+  .dependsOn(core.js)
+  .settings(commonSettings)
+  .settings(jsTestSettings)
+  .settings(
+    name := "eventing-indexeddb",
+    description := "Scala.js IndexedDB EventStore, CheckpointStore, SnapshotStore, and inline projection adapter for moonrockz/eventing"
+  )
+
+lazy val jsonl = crossProject(JVMPlatform, JSPlatform, NativePlatform)
+  .crossType(CrossType.Full)
+  .in(file("modules/jsonl"))
+  .dependsOn(core)
+  .settings(commonSettings)
+  .settings(
+    name := "eventing-jsonl",
+    description := "JSONL filesystem EventStore, CheckpointStore, and SnapshotStore adapter for moonrockz/eventing"
+  )
+  .jvmSettings(jvm17Settings)
+  .jsSettings(jsTestSettings)
+  .nativeSettings(nativeBaseSettings)
+
+lazy val sqlite = crossProject(JVMPlatform, JSPlatform, NativePlatform)
+  .crossType(CrossType.Full)
+  .in(file("modules/sqlite"))
+  .dependsOn(core)
+  .settings(commonSettings)
+  .settings(
+    name := "eventing-sqlite",
+    description := "SQLite EventStore, CheckpointStore, SnapshotStore, and transactional inline projection adapter for moonrockz/eventing"
   )
   .jvmSettings(jvm17Settings)
   .jsSettings(jsTestSettings)

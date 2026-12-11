@@ -1,0 +1,13 @@
+{
+  "name": "@moonrockz/eventing-scala-js-deps",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@moonrockz/eventing": "file:../ts/packages/eventing",
+    "@moonrockz/eventing-indexeddb": "file:../ts/packages/eventing-indexeddb",
+    "@moonrockz/eventing-jsonl": "file:../ts/packages/eventing-jsonl",
+    "@moonrockz/eventing-sqlite": "file:../ts/packages/eventing-sqlite",
+    "@sqlite.org/sqlite-wasm": "3.54.1-build1",
+    "fake-indexeddb": "6.2.9"
+  }
+}
