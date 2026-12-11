@@ -58,6 +58,45 @@ val jvm17Settings = Seq(
   Test / fork := true
 )
 
+val jvm22Settings = Seq(
+  scalacOptions ++= Seq("-release", "22"),
+  javacOptions ++= Seq("--release", "22"),
+  Test / fork := true,
+  Test / javaOptions += "--enable-native-access=ALL-UNNAMED"
+)
+
+def hostNativeOsArch(): String = {
+  val osName = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT)
+  val rawArch = System.getProperty("os.arch", "").toLowerCase(java.util.Locale.ROOT)
+  val arch = rawArch match {
+    case "amd64" | "x86_64" => "x86_64"
+    case "aarch64" | "arm64" => "aarch64"
+    case other => other
+  }
+  if (osName.contains("linux")) s"linux-$arch"
+  else if (osName.contains("mac") || osName.contains("darwin")) s"osx-$arch"
+  else if (osName.contains("win")) s"windows-$arch"
+  else s"$osName-$arch"
+}
+
+val nativeBridgeLinkSettings = Seq(
+  nativeConfig := {
+    val cfg = nativeConfig.value
+    val osArch = hostNativeOsArch()
+    val staticDir = (ThisBuild / baseDirectory).value / "native-libs" / "static" / osArch
+    val extraLibs =
+      if (osArch.startsWith("linux-")) Seq("-lm", "-lpthread", "-ldl")
+      else if (osArch.startsWith("osx-")) Seq("-lm", "-lpthread")
+      else Seq.empty
+    val linkDirOpt =
+      if (staticDir.isDirectory) Seq(s"-L${staticDir.getAbsolutePath}")
+      else Seq.empty
+    cfg
+      .withMultithreading(true)
+      .withLinkingOptions(cfg.linkingOptions ++ linkDirOpt ++ extraLibs)
+  }
+)
+
 val jsTestSettings = Seq(
   scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.ESModule))
 )
@@ -75,6 +114,8 @@ lazy val root = project
     testing.jvm,
     testing.js,
     testing.native,
+    nativeRuntime.jvm,
+    nativeRuntime.native,
     indexeddb,
     jsonl.jvm,
     jsonl.js,
@@ -142,6 +183,35 @@ lazy val testing = crossProject(JVMPlatform, JSPlatform, NativePlatform)
   .jvmSettings(jvm17Settings)
   .jsSettings(jsTestSettings)
   .nativeSettings(nativeBaseSettings)
+
+lazy val nativeRuntime = crossProject(JVMPlatform, NativePlatform)
+  .crossType(CrossType.Full)
+  .in(file("modules/native-runtime"))
+  .dependsOn(core)
+  .settings(commonSettings)
+  .settings(
+    name := "eventing-native-runtime",
+    description := "Native C-ABI transport runtime (JDK 22+ Panama FFM and Scala Native 0.5) for moonrockz/eventing"
+  )
+  .jvmSettings(jvm22Settings)
+  .jvmSettings(
+    Compile / resourceGenerators += Def.task {
+      val rootDir = (ThisBuild / baseDirectory).value
+      val nativeLibsDir = rootDir / "native-libs"
+      val outBase = (Compile / resourceManaged).value / "META-INF" / "native"
+      val generated = scala.collection.mutable.ArrayBuffer.empty[File]
+      if (nativeLibsDir.isDirectory) {
+        val pairs = (nativeLibsDir ** "*").filter(_.isFile).pair(Path.relativeTo(nativeLibsDir))
+        pairs.foreach { case (src, rel) =>
+          val dst = outBase / rel
+          IO.copyFile(src, dst)
+          generated += dst
+        }
+      }
+      generated.toSeq
+    }.taskValue
+  )
+  .nativeSettings(nativeBridgeLinkSettings)
 
 lazy val indexeddb = project
   .in(file("modules/indexeddb"))
