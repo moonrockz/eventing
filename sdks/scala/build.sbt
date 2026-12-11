@@ -81,7 +81,10 @@ lazy val root = project
     jsonl.native,
     sqlite.jvm,
     sqlite.js,
-    sqlite.native
+    sqlite.native,
+    conformance.jvm,
+    conformance.js,
+    conformance.native
   )
   .settings(
     name := "eventing-scala-root",
@@ -172,5 +175,20 @@ lazy val sqlite = crossProject(JVMPlatform, JSPlatform, NativePlatform)
     description := "SQLite EventStore, CheckpointStore, SnapshotStore, and transactional inline projection adapter for moonrockz/eventing"
   )
   .jvmSettings(jvm17Settings)
+  .jsSettings(jsTestSettings)
+  .nativeSettings(nativeBaseSettings)
+
+lazy val conformance = crossProject(JVMPlatform, JSPlatform, NativePlatform)
+  .crossType(CrossType.Full)
+  .in(file("modules/conformance"))
+  .dependsOn(core, testing, jsonl, sqlite)
+  .settings(commonSettings)
+  .settings(
+    name := "eventing-conformance",
+    publish / skip := true,
+    publishLocal / skip := true
+  )
+  .jvmSettings(jvm17Settings)
+  .jsConfigure(_.dependsOn(indexeddb))
   .jsSettings(jsTestSettings)
   .nativeSettings(nativeBaseSettings)
