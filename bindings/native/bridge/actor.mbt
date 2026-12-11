@@ -4,9 +4,11 @@
 ///|
 async fn dispatch_request(
   registry : HandleRegistry,
+  tx_registry : TxRegistry,
   req : InboundRequest,
 ) -> Unit {
   if req.op == OP_INTERNAL_SESSION_CLOSE {
+    tx_registry.abort_session(req.session_id)
     registry.close_session_handles(req.session_id)
     return
   }
@@ -50,6 +52,18 @@ async fn dispatch_request(
     op if op >= 200U && op < 300U =>
       handle_sqlite_op(
         registry,
+        tx_registry,
+        req.session_id,
+        req.req_id,
+        op,
+        req.handle_id,
+        json_text,
+        req.blobs,
+      )
+    op if op >= 300U && op < 400U =>
+      handle_pg_op(
+        registry,
+        tx_registry,
         req.session_id,
         req.req_id,
         op,
@@ -69,22 +83,31 @@ async fn dispatch_request(
 
 ///|
 /// Total non-raising actor loop. Never lets any error escape into `@async.run_async_main`.
+///
+/// Transaction operations (`OP_SQLITE_TX_*`, `OP_PG_TX_*`, `OP_*_PROJ_COMPLETE`) are routed
+/// synchronously in strict FIFO arrival order onto their per-`tx_id` `@aqueue.Queue` BEFORE
+/// spawning any background task, guaranteeing FIFO serialization on `SqliteTransaction` and `PgTx`.
 async fn actor_main(ext_loop : BridgeExternalLoop) -> Unit {
   let registry = HandleRegistry::new()
+  let tx_registry = TxRegistry::new()
   @async.with_task_group(group => {
     for ;; {
       while pop_inbound_request() is Some(req) {
-        group.spawn_bg(no_wait=true, allow_failure=true, async fn() {
-          dispatch_request(registry, req) catch {
-            err =>
-              send_bridge_error(
-                req.session_id,
-                req.req_id,
-                @pg_wire.BridgeErrorCode::Internal,
-                "unhandled task error: \{err}",
-              )
-          }
-        })
+        if is_tx_op(req.op) {
+          tx_registry.route_tx_request(req)
+        } else {
+          group.spawn_bg(no_wait=true, allow_failure=true, async fn() {
+            dispatch_request(registry, tx_registry, req) catch {
+              err =>
+                send_bridge_error(
+                  req.session_id,
+                  req.req_id,
+                  @pg_wire.BridgeErrorCode::Internal,
+                  "unhandled task error: \{err}",
+                )
+            }
+          })
+        }
       }
       ext_loop.inbound_cond.wait()
     }

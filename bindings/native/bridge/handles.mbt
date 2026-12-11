@@ -17,9 +17,20 @@ priv struct ManagedSqliteDatabase {
 }
 
 ///|
+priv struct ManagedPgStore {
+  pool : @eventing_postgres.PgPool
+  config_dto : @pg_wire.PgStoreConfigDto
+  callback_timeout_ms : Int32
+}
+
+///|
 priv enum HandleValue {
   JsonlStore(ManagedJsonlStore)
   SqliteDatabase(ManagedSqliteDatabase)
+  PgPool(@eventing_postgres.PgPool)
+  PgStore(ManagedPgStore)
+  PgListener(@eventing_postgres.PgNotificationListener)
+  PgLease(@eventing_postgres.PgLeaderLease)
 }
 
 ///|
@@ -27,6 +38,10 @@ fn HandleValue::kind_name(self : HandleValue) -> String {
   match self {
     JsonlStore(_) => "JsonlStore"
     SqliteDatabase(_) => "SqliteDatabase"
+    PgPool(_) => "PgPool"
+    PgStore(_) => "PgEventStore"
+    PgListener(_) => "PgNotificationListener"
+    PgLease(_) => "PgLeaderLease"
   }
 }
 
@@ -133,10 +148,79 @@ fn HandleRegistry::get_sqlite(
 }
 
 ///|
+fn HandleRegistry::get_pg_pool(
+  self : HandleRegistry,
+  session_id : UInt64,
+  handle_id : UInt64,
+) -> @eventing_postgres.PgPool raise HandleLookupError {
+  let rec = self.lookup(session_id, handle_id)
+  match rec.value {
+    PgPool(p) => p
+    other =>
+      raise WrongKind(
+        "expected PgPool for handle \{handle_id}, found \{other.kind_name()}",
+      )
+  }
+}
+
+///|
+fn HandleRegistry::get_pg_store(
+  self : HandleRegistry,
+  session_id : UInt64,
+  handle_id : UInt64,
+) -> ManagedPgStore raise HandleLookupError {
+  let rec = self.lookup(session_id, handle_id)
+  match rec.value {
+    PgStore(s) => s
+    other =>
+      raise WrongKind(
+        "expected PgEventStore for handle \{handle_id}, found \{other.kind_name()}",
+      )
+  }
+}
+
+///|
+fn HandleRegistry::get_pg_listener(
+  self : HandleRegistry,
+  session_id : UInt64,
+  handle_id : UInt64,
+) -> @eventing_postgres.PgNotificationListener raise HandleLookupError {
+  let rec = self.lookup(session_id, handle_id)
+  match rec.value {
+    PgListener(l) => l
+    other =>
+      raise WrongKind(
+        "expected PgNotificationListener for handle \{handle_id}, found \{other.kind_name()}",
+      )
+  }
+}
+
+///|
+fn HandleRegistry::get_pg_lease(
+  self : HandleRegistry,
+  session_id : UInt64,
+  handle_id : UInt64,
+) -> @eventing_postgres.PgLeaderLease raise HandleLookupError {
+  let rec = self.lookup(session_id, handle_id)
+  match rec.value {
+    PgLease(l) => l
+    other =>
+      raise WrongKind(
+        "expected PgLeaderLease for handle \{handle_id}, found \{other.kind_name()}",
+      )
+  }
+}
+
+///|
 async fn close_handle_value(value : HandleValue) -> Unit noraise {
   match value {
     JsonlStore(m) => m.store.close()
     SqliteDatabase(m) => m.db.close()
+    PgPool(p) => p.close()
+    // PgStore is a lightweight view borrowing a PgPool owned by its own handle.
+    PgStore(_) => ()
+    PgListener(l) => l.close()
+    PgLease(l) => l.close()
   }
 }
 

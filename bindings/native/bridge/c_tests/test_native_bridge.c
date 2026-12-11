@@ -412,6 +412,275 @@ static void test_sigterm_not_hijacked(uint64_t sid) {
   printf("  [PASS] test_sigterm_not_hijacked\n");
 }
 
+static void test_sqlite_inline_projections_nonblocking_and_rollback(uint64_t sid) {
+  eventing_event_t ev;
+
+  /* Open two independent SQLite databases */
+  submit_and_wait(sid, 400, OP_SQLITE_OPEN, 0,
+                  "{\"storage\":{\"memory\":{}},\"clockMode\":\"fixed\",\"initialMillis\":\"1000\"}",
+                  0, NULL, NULL, &ev);
+  uint64_t db1 = parse_handle_id(ev.json_ptr, ev.json_len);
+  eventing_native_event_free(&ev);
+
+  submit_and_wait(sid, 401, OP_SQLITE_OPEN, 0,
+                  "{\"storage\":{\"memory\":{}},\"clockMode\":\"fixed\",\"initialMillis\":\"1000\"}",
+                  0, NULL, NULL, &ev);
+  uint64_t db2 = parse_handle_id(ev.json_ptr, ev.json_len);
+  eventing_native_event_free(&ev);
+
+  /* Create projection table in db1 */
+  submit_and_wait(sid, 402, OP_SQLITE_EXECUTE, db1,
+                  "{\"sql\":\"CREATE TABLE balances (id TEXT PRIMARY KEY, amount INTEGER)\",\"params\":[]}",
+                  0, NULL, NULL, &ev);
+  assert(str_contains(ev.json_ptr, ev.json_len, "\"ok\":"));
+  eventing_native_event_free(&ev);
+
+  /* 1. Start append on db1 with inlineProjectionCount = 1 */
+  const char *append1 =
+      "{\"streamId\":\"acct-1\",\"expectedVersion\":{\"noStream\":{}},\"inlineProjectionCount\":1,"
+      "\"events\":[{\"eventId\":\"e-1\",\"eventType\":\"Deposited\",\"schemaVersion\":1,"
+      "\"payload\":{\"json\":{\"amount\":100}}}]}";
+  assert(eventing_native_submit(sid, 410, OP_SQLITE_APPEND, db1,
+                                (const uint8_t *)append1, (int32_t)strlen(append1),
+                                0, NULL, NULL) == EVENTING_OK);
+
+  /* Expect SQLITE_PROJ_INVOKE while db1 transaction is suspended on @async.Queue */
+  assert(eventing_native_next_event(sid, &ev) == EVENTING_OK);
+  assert(ev.kind == EVENTING_EVENT_SQLITE_PROJ_INVOKE);
+  uint64_t tx_id = ev.aux_id;
+  assert(tx_id != 0);
+  assert(str_contains(ev.json_ptr, ev.json_len, "\"projectionIndex\":0"));
+  assert(str_contains(ev.json_ptr, ev.json_len, "\"eventId\":\"e-1\""));
+  eventing_native_event_free(&ev);
+
+  /* WHILE db1 projection is paused, run append + read on db2 concurrently (must NOT stall!) */
+  const char *append_db2 =
+      "{\"streamId\":\"other-1\",\"expectedVersion\":{\"noStream\":{}},"
+      "\"events\":[{\"eventId\":\"o-1\",\"eventType\":\"Ping\",\"schemaVersion\":1,"
+      "\"payload\":{\"json\":{\"ok\":true}}}]}";
+  submit_and_wait(sid, 411, OP_SQLITE_APPEND, db2, append_db2, 0, NULL, NULL, &ev);
+  assert(str_contains(ev.json_ptr, ev.json_len, "\"nextExpectedVersion\":\"1\""));
+  eventing_native_event_free(&ev);
+
+  /* Sending a PostgreSQL tx op to a SQLite tx_id must return bridgeErr wrongHandleKind */
+  submit_and_wait(sid, 412, OP_PG_TX_EXECUTE, tx_id,
+                  "{\"rawSql\":{\"sql\":\"SELECT 1\",\"params\":[]}}", 0, NULL, NULL, &ev);
+  assert(str_contains(ev.json_ptr, ev.json_len, "\"bridgeErr\""));
+  assert(str_contains(ev.json_ptr, ev.json_len, "\"wrongHandleKind\""));
+  eventing_native_event_free(&ev);
+
+  /* Execute SQL inside db1's paused transaction and query it back */
+  submit_and_wait(sid, 413, OP_SQLITE_TX_EXECUTE, tx_id,
+                  "{\"sql\":\"INSERT INTO balances (id, amount) VALUES (?, ?)\","
+                  "\"params\":[{\"text\":\"acct-1\"},{\"int\":100}]}",
+                  0, NULL, NULL, &ev);
+  assert(str_contains(ev.json_ptr, ev.json_len, "\"ok\":\"1\""));
+  eventing_native_event_free(&ev);
+
+  submit_and_wait(sid, 414, OP_SQLITE_TX_QUERY_ONE, tx_id,
+                  "{\"sql\":\"SELECT amount FROM balances WHERE id = ?\","
+                  "\"params\":[{\"text\":\"acct-1\"}]}",
+                  0, NULL, NULL, &ev);
+  assert(str_contains(ev.json_ptr, ev.json_len, "\"int64\":\"100\"") ||
+         str_contains(ev.json_ptr, ev.json_len, "\"int\":100"));
+  eventing_native_event_free(&ev);
+
+  /* Complete projection with ok -> commits transaction */
+  assert(eventing_native_submit(sid, 415, OP_SQLITE_PROJ_COMPLETE, tx_id,
+                                (const uint8_t *)"{\"ok\":null}", 11, 0, NULL, NULL) == EVENTING_OK);
+
+  int got_complete = 0, got_append = 0;
+  for (int i = 0; i < 2; i++) {
+    assert(eventing_native_next_event(sid, &ev) == EVENTING_OK);
+    assert(ev.kind == EVENTING_EVENT_RESPONSE);
+    if (ev.req_id == 415) {
+      assert(str_contains(ev.json_ptr, ev.json_len, "{\"ok\":null}"));
+      got_complete = 1;
+    } else if (ev.req_id == 410) {
+      assert(str_contains(ev.json_ptr, ev.json_len, "\"nextExpectedVersion\":\"1\""));
+      got_append = 1;
+    } else {
+      abort();
+    }
+    eventing_native_event_free(&ev);
+  }
+  assert(got_complete && got_append);
+
+  /* Stale tx_id must return bridgeErr handleClosed */
+  submit_and_wait(sid, 416, OP_SQLITE_TX_EXECUTE, tx_id,
+                  "{\"sql\":\"SELECT 1\",\"params\":[]}", 0, NULL, NULL, &ev);
+  assert(str_contains(ev.json_ptr, ev.json_len, "\"bridgeErr\""));
+  assert(str_contains(ev.json_ptr, ev.json_len, "\"handleClosed\""));
+  eventing_native_event_free(&ev);
+
+  /* Verify projection row committed atomically */
+  submit_and_wait(sid, 417, OP_SQLITE_QUERY_ONE, db1,
+                  "{\"sql\":\"SELECT amount FROM balances WHERE id = ?\","
+                  "\"params\":[{\"text\":\"acct-1\"}]}",
+                  0, NULL, NULL, &ev);
+  assert(str_contains(ev.json_ptr, ev.json_len, "\"100\"") ||
+         str_contains(ev.json_ptr, ev.json_len, ":100"));
+  eventing_native_event_free(&ev);
+
+  /* 2. Rollback on projection error */
+  const char *append_err =
+      "{\"streamId\":\"acct-2\",\"expectedVersion\":{\"noStream\":{}},\"inlineProjectionCount\":1,"
+      "\"events\":[{\"eventId\":\"e-2\",\"eventType\":\"Deposited\",\"schemaVersion\":1,"
+      "\"payload\":{\"json\":{\"amount\":50}}}]}";
+  assert(eventing_native_submit(sid, 420, OP_SQLITE_APPEND, db1,
+                                (const uint8_t *)append_err, (int32_t)strlen(append_err),
+                                0, NULL, NULL) == EVENTING_OK);
+  assert(eventing_native_next_event(sid, &ev) == EVENTING_OK);
+  assert(ev.kind == EVENTING_EVENT_SQLITE_PROJ_INVOKE);
+  uint64_t tx_err = ev.aux_id;
+  eventing_native_event_free(&ev);
+
+  submit_and_wait(sid, 421, OP_SQLITE_TX_EXECUTE, tx_err,
+                  "{\"sql\":\"INSERT INTO balances (id, amount) VALUES (?, ?)\","
+                  "\"params\":[{\"text\":\"acct-2\"},{\"int\":50}]}",
+                  0, NULL, NULL, &ev);
+  eventing_native_event_free(&ev);
+
+  const char *fail_complete = "{\"err\":{\"storageError\":{\"reason\":\"boom-rollback\"}}}";
+  assert(eventing_native_submit(sid, 422, OP_SQLITE_PROJ_COMPLETE, tx_err,
+                                (const uint8_t *)fail_complete, (int32_t)strlen(fail_complete),
+                                0, NULL, NULL) == EVENTING_OK);
+  got_complete = 0;
+  got_append = 0;
+  for (int i = 0; i < 2; i++) {
+    assert(eventing_native_next_event(sid, &ev) == EVENTING_OK);
+    if (ev.req_id == 422) {
+      got_complete = 1;
+    } else if (ev.req_id == 420) {
+      assert(str_contains(ev.json_ptr, ev.json_len, "\"boom-rollback\""));
+      got_append = 1;
+    } else {
+      abort();
+    }
+    eventing_native_event_free(&ev);
+  }
+  assert(got_complete && got_append);
+
+  /* Verify acct-2 stream AND projection row rolled back */
+  submit_and_wait(sid, 423, OP_SQLITE_STREAM_VERSION, db1, "{\"streamId\":\"acct-2\"}", 0, NULL, NULL, &ev);
+  assert(str_contains(ev.json_ptr, ev.json_len, "{\"ok\":null}"));
+  eventing_native_event_free(&ev);
+
+  submit_and_wait(sid, 424, OP_SQLITE_QUERY_ONE, db1,
+                  "{\"sql\":\"SELECT amount FROM balances WHERE id = ?\","
+                  "\"params\":[{\"text\":\"acct-2\"}]}",
+                  0, NULL, NULL, &ev);
+  assert(str_contains(ev.json_ptr, ev.json_len, "{\"ok\":null}"));
+  eventing_native_event_free(&ev);
+
+  /* 3. Rollback on callback timeout (150ms) without sending OP_SQLITE_PROJ_COMPLETE */
+  const char *append_to =
+      "{\"streamId\":\"acct-3\",\"expectedVersion\":{\"noStream\":{}},\"inlineProjectionCount\":1,"
+      "\"callbackTimeoutMs\":150,"
+      "\"events\":[{\"eventId\":\"e-3\",\"eventType\":\"Deposited\",\"schemaVersion\":1,"
+      "\"payload\":{\"json\":{\"amount\":75}}}]}";
+  assert(eventing_native_submit(sid, 430, OP_SQLITE_APPEND, db1,
+                                (const uint8_t *)append_to, (int32_t)strlen(append_to),
+                                0, NULL, NULL) == EVENTING_OK);
+  assert(eventing_native_next_event(sid, &ev) == EVENTING_OK);
+  assert(ev.kind == EVENTING_EVENT_SQLITE_PROJ_INVOKE);
+  uint64_t tx_to = ev.aux_id;
+  eventing_native_event_free(&ev);
+
+  submit_and_wait(sid, 431, OP_SQLITE_TX_EXECUTE, tx_to,
+                  "{\"sql\":\"INSERT INTO balances (id, amount) VALUES (?, ?)\","
+                  "\"params\":[{\"text\":\"acct-3\"},{\"int\":75}]}",
+                  0, NULL, NULL, &ev);
+  eventing_native_event_free(&ev);
+
+  /* Do NOT complete tx_to; wait for timeout rollback response to req 430 */
+  assert(eventing_native_next_event(sid, &ev) == EVENTING_OK);
+  assert(ev.req_id == 430);
+  assert(ev.kind == EVENTING_EVENT_RESPONSE);
+  assert(str_contains(ev.json_ptr, ev.json_len, "timed out after 150ms"));
+  eventing_native_event_free(&ev);
+
+  /* Confirm rollback and that db1 remains completely usable after timeout */
+  submit_and_wait(sid, 432, OP_SQLITE_STREAM_VERSION, db1, "{\"streamId\":\"acct-3\"}", 0, NULL, NULL, &ev);
+  assert(str_contains(ev.json_ptr, ev.json_len, "{\"ok\":null}"));
+  eventing_native_event_free(&ev);
+
+  const char *append_after =
+      "{\"streamId\":\"acct-3\",\"expectedVersion\":{\"noStream\":{}},"
+      "\"events\":[{\"eventId\":\"e-3b\",\"eventType\":\"Deposited\",\"schemaVersion\":1,"
+      "\"payload\":{\"json\":{\"amount\":80}}}]}";
+  submit_and_wait(sid, 433, OP_SQLITE_APPEND, db1, append_after, 0, NULL, NULL, &ev);
+  assert(str_contains(ev.json_ptr, ev.json_len, "\"nextExpectedVersion\":\"1\""));
+  eventing_native_event_free(&ev);
+
+  submit_and_wait(sid, 434, OP_SQLITE_CLOSE, db1, "{}", 0, NULL, NULL, &ev);
+  eventing_native_event_free(&ev);
+  submit_and_wait(sid, 435, OP_SQLITE_CLOSE, db2, "{}", 0, NULL, NULL, &ev);
+  eventing_native_event_free(&ev);
+
+  printf("  [PASS] test_sqlite_inline_projections_nonblocking_and_rollback\n");
+}
+
+static void test_pg_gap_step_parity(uint64_t sid) {
+  const char *gap_req =
+      "{"
+      "\"nowMillis\":\"1000\","
+      "\"policy\":{\"stallWarningThresholdMillis\":\"5000\",\"maxGapSpan\":100},"
+      "\"steps\":["
+      "  {"
+      "    \"events\":["
+      "      {\"eventId\":\"g-1\",\"streamId\":\"s-1\",\"streamVersion\":\"1\",\"globalPosition\":\"1\","
+      "       \"eventType\":\"Created\",\"schemaVersion\":1,\"recordedAt\":\"1000\","
+      "       \"metadata\":{\"custom\":[]},\"data\":{\"json\":{\"i\":1}}},"
+      "      {\"eventId\":\"g-3\",\"streamId\":\"s-1\",\"streamVersion\":\"2\",\"globalPosition\":\"3\","
+      "       \"eventType\":\"Updated\",\"schemaVersion\":1,\"recordedAt\":\"1000\","
+      "       \"metadata\":{\"custom\":[]},\"data\":{\"json\":{\"i\":3}}}"
+      "    ],"
+      "    \"snapshot\":{\"xmin\":\"10\",\"xmax\":\"20\"}"
+      "  },"
+      "  {"
+      "    \"nowMillis\":\"2000\","
+      "    \"events\":["
+      "      {\"eventId\":\"g-3\",\"streamId\":\"s-1\",\"streamVersion\":\"2\",\"globalPosition\":\"3\","
+      "       \"eventType\":\"Updated\",\"schemaVersion\":1,\"recordedAt\":\"1000\","
+      "       \"metadata\":{\"custom\":[]},\"data\":{\"json\":{\"i\":3}}}"
+      "    ],"
+      "    \"snapshot\":{\"xmin\":\"12\",\"xmax\":\"20\"}"
+      "  },"
+      "  {"
+      "    \"nowMillis\":\"7000\","
+      "    \"events\":["
+      "      {\"eventId\":\"g-3\",\"streamId\":\"s-1\",\"streamVersion\":\"2\",\"globalPosition\":\"3\","
+      "       \"eventType\":\"Updated\",\"schemaVersion\":1,\"recordedAt\":\"1000\","
+      "       \"metadata\":{\"custom\":[]},\"data\":{\"json\":{\"i\":3}}}"
+      "    ],"
+      "    \"snapshot\":{\"xmin\":\"15\",\"xmax\":\"20\"}"
+      "  },"
+      "  {"
+      "    \"nowMillis\":\"8000\","
+      "    \"events\":["
+      "      {\"eventId\":\"g-3\",\"streamId\":\"s-1\",\"streamVersion\":\"2\",\"globalPosition\":\"3\","
+      "       \"eventType\":\"Updated\",\"schemaVersion\":1,\"recordedAt\":\"1000\","
+      "       \"metadata\":{\"custom\":[]},\"data\":{\"json\":{\"i\":3}}}"
+      "    ],"
+      "    \"snapshot\":{\"xmin\":\"20\",\"xmax\":\"25\"}"
+      "  }"
+      "]"
+      "}";
+  eventing_event_t ev;
+  submit_and_wait(sid, 500, OP_PG_GAP_STEP, 0, gap_req, 0, NULL, NULL, &ev);
+  assert(str_contains(ev.json_ptr, ev.json_len, "\"delivered\""));
+  assert(str_contains(ev.json_ptr, ev.json_len, "\"holdingGap\""));
+  assert(str_contains(ev.json_ptr, ev.json_len, "\"waitingForActiveWriters\""));
+  assert(str_contains(ev.json_ptr, ev.json_len, "\"elapsedMs\":\"6000\""));
+  assert(str_contains(ev.json_ptr, ev.json_len, "\"advancedPastPermanentGap\""));
+  assert(str_contains(ev.json_ptr, ev.json_len, "\"from\":\"2\""));
+  assert(str_contains(ev.json_ptr, ev.json_len, "\"through\":\"2\""));
+  assert(str_contains(ev.json_ptr, ev.json_len, "\"nextCheckpoint\":\"3\""));
+  eventing_native_event_free(&ev);
+  printf("  [PASS] test_pg_gap_step_parity (deliver -> hold -> stall warning -> skip permanent gap)\n");
+}
+
 int main(void) {
   printf("Running standalone C-host tests for eventing_native...\n");
   test_wire_version();
@@ -421,6 +690,8 @@ int main(void) {
 
   test_core_validate_primitive(main_sid);
   test_sqlite_jsonl_binary_and_custom_clock(main_sid);
+  test_sqlite_inline_projections_nonblocking_and_rollback(main_sid);
+  test_pg_gap_step_parity(main_sid);
   test_bridge_errors_and_isolation();
   test_multithreaded_concurrent_sessions();
   test_session_shutdown_wakeup();

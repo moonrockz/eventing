@@ -67,8 +67,207 @@ fn decode_sqlite_sql_req(
 }
 
 ///|
+/// Execute one SQLite inline projection callback through non-blocking `@aqueue.Queue` coroutine
+/// suspension bounded by `timeout_ms`.
+async fn run_sqlite_inline_projection(
+  tx_registry : TxRegistry,
+  session_id : UInt64,
+  projection_index : Int32,
+  tx : @eventing_sqlite.SqliteTransaction,
+  events : ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]],
+  timeout_ms : Int32,
+) -> Unit raise @eventing.EventStoreError {
+  let (tx_id, invoke_id, tx_queue) = tx_registry.begin(
+    session_id,
+    TxKind::SqliteTx,
+  )
+  defer tx_registry.finish(tx_id, session_id)
+  let out_blobs = @wire.BlobTable::new()
+  let encoded_events : Array[Json] = []
+  for ev in events {
+    encoded_events.push(@wire.encode_stored_event(ev, out_blobs))
+  }
+  let invoke_json = @wire.obj([
+    ("projectionIndex", @wire.encode_int32(projection_index)),
+    ("events", Json::array(encoded_events)),
+  ]).stringify()
+  emit_event(
+    session_id,
+    invoke_id,
+    tx_id,
+    EVENT_KIND_SQLITE_PROJ_INVOKE,
+    invoke_json,
+    out_blobs.to_readonly_array(),
+  )
+  let outcome : Result[Unit, @eventing.EventStoreError] = @async.with_timeout(
+    timeout_ms,
+    async fn() {
+      for ;; {
+        let cmd = tx_queue.get()
+        match cmd.op {
+          OP_SQLITE_TX_EXECUTE => {
+            let decoded = Ok(decode_sqlite_sql_req(cmd.json_text, cmd.blobs)) catch {
+              err => Err(err)
+            }
+            match decoded {
+              Err(err) => send_wire_decode_err(cmd.session_id, cmd.req_id, err)
+              Ok((sql, params)) => {
+                let res = Ok(tx.execute(sql, params)) catch { err => Err(err) }
+                match res {
+                  Ok(count) =>
+                    send_wire_reply(
+                      cmd.session_id,
+                      cmd.req_id,
+                      @wire.WireReply::ok(@wire.encode_int64(count)),
+                    )
+                  Err(err) =>
+                    send_wire_reply(
+                      cmd.session_id,
+                      cmd.req_id,
+                      @wire.WireReply::err(@wire.encode_event_store_error(err)),
+                    )
+                }
+              }
+            }
+          }
+          OP_SQLITE_TX_QUERY => {
+            let decoded = Ok(decode_sqlite_sql_req(cmd.json_text, cmd.blobs)) catch {
+              err => Err(err)
+            }
+            match decoded {
+              Err(err) => send_wire_decode_err(cmd.session_id, cmd.req_id, err)
+              Ok((sql, params)) => {
+                let res = Ok(tx.query(sql, params)) catch { err => Err(err) }
+                match res {
+                  Ok(rows) => {
+                    let row_blobs = @wire.BlobTable::new()
+                    let encoded : Array[Json] = []
+                    for row in rows {
+                      encoded.push(@sqlite_wire.encode_row(row, row_blobs))
+                    }
+                    send_wire_reply(
+                      cmd.session_id,
+                      cmd.req_id,
+                      @wire.WireReply::ok(
+                        Json::array(encoded),
+                        blobs=row_blobs.to_readonly_array(),
+                      ),
+                    )
+                  }
+                  Err(err) =>
+                    send_wire_reply(
+                      cmd.session_id,
+                      cmd.req_id,
+                      @wire.WireReply::err(@wire.encode_event_store_error(err)),
+                    )
+                }
+              }
+            }
+          }
+          OP_SQLITE_TX_QUERY_ONE => {
+            let decoded = Ok(decode_sqlite_sql_req(cmd.json_text, cmd.blobs)) catch {
+              err => Err(err)
+            }
+            match decoded {
+              Err(err) => send_wire_decode_err(cmd.session_id, cmd.req_id, err)
+              Ok((sql, params)) => {
+                let res = Ok(tx.query_one(sql, params)) catch {
+                  err => Err(err)
+                }
+                match res {
+                  Ok(Some(row)) => {
+                    let row_blobs = @wire.BlobTable::new()
+                    let encoded = @sqlite_wire.encode_row(row, row_blobs)
+                    send_wire_reply(
+                      cmd.session_id,
+                      cmd.req_id,
+                      @wire.WireReply::ok(
+                        encoded,
+                        blobs=row_blobs.to_readonly_array(),
+                      ),
+                    )
+                  }
+                  Ok(None) =>
+                    send_wire_reply(
+                      cmd.session_id,
+                      cmd.req_id,
+                      @wire.WireReply::ok_unit(),
+                    )
+                  Err(err) =>
+                    send_wire_reply(
+                      cmd.session_id,
+                      cmd.req_id,
+                      @wire.WireReply::err(@wire.encode_event_store_error(err)),
+                    )
+                }
+              }
+            }
+          }
+          OP_SQLITE_PROJ_COMPLETE => {
+            let parsed = Ok(parse_tx_completion(cmd.json_text)) catch {
+              err => Err(err)
+            }
+            match parsed {
+              Err(err) => {
+                send_wire_decode_err(cmd.session_id, cmd.req_id, err)
+                return Err(
+                  @eventing.EventStoreError::StorageError(
+                    reason="invalid SQLite projection completion payload: \{err.message()}",
+                  ),
+                )
+              }
+              Ok(CompleteOk(_)) => {
+                send_wire_reply(
+                  cmd.session_id,
+                  cmd.req_id,
+                  @wire.WireReply::ok_unit(),
+                )
+                return Ok(())
+              }
+              Ok(CompleteErr(store_err)) => {
+                send_wire_reply(
+                  cmd.session_id,
+                  cmd.req_id,
+                  @wire.WireReply::ok_unit(),
+                )
+                return Err(store_err)
+              }
+            }
+          }
+          _ =>
+            send_bridge_error(
+              cmd.session_id,
+              cmd.req_id,
+              @pg_wire.BridgeErrorCode::Internal,
+              "unexpected SQLite tx op \{cmd.op}",
+            )
+        }
+      }
+    },
+  ) catch {
+    @async.TimeoutError =>
+      Err(
+        @eventing.EventStoreError::StorageError(
+          reason="SQLite inline projection callback timed out after \{timeout_ms}ms",
+        ),
+      )
+    _ =>
+      Err(
+        @eventing.EventStoreError::StorageError(
+          reason="SQLite inline projection aborted before completion",
+        ),
+      )
+  }
+  match outcome {
+    Ok(_) => ()
+    Err(err) => raise err
+  }
+}
+
+///|
 async fn handle_sqlite_op(
   registry : HandleRegistry,
+  tx_registry : TxRegistry,
   session_id : UInt64,
   req_id : UInt64,
   op : UInt32,
@@ -439,9 +638,64 @@ async fn handle_sqlite_op(
         }
         proposed.push(ev)
       }
-      let _ = managed.callback_timeout_ms
+      let inline_count = match map.get("inlineProjectionCount") {
+        Some(v) => {
+          let n = @wire.expect_int32(v, field="inlineProjectionCount") catch {
+            err => return send_wire_decode_err(session_id, req_id, err)
+          }
+          if n < 0 {
+            return send_wire_decode_err(
+              session_id,
+              req_id,
+              @wire.WireDecodeError::InvalidDomainValue(
+                field="inlineProjectionCount",
+                reason="must be non-negative",
+              ),
+            )
+          }
+          n
+        }
+        None => 0
+      }
+      let timeout_ms = match map.get("callbackTimeoutMs") {
+        Some(v) => {
+          let n = @wire.expect_int32(v, field="callbackTimeoutMs") catch {
+            err => return send_wire_decode_err(session_id, req_id, err)
+          }
+          if n <= 0 {
+            return send_wire_decode_err(
+              session_id,
+              req_id,
+              @wire.WireDecodeError::InvalidDomainValue(
+                field="callbackTimeoutMs",
+                reason="must be positive",
+              ),
+            )
+          }
+          n
+        }
+        None => managed.callback_timeout_ms
+      }
+      let store = if inline_count == 0 {
+        managed.db.event_store()
+      } else {
+        let projs : Array[&@eventing_sqlite.SqliteInlineProjection] = []
+        for i in 0..<inline_count {
+          let proj_idx = i
+          projs.push(
+            @eventing_sqlite.inline_projection((tx, events) => {
+              run_sqlite_inline_projection(
+                tx_registry, session_id, proj_idx, tx, events, timeout_ms,
+              )
+            }),
+          )
+        }
+        managed.db.event_store(
+          inline_projections=ReadOnlyArray::from_array(projs),
+        )
+      }
       let res = @eventing.EventStore::append(
-        managed.db.event_store(),
+        store,
         stream_id,
         expected,
         ReadOnlyArray::from_array(proposed),

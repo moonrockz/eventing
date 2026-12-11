@@ -1,5 +1,6 @@
 import {
   "moonbitlang/async",
+  "moonbitlang/async/aqueue",
   "moonbitlang/async/cond_var",
   "moonbitlang/async/external_loop_integration",
   "moonbitlang/async/signal",
@@ -13,6 +14,7 @@ import {
   "moonrockz/eventing-jsonl" @eventing_jsonl,
   "moonrockz/eventing-jsonl/core" @jsonl_core,
   "moonrockz/eventing-native-bridge/postgres_wire" @pg_wire,
+  "moonrockz/eventing-postgres" @eventing_postgres,
   "moonrockz/eventing-postgres/sql",
   "moonrockz/eventing-sqlite" @eventing_sqlite,
 }
