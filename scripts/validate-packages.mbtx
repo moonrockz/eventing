@@ -95,6 +95,21 @@ fn imported_modules(mod_text : String) -> Array[String] {
 }
 
 ///|
+/// Extract the top-level `name = "..."` from a `moon.mod` file, or `None`.
+fn module_name(mod_text : String) -> String? {
+  for raw in mod_text.split("\n") {
+    let line = raw.trim(chars=" \t\r").to_owned()
+    if line.has_prefix("name = \"") {
+      let rest = line[8:]
+      if rest.find("\"") is Some(end) {
+        return Some(rest[:end].to_owned())
+      }
+    }
+  }
+  None
+}
+
+///|
 /// Whether `moon.mod` declares top-level `private = true`.
 fn is_private_module(mod_text : String) -> Bool {
   for raw in mod_text.split("\n") {
@@ -108,7 +123,11 @@ fn is_private_module(mod_text : String) -> Bool {
 
 ///|
 /// Validate module dependency boundary rules for `moon.mod` at `path` ("." for root).
-fn validate_module_deps(path : String, mod_text : String) -> Array[String] {
+fn validate_module_deps(
+  path : String,
+  mod_text : String,
+  binding_modules~ : Array[String] = [],
+) -> Array[String] {
   let problems = []
   let label = if path == "." { "moon.mod" } else { "\{path}/moon.mod" }
   let imports = imported_modules(mod_text)
@@ -127,13 +146,46 @@ fn validate_module_deps(path : String, mod_text : String) -> Array[String] {
   if path.has_prefix("bindings/") && !is_private_module(mod_text) {
     problems.push("\{label} under bindings/ must set private = true")
   }
-  if path.has_prefix("pkgs/") &&
-    imports.contains("moonrockz/eventing-js-bridge") {
-    problems.push(
-      "\{label} may not import private bridge moonrockz/eventing-js-bridge",
-    )
+  if path.has_prefix("pkgs/") {
+    for binding_mod in binding_modules {
+      if imports.contains(binding_mod) {
+        problems.push("\{label} may not import private bridge \{binding_mod}")
+      }
+    }
   }
   problems
+}
+
+///|
+/// Collect all module names declared in `moon.mod` files under `bindings/`.
+async fn collect_binding_modules(active : Array[String]) -> Array[String] {
+  let found : Array[String] = []
+  let dirs : Array[String] = []
+  for path in active {
+    if path.has_prefix("bindings/") && !dirs.contains(path) {
+      dirs.push(path)
+    }
+  }
+  if @fs.exists("bindings") {
+    for entry in @fs.readdir("bindings") {
+      let dir = "bindings/\{entry}"
+      if @fs.exists("\{dir}/moon.mod") && !dirs.contains(dir) {
+        dirs.push(dir)
+      }
+    }
+  }
+  dirs.sort()
+  for dir in dirs {
+    let mod_file = "\{dir}/moon.mod"
+    if @fs.exists(mod_file) {
+      let text = @fs.read_file(mod_file).text()
+      if module_name(text) is Some(name) && !found.contains(name) {
+        found.push(name)
+      }
+    }
+  }
+  found.sort()
+  found
 }
 
 ///|
@@ -144,11 +196,6 @@ async fn main {
     println("❌ ERROR: \{message}")
     errors += 1
   }
-  if @fs.exists("moon.mod") {
-    for problem in validate_module_deps(".", @fs.read_file("moon.mod").text()) {
-      error(problem)
-    }
-  }
   let work = if @fs.exists("moon.work") {
     @fs.read_file("moon.work").text()
   } else {
@@ -158,6 +205,17 @@ async fn main {
   let active = members(work)
   if work != "" && active.is_empty() {
     error("moon.work lists no members")
+  }
+  let binding_modules = collect_binding_modules(active)
+  if @fs.exists("moon.mod") {
+    for
+      problem in validate_module_deps(
+        ".",
+        @fs.read_file("moon.mod").text(),
+        binding_modules~,
+      ) {
+      error(problem)
+    }
   }
   for path in active {
     if !@fs.exists(path) {
@@ -173,7 +231,7 @@ async fn main {
       continue
     }
     let mod_text = @fs.read_file("\{path}/moon.mod").text()
-    for problem in validate_module_deps(path, mod_text) {
+    for problem in validate_module_deps(path, mod_text, binding_modules~) {
       error(problem)
     }
     println("✓ \{path}")
@@ -198,53 +256,116 @@ async fn main {
 
 ///|
 test "validate_module_deps restricts site dependencies to apps/site and keeps core zero-dep" {
+  let bindings = [
+    "moonrockz/eventing-js-bridge", "moonrockz/eventing-native-bridge", "moonrockz/custom-bridge",
+  ]
   let site_mod =
     #|name = "moonrockz/eventing-site"
     #|import {
     #|  "moonrockz/telescope@0.7.0",
     #|  "bobzhang/beautiful_mermaid@0.2.2",
     #|}
-  assert_eq(validate_module_deps("apps/site", site_mod), [])
-  assert_eq(validate_module_deps(".", site_mod), [
+  assert_eq(
+    validate_module_deps("apps/site", site_mod, binding_modules=bindings),
+    [],
+  )
+  assert_eq(validate_module_deps(".", site_mod, binding_modules=bindings), [
     "moon.mod may not import site-only dependency moonrockz/telescope", "moon.mod may not import site-only dependency bobzhang/beautiful_mermaid",
   ])
-  assert_eq(validate_module_deps("tests", site_mod), [
+  assert_eq(validate_module_deps("tests", site_mod, binding_modules=bindings), [
     "tests/moon.mod may not import site-only dependency moonrockz/telescope", "tests/moon.mod may not import site-only dependency bobzhang/beautiful_mermaid",
-  ])
-  assert_eq(validate_module_deps("pkgs/eventing-jsonl", site_mod), [
-    "pkgs/eventing-jsonl/moon.mod may not import site-only dependency moonrockz/telescope",
-    "pkgs/eventing-jsonl/moon.mod may not import site-only dependency bobzhang/beautiful_mermaid",
   ])
   assert_eq(
     validate_module_deps(
-      "pkgs/eventing", "name = \"moonrockz/eventing\"\n// comment mentioning moonrockz/telescope and import {\n",
+      "pkgs/eventing-jsonl",
+      site_mod,
+      binding_modules=bindings,
+    ),
+    [
+      "pkgs/eventing-jsonl/moon.mod may not import site-only dependency moonrockz/telescope",
+      "pkgs/eventing-jsonl/moon.mod may not import site-only dependency bobzhang/beautiful_mermaid",
+    ],
+  )
+  assert_eq(
+    validate_module_deps(
+      "pkgs/eventing",
+      "name = \"moonrockz/eventing\"\n// comment mentioning moonrockz/telescope and import {\n",
+      binding_modules=bindings,
     ),
     [],
   )
   assert_eq(
     validate_module_deps(
-      "pkgs/eventing", "name = \"moonrockz/eventing\"\nimport {\n  \"moonbitlang/async@0.22.11\",\n}\n",
+      "pkgs/eventing",
+      "name = \"moonrockz/eventing\"\nimport {\n  \"moonbitlang/async@0.22.11\",\n}\n",
+      binding_modules=bindings,
     ),
     ["pkgs/eventing/moon.mod must keep zero external dependencies"],
   )
   assert_eq(
     validate_module_deps(
-      "bindings/js", "name = \"moonrockz/eventing-js-bridge\"\nversion = \"0.4.0\"\n",
+      "bindings/js",
+      "name = \"moonrockz/eventing-js-bridge\"\nversion = \"0.5.0\"\n",
+      binding_modules=bindings,
     ),
     ["bindings/js/moon.mod under bindings/ must set private = true"],
   )
   assert_eq(
     validate_module_deps(
-      "bindings/js", "name = \"moonrockz/eventing-js-bridge\"\nprivate = true\nversion = \"0.4.0\"\n",
+      "bindings/native",
+      "name = \"moonrockz/eventing-native-bridge\"\nversion = \"0.5.0\"\n",
+      binding_modules=bindings,
+    ),
+    ["bindings/native/moon.mod under bindings/ must set private = true"],
+  )
+  assert_eq(
+    validate_module_deps(
+      "bindings/native",
+      "name = \"moonrockz/eventing-native-bridge\"\nprivate = true\nversion = \"0.5.0\"\nimport {\n  \"moonrockz/eventing-js-bridge@0.5.0\",\n}\n",
+      binding_modules=bindings,
     ),
     [],
   )
   assert_eq(
     validate_module_deps(
-      "pkgs/eventing-jsonl", "name = \"moonrockz/eventing-jsonl\"\nimport {\n  \"moonrockz/eventing-js-bridge@0.4.0\",\n}\n",
+      "pkgs/eventing-jsonl",
+      "name = \"moonrockz/eventing-jsonl\"\nimport {\n  \"moonrockz/eventing-js-bridge@0.5.0\",\n}\n",
+      binding_modules=bindings,
     ),
     [
       "pkgs/eventing-jsonl/moon.mod may not import private bridge moonrockz/eventing-js-bridge",
     ],
+  )
+  assert_eq(
+    validate_module_deps(
+      "pkgs/eventing-postgres",
+      "name = \"moonrockz/eventing-postgres\"\nimport {\n  \"moonrockz/eventing-native-bridge@0.5.0\",\n}\n",
+      binding_modules=bindings,
+    ),
+    [
+      "pkgs/eventing-postgres/moon.mod may not import private bridge moonrockz/eventing-native-bridge",
+    ],
+  )
+  assert_eq(
+    validate_module_deps(
+      "pkgs/eventing-sqlite",
+      "name = \"moonrockz/eventing-sqlite\"\nimport {\n  \"moonrockz/custom-bridge@0.5.0\",\n}\n",
+      binding_modules=bindings,
+    ),
+    [
+      "pkgs/eventing-sqlite/moon.mod may not import private bridge moonrockz/custom-bridge",
+    ],
+  )
+  assert_eq(
+    validate_module_deps(
+      "tests",
+      "name = \"moonrockz/eventing-tests\"\nprivate = true\nimport {\n  \"moonrockz/eventing-native-bridge@0.5.0\",\n}\n",
+      binding_modules=bindings,
+    ),
+    [],
+  )
+  assert_eq(
+    module_name("name = \"moonrockz/eventing-native-bridge\"\nprivate = true\n"),
+    Some("moonrockz/eventing-native-bridge"),
   )
 }

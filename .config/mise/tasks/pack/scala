@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Stage Scala 3 SDK artifacts and verify isolated external consumer builds on JVM, JS, and Native"
+set -euo pipefail
+export PATH="$(mise where http:moonbit)/bin:$PATH"
+exec moonx scripts/toolchain.mbtx scripts/scala.mbtx pack "$@"
