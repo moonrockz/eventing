@@ -188,12 +188,39 @@ jobs:
       - run: mise run test:ts
       - run: mise run pack:ts
 
+  scala:
+    name: Scala 3 SDK (JVM, JS, Native, Docker, pack)
+    runs-on: ubuntu-latest
+    needs: [lint]
+    timeout-minutes: 35
+    env:
+      EVENTING_REQUIRE_DOCKER: 'true'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Cache sbt and Coursier dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/coursier
+            ~/.sbt
+            ~/.ivy2/cache
+          key: scala-deps-${{ runner.os }}-${{ hashFiles('sdks/scala/build.sbt', 'sdks/scala/project/*') }}
+          restore-keys: |
+            scala-deps-${{ runner.os }}-
+      - run: mise run build:scala
+      - run: mise run lint:scala
+      - run: mise run test:scala
+      - run: mise run pack:scala
+
   ci-ok:
     name: ci-ok
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: always()
-    needs: [lint, build, test, windows, test-scripts, test-docker, test-indexeddb-browser, site, ts]
+    needs: [lint, build, test, windows, test-scripts, test-docker, test-indexeddb-browser, site, ts, scala]
     steps:
       - name: Require every job to succeed
         env:

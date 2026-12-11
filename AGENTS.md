@@ -39,10 +39,10 @@ Every non-trivial feature or public API change moves through one closed loop:
 
 ## Toolchain and tasks
 
-- `mise` pins every tool in `.config/mise/config.toml` (MoonBit `1.0.0-rc1+3c0520448`, OpenSpec `2.2.0`, `lefthook`, `yamllint`, `git-cliff`, `node`, `zig`). Run `mise trust` and `mise install` once.
+- `mise` pins every tool in `.config/mise/config.toml` (MoonBit `1.0.0-rc1+3c0520448`, OpenSpec `2.2.0`, `lefthook`, `yamllint`, `git-cliff`, `node`, `bun`, `zig`, `java`, `sbt`). Run `mise trust` and `mise install` once.
 - Keep the MoonBit version and platform URLs in `.config/mise/config.toml` in sync with `tools/moonbit-core-pin.json` and `hustcer/setup-moonbit` in `.github/workflows/*.yml`.
 - Expose automation as executable file tasks under `.config/mise/tasks/` calling MoonBit `.mbtx` scripts under `scripts/` through `moonx scripts/toolchain.mbtx scripts/<name>.mbtx`. Do not add `[tasks]` entries to `.config/mise/config.toml`.
-- `moon.work` lists every workspace member. Libraries go under `pkgs/`; private host bridges go under `bindings/`; acceptance, law, and conformance suites go under `tests/`. The TypeScript/npm SDK workspace lives under `sdks/ts/` and is verified with `mise run build:ts`, `mise run lint:ts`, `mise run test:ts`, and `mise run pack:ts`.
+- `moon.work` lists every workspace member. Libraries go under `pkgs/`; private host bridges go under `bindings/`; acceptance, law, and conformance suites go under `tests/`. The TypeScript/npm SDK workspace lives under `sdks/ts/` (`mise run build:ts`, `mise run lint:ts`, `mise run test:ts`, `mise run pack:ts`), and the cross-compiled Scala 3 SDK workspace (`io.github.moonrockz.eventing`) lives under `sdks/scala/` (`mise run build:scala`, `mise run lint:scala`, `mise run test:scala`, `mise run pack:scala`).
 - Install git hooks with `mise run hooks:install` (`lefthook.yml`). Pre-commit runs `mise run lint:moonbit -- --staged`; pre-push runs `lint`, `validate`, and `test`.
 
 ## Coding standards summary

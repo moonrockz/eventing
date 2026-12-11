@@ -80,7 +80,7 @@ depends on another.
 
 ## Land a change
 
-1. Verify in `Strict` mode (`mise run check`, `mise run test:scripts`, and for TypeScript/bridge changes `mise run build:ts`, `mise run lint:ts`, `mise run test:ts`, `mise run pack:ts`) and run a code review
+1. Verify in `Strict` mode (`mise run check`, `mise run test:scripts`, for TypeScript/bridge changes `mise run build:ts`, `mise run lint:ts`, `mise run test:ts`, `mise run pack:ts`, and for Scala/native-bridge changes `mise run build:scala`, `mise run lint:scala`, `mise run test:scala`, `mise run pack:scala`) and run a code review
    using `.agents/skills/code-review/SKILL.md`.
 2. Ensure all `pkg.generated.mbti` files are up to date and staged, and `mise run format` has been
    run.
