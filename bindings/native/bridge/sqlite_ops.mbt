@@ -72,6 +72,8 @@ fn decode_sqlite_sql_req(
 async fn run_sqlite_inline_projection(
   tx_registry : TxRegistry,
   session_id : UInt64,
+  parent_req_id : UInt64,
+  handle_id : UInt64,
   projection_index : Int32,
   tx : @eventing_sqlite.SqliteTransaction,
   events : ReadOnlyArray[@eventing.StoredEvent[@eventing.Payload]],
@@ -88,6 +90,8 @@ async fn run_sqlite_inline_projection(
     encoded_events.push(@wire.encode_stored_event(ev, out_blobs))
   }
   let invoke_json = @wire.obj([
+    ("parentReqId", @pg_wire.encode_uint64(parent_req_id)),
+    ("handleId", @pg_wire.encode_uint64(handle_id)),
     ("projectionIndex", @wire.encode_int32(projection_index)),
     ("events", Json::array(encoded_events)),
   ]).stringify()
@@ -685,7 +689,8 @@ async fn handle_sqlite_op(
           projs.push(
             @eventing_sqlite.inline_projection((tx, events) => {
               run_sqlite_inline_projection(
-                tx_registry, session_id, proj_idx, tx, events, timeout_ms,
+                tx_registry, session_id, req_id, handle_id, proj_idx, tx, events,
+                timeout_ms,
               )
             }),
           )

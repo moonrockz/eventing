@@ -1322,6 +1322,8 @@ async fn handle_pg_op(
                 encoded_events.push(@wire.encode_stored_event(ev, out_blobs))
               }
               let invoke_json = @wire.obj([
+                ("parentReqId", @pg_wire.encode_uint64(req_id)),
+                ("handleId", @pg_wire.encode_uint64(handle_id)),
                 ("mode", Json::string("inlineProjection")),
                 ("projectionIndex", @wire.encode_int32(proj_idx)),
                 ("projectionName", Json::string(pname.as_string())),
@@ -1598,6 +1600,8 @@ async fn handle_pg_op(
       let store = @eventing_postgres.PgEventStore(pool=managed.pool, config=cfg)
       let result_json = store.with_transaction(tx => {
         let invoke_json = @wire.obj([
+          ("parentReqId", @pg_wire.encode_uint64(req_id)),
+          ("handleId", @pg_wire.encode_uint64(handle_id)),
           ("mode", Json::string("transaction")),
           ("events", Json::array([])),
         ]).stringify()
