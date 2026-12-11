@@ -1,0 +1,1370 @@
+----
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/process",
+  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/core/env",
+}
+----
+
+///|
+/// Build, lint, test, pack, verify, and publish the Scala 3 SDK (`sdks/scala/`)
+/// and its private MoonBit native C-ABI bridge (`bindings/native/`).
+///
+/// Usage:
+///   scala.mbtx build [--native-only] [--zig-glibc-2.28] [--target <os>-<arch>]
+///   scala.mbtx lint
+///   scala.mbtx test
+///   scala.mbtx pack [--out <dir>]
+///   scala.mbtx publish-maven [--dry-run]
+
+///|
+let usage : String = "Usage: scala.mbtx build [--native-only] [--zig-glibc-2.28] [--target <os>-<arch>] | lint | test | pack [--out <dir>] | publish-maven [--dry-run]"
+
+///|
+let vectors_json_path : String = "bindings/js/wire/vectors.json"
+
+///|
+let vectors_mbt_path : String = "bindings/js/wire/vectors_data.mbt"
+
+///|
+let scala_dir : String = "sdks/scala"
+
+///|
+let expected_exports : Array[String] = [
+  "eventing_native_close_session", "eventing_native_event_free", "eventing_native_next_event",
+  "eventing_native_open_session", "eventing_native_submit", "eventing_native_wire_version",
+]
+
+///|
+#derive(Eq, Debug)
+enum HostPlatform {
+  LinuxX64
+  LinuxArm64
+  OsxArm64
+  WindowsX64
+}
+
+///|
+fn HostPlatform::os_arch(self : HostPlatform) -> String {
+  match self {
+    LinuxX64 => "linux-x86_64"
+    LinuxArm64 => "linux-aarch64"
+    OsxArm64 => "osx-aarch64"
+    WindowsX64 => "windows-x86_64"
+  }
+}
+
+///|
+fn HostPlatform::shared_filename(self : HostPlatform) -> String {
+  match self {
+    LinuxX64 | LinuxArm64 => "libeventing_native.so"
+    OsxArm64 => "libeventing_native.dylib"
+    WindowsX64 => "eventing_native.dll"
+  }
+}
+
+///|
+fn HostPlatform::static_filename(self : HostPlatform) -> String {
+  match self {
+    LinuxX64 | LinuxArm64 | OsxArm64 | WindowsX64 => "libeventing_native.a"
+  }
+}
+
+///|
+fn HostPlatform::zig_linux_target(self : HostPlatform) -> String? {
+  match self {
+    LinuxX64 => Some("x86_64-linux-gnu.2.28")
+    LinuxArm64 => Some("aarch64-linux-gnu.2.28")
+    OsxArm64 | WindowsX64 => None
+  }
+}
+
+///|
+fn HostPlatform::parse(raw : String) -> Result[HostPlatform, String] {
+  match raw.trim().to_lower() {
+    "linux-x86_64" | "linux-amd64" => Ok(LinuxX64)
+    "linux-aarch64" | "linux-arm64" => Ok(LinuxArm64)
+    "osx-aarch64" | "osx-arm64" | "macos-arm64" | "darwin-arm64" => Ok(OsxArm64)
+    "windows-x86_64" | "windows-amd64" => Ok(WindowsX64)
+    other =>
+      Err(
+        "Unsupported platform target '\{other}'. Expected linux-x86_64, linux-aarch64, osx-aarch64, or windows-x86_64.",
+      )
+  }
+}
+
+///|
+#derive(Eq, Debug)
+enum ScalaCommand {
+  Build(native_only~ : Bool, zig_glibc_228~ : Bool, target~ : HostPlatform?)
+  Lint
+  Test
+  Pack(out_dir~ : String?)
+  PublishMaven(dry_run~ : Bool)
+}
+
+///|
+fn parse_cli(args : ArrayView[String]) -> Result[ScalaCommand, String] {
+  match args {
+    ["build", .. rest] => {
+      let mut native_only = false
+      let mut zig_glibc_228 = false
+      let mut target : HostPlatform? = None
+      let mut i = 0
+      while i < rest.length() {
+        match rest[i] {
+          "--native-only" => {
+            native_only = true
+            i += 1
+          }
+          "--zig-glibc-2.28" => {
+            zig_glibc_228 = true
+            i += 1
+          }
+          "--target" => {
+            if i + 1 >= rest.length() {
+              return Err("Missing value after --target. \{usage}")
+            }
+            match HostPlatform::parse(rest[i + 1]) {
+              Ok(p) => target = Some(p)
+              Err(msg) => return Err(msg)
+            }
+            i += 2
+          }
+          other => return Err("Unknown build option '\{other}'. \{usage}")
+        }
+      }
+      Ok(Build(native_only~, zig_glibc_228~, target~))
+    }
+    ["lint"] => Ok(Lint)
+    ["test"] => Ok(Test)
+    ["pack"] => Ok(Pack(out_dir=None))
+    ["pack", "--out", dir] => Ok(Pack(out_dir=Some(dir)))
+    ["publish-maven"] => Ok(PublishMaven(dry_run=false))
+    ["publish-maven", "--dry-run"] => Ok(PublishMaven(dry_run=true))
+    _ => Err(usage)
+  }
+}
+
+///|
+fn fail_with(message : String) -> Unit {
+  eprintln("❌ \{message}")
+  @env.exit(1)
+}
+
+///|
+async fn run_checked(
+  cmd : String,
+  args : Array[String],
+  cwd? : String,
+  extra_env? : Map[String, String],
+) -> Unit {
+  let code = match (cwd, extra_env) {
+    (Some(dir), Some(e)) =>
+      @process.run(
+        cmd,
+        args,
+        cwd=dir,
+        extra_env=e,
+        stdout=@stdio.stdout,
+        stderr=@stdio.stderr,
+      )
+    (Some(dir), None) =>
+      @process.run(
+        cmd,
+        args,
+        cwd=dir,
+        stdout=@stdio.stdout,
+        stderr=@stdio.stderr,
+      )
+    (None, Some(e)) =>
+      @process.run(
+        cmd,
+        args,
+        extra_env=e,
+        stdout=@stdio.stdout,
+        stderr=@stdio.stderr,
+      )
+    (None, None) =>
+      @process.run(cmd, args, stdout=@stdio.stdout, stderr=@stdio.stderr)
+  }
+  if code != 0 {
+    let joined = args.join(" ")
+    fail_with("\{cmd} \{joined} exited with code \{code}")
+  }
+}
+
+///|
+async fn collect_checked(
+  cmd : String,
+  args : Array[String],
+  cwd? : String,
+) -> String {
+  let (code, out, err) = match cwd {
+    Some(dir) => @process.collect_output(cmd, args, cwd=dir)
+    None => @process.collect_output(cmd, args)
+  }
+  if code != 0 {
+    fail_with("\{cmd} failed: \{err.text()}\{out.text()}")
+  }
+  out.text()
+}
+
+///|
+async fn detect_host_platform() -> HostPlatform {
+  match @env.get_env_var("OS") {
+    Some(os) if os.to_lower().contains("windows") => return WindowsX64
+    _ => ()
+  }
+  let sys = collect_checked("uname", ["-s"]).trim().to_lower()
+  let mach = collect_checked("uname", ["-m"]).trim().to_lower()
+  let norm_arch = match mach {
+    "x86_64" | "amd64" => "x86_64"
+    "aarch64" | "arm64" => "aarch64"
+    other => other.to_owned()
+  }
+  let key = if sys.contains("linux") {
+    "linux-\{norm_arch}"
+  } else if sys.contains("darwin") {
+    "osx-\{norm_arch}"
+  } else {
+    "\{sys}-\{norm_arch}"
+  }
+  match HostPlatform::parse(key) {
+    Ok(p) => p
+    Err(msg) => {
+      fail_with(msg)
+      LinuxX64
+    }
+  }
+}
+
+///|
+fn parse_mod_version(moon_mod : String) -> String? {
+  for line in moon_mod.split("\n") {
+    if line.has_prefix("version = \"") {
+      let rest = line[11:]
+      if rest.find("\"") is Some(end) {
+        return Some(rest[:end].to_owned())
+      }
+    }
+  }
+  None
+}
+
+///|
+fn parse_version_sbt(content : String) -> String? {
+  let needle = "ThisBuild / version := \""
+  for line in content.split("\n") {
+    let trimmed = line.trim().to_owned()
+    if trimmed.has_prefix(needle) {
+      let rest = trimmed[needle.length():]
+      if rest.find("\"") is Some(end) {
+        return Some(rest[:end].to_owned())
+      }
+    }
+  }
+  None
+}
+
+///|
+fn render_vectors_mbt(vectors_json : String) -> String {
+  let trimmed = vectors_json.trim_end(chars="\n\r").to_owned()
+  let buf = StringBuilder()
+  buf.write_string("///|\n")
+  buf.write_string(
+    "/// Generated from `bindings/js/wire/vectors.json` by `scripts/ts.mbtx sync-vectors`.\n",
+  )
+  buf.write_string("/// Do not edit manually.\n")
+  buf.write_string("pub let golden_vectors_json : String =\n")
+  for line in trimmed.split("\n") {
+    let clean = line.trim_end(chars="\r").to_owned()
+    buf.write_string("  #|")
+    buf.write_string(clean)
+    buf.write_string("\n")
+  }
+  buf.to_string()
+}
+
+///|
+/// Parse defined global symbol names from `nm -g --defined-only` or `nm -gD --defined-only`.
+fn parse_nm_defined_symbols(nm_out : String) -> Array[String] {
+  let syms : Array[String] = []
+  for raw in nm_out.split("\n") {
+    let line = raw.trim(chars=" \t\r").to_owned()
+    if line.is_empty() || line.has_suffix(":") {
+      continue
+    }
+    let parts = line
+      .split(" ")
+      .map(s => s.to_owned())
+      .filter(s => !s.is_empty())
+      .collect()
+    if parts.length() >= 3 {
+      let typ = parts[1]
+      if typ != "U" && typ != "w" && typ != "v" {
+        let mut name = parts[2]
+        if name.find("@") is Some(at) {
+          name = name[:at].to_owned()
+        }
+        if name.has_prefix("_eventing_native_") {
+          name = name[1:].to_owned()
+        }
+        if !syms.contains(name) {
+          syms.push(name)
+        }
+      }
+    }
+  }
+  syms.sort_by((a, b) => a.lexical_compare(b))
+  syms
+}
+
+///|
+fn verify_exact_exports(
+  label : String,
+  nm_out : String,
+) -> Result[Unit, String] {
+  let actual = parse_nm_defined_symbols(nm_out)
+  let expected = expected_exports.copy()
+  expected.sort_by((a, b) => a.lexical_compare(b))
+  if actual != expected {
+    let exp_s = expected.join(", ")
+    let act_s = actual.join(", ")
+    return Err(
+      "\{label} exported symbol mismatch!\n  expected: [\{exp_s}]\n  actual:   [\{act_s}]",
+    )
+  }
+  Ok(())
+}
+
+///|
+fn parse_uint_prefix(s : String) -> Int32? {
+  if s.is_empty() {
+    return None
+  }
+  let mut acc = 0
+  let mut count = 0
+  for ch in s {
+    if ch >= '0' && ch <= '9' {
+      acc = acc * 10 + (ch.to_int() - '0'.to_int())
+      count += 1
+    } else {
+      break
+    }
+  }
+  if count == 0 {
+    None
+  } else {
+    Some(acc)
+  }
+}
+
+///|
+/// Verify every `GLIBC_X.Y` version reference in `objdump -T` output is `<= (max_major, max_minor)`.
+fn verify_glibc_ceiling(
+  objdump_out : String,
+  max_major : Int32,
+  max_minor : Int32,
+) -> Result[Unit, String] {
+  let offending : Array[String] = []
+  for raw in objdump_out.split("\n") {
+    let line = raw.to_owned()
+    let mut start = 0
+    while start < line.length() {
+      match line[start:].find("GLIBC_") {
+        None => break
+        Some(rel) => {
+          let ver_start = start + rel + 6
+          let mut end = ver_start
+          while end < line.length() {
+            let u = line[end]
+            if (u >= '0' && u <= '9') || u == '.' {
+              end += 1
+            } else {
+              break
+            }
+          }
+          let ver = line[ver_start:end].to_owned()
+          let parts = ver.split(".").map(s => s.to_owned()).collect()
+          if parts.length() >= 2 {
+            match (parse_uint_prefix(parts[0]), parse_uint_prefix(parts[1])) {
+              (Some(maj), Some(min)) =>
+                if maj > max_major || (maj == max_major && min > max_minor) {
+                  let tag = "GLIBC_\{ver}"
+                  if !offending.contains(tag) {
+                    offending.push(tag)
+                  }
+                }
+              _ => ()
+            }
+          }
+          start = if end > start { end } else { start + 1 }
+        }
+      }
+    }
+  }
+  if !offending.is_empty() {
+    offending.sort_by((a, b) => a.lexical_compare(b))
+    return Err(
+      "Shared library exceeds GLIBC_\{max_major}.\{max_minor} ceiling: \{offending.join(", ")}",
+    )
+  }
+  Ok(())
+}
+
+///|
+/// Extract XML tag inner text between `<tag>` and `</tag>`.
+fn extract_xml_tag(block : String, tag : String) -> String? {
+  let open = "<\{tag}>"
+  let close = "</\{tag}>"
+  guard block.find(open) is Some(s) else { return None }
+  let body_start = s + open.length()
+  guard block[body_start:].find(close) is Some(rel_end) else { return None }
+  Some(block[body_start:body_start + rel_end].trim().to_owned())
+}
+
+///|
+/// Verify an `eventing-core` Maven POM declares zero third-party runtime dependencies
+/// (only `org.scala-lang:scala3-library_3` is allowed in non-test scopes).
+fn verify_core_pom_zero_deps(pom_xml : String) -> Result[Unit, String] {
+  let mut idx = 0
+  let mut saw_scala_lib = false
+  let forbidden : Array[String] = []
+  while idx < pom_xml.length() {
+    match pom_xml[idx:].find("<dependency>") {
+      None => break
+      Some(rel_start) => {
+        let start = idx + rel_start + 12
+        match pom_xml[start:].find("</dependency>") {
+          None => return Err("Malformed POM XML: unclosed <dependency>")
+          Some(rel_end) => {
+            let block = pom_xml[start:start + rel_end].to_owned()
+            let group = extract_xml_tag(block, "groupId").unwrap_or("")
+            let artifact = extract_xml_tag(block, "artifactId").unwrap_or("")
+            let scope = extract_xml_tag(block, "scope").unwrap_or("compile")
+            if scope != "test" {
+              if group == "org.scala-lang" &&
+                artifact.has_prefix("scala3-library") {
+                saw_scala_lib = true
+              } else {
+                forbidden.push("\{group}:\{artifact} (scope=\{scope})")
+              }
+            }
+            idx = start + rel_end + 13
+          }
+        }
+      }
+    }
+  }
+  if !forbidden.is_empty() {
+    return Err(
+      "eventing-core POM contains forbidden runtime dependencies: \{forbidden.join(", ")}",
+    )
+  }
+  if !saw_scala_lib {
+    return Err(
+      "eventing-core POM did not contain expected org.scala-lang:scala3-library dependency",
+    )
+  }
+  Ok(())
+}
+
+///|
+/// Verify every `io.github.moonrockz.eventing` JAR entry in a classpath came from `expected_root`.
+fn verify_local_classpath_entries(
+  classpath_text : String,
+  expected_root : String,
+  expected_artifacts : Array[String],
+) -> Result[Unit, String] {
+  let matched : Array[String] = []
+  for raw in classpath_text.split("\n") {
+    let line = raw.trim().to_owned()
+    if line.is_empty() {
+      continue
+    }
+    if line.contains("io.github.moonrockz.eventing") ||
+      line.contains("io/github/moonrockz/eventing") {
+      if !line.contains(expected_root) {
+        return Err(
+          "Artifact resolved outside local staging repository '\{expected_root}': \{line}",
+        )
+      }
+      for art in expected_artifacts {
+        if line.contains(art) && !matched.contains(art) {
+          matched.push(art)
+        }
+      }
+    }
+  }
+  let missing : Array[String] = []
+  for art in expected_artifacts {
+    if !matched.contains(art) {
+      missing.push(art)
+    }
+  }
+  if !missing.is_empty() {
+    return Err(
+      "Expected locally staged artifacts missing from resolved classpath: \{missing.join(", ")}",
+    )
+  }
+  Ok(())
+}
+
+///|
+async fn copy_file(src : String, dst : String) -> Unit {
+  let data = @fs.read_file(src).binary()
+  @fs.write_file(dst, data)
+}
+
+///|
+async fn build_native_bridge(
+  platform : HostPlatform,
+  zig_glibc_228 : Bool,
+) -> Unit {
+  let os_arch = platform.os_arch()
+  let tmp = @fs.tmpdir(prefix="eventing-scala-native-build")
+  defer @fs.rmdir(tmp, recursive=true)
+  let pic_target_dir = ".dev/out/native-bridge-pic-\{os_arch}"
+  @fs.mkdir(pic_target_dir, recursive=true, allow_exist=true)
+
+  let shared_dir = "\{scala_dir}/native-libs/shared/\{os_arch}"
+  let static_dir = "\{scala_dir}/native-libs/static/\{os_arch}"
+  @fs.mkdir(shared_dir, recursive=true, allow_exist=true)
+  @fs.mkdir(static_dir, recursive=true, allow_exist=true)
+  let shared_dst = "\{shared_dir}/\{platform.shared_filename()}"
+  let static_dst = "\{static_dir}/\{platform.static_filename()}"
+
+  match platform {
+    WindowsX64 => {
+      println(
+        "🔨 Building bindings/native/bridge for \{os_arch} (Windows)...",
+      )
+      run_checked("moon", [
+        "build", "--target", "native", "--release", "--target-dir", pic_target_dir,
+        "bindings/native/bridge",
+      ])
+      let raw_archive = "\{pic_target_dir}/native/release/build/moonrockz/eventing-native-bridge/bridge/bridge.a"
+      if !@fs.exists(raw_archive) {
+        fail_with("Expected built archive not found at \{raw_archive}")
+      }
+      copy_file(raw_archive, static_dst)
+      println("🔗 Linking Windows shared library \{shared_dst}...")
+      run_checked("clang", [
+        "-shared",
+        "-o",
+        shared_dst,
+        "-Wl,/WHOLEARCHIVE:\{raw_archive}",
+        "-Wl,/DEF:bindings/native/bridge/exports.def",
+        "-lws2_32",
+        "-ladvapi32",
+        "-lbcrypt",
+        "-luserenv",
+        "-lntdll",
+      ])
+    }
+    LinuxX64 | LinuxArm64 => {
+      let bin_dir = "\{tmp}/bin"
+      @fs.mkdir(bin_dir)
+      let real_cc = if zig_glibc_228 {
+        collect_checked("which", ["zig"]).trim().to_owned()
+      } else {
+        collect_checked("which", ["cc"]).trim().to_owned()
+      }
+      let real_ar = collect_checked("which", ["ar"]).trim().to_owned()
+      let zig_target = platform.zig_linux_target().unwrap()
+      let wrapper_body = if zig_glibc_228 {
+        "#!/bin/sh\nexec \"\{real_cc}\" cc -target \{zig_target} -fPIC \"$@\"\n"
+      } else {
+        "#!/bin/sh\nexec \"\{real_cc}\" -fPIC \"$@\"\n"
+      }
+      for name in ["cc", "gcc", "clang"] {
+        @fs.write_file("\{bin_dir}/\{name}", wrapper_body, permission=0o755)
+      }
+      @fs.write_file(
+        "\{bin_dir}/ar",
+        "#!/bin/sh\nexec \"\{real_ar}\" \"$@\"\n",
+        permission=0o755,
+      )
+      let cur_path = @env.get_env_var("PATH").unwrap_or("")
+      let pic_env : Map[String, String] = {
+        "PATH": "\{bin_dir}:\{cur_path}",
+        "CC": "\{bin_dir}/cc",
+      }
+      println(
+        "🔨 Building PIC bindings/native/bridge for \{os_arch} (zig_glibc_228=\{zig_glibc_228})...",
+      )
+      run_checked(
+        "moon",
+        [
+          "build", "--target", "native", "--release", "--target-dir", pic_target_dir,
+          "bindings/native/bridge",
+        ],
+        extra_env=pic_env,
+      )
+      let raw_archive = "\{pic_target_dir}/native/release/build/moonrockz/eventing-native-bridge/bridge/bridge.a"
+      if !@fs.exists(raw_archive) {
+        fail_with("Expected built archive not found at \{raw_archive}")
+      }
+      println("🔗 Linking symbol-filtered shared library \{shared_dst}...")
+      if zig_glibc_228 {
+        run_checked(real_cc, [
+          "cc", "-target", zig_target, "-shared", "-o", shared_dst, "-Wl,--whole-archive",
+          raw_archive, "-Wl,--no-whole-archive", "-Wl,--version-script=bindings/native/bridge/exports.map",
+          "-lm", "-lpthread", "-ldl",
+        ])
+      } else {
+        run_checked(real_cc, [
+          "-shared", "-o", shared_dst, "-Wl,--whole-archive", raw_archive, "-Wl,--no-whole-archive",
+          "-Wl,--version-script=bindings/native/bridge/exports.map", "-lm", "-lpthread",
+          "-ldl",
+        ])
+      }
+      let so_syms = collect_checked("nm", ["-gD", "--defined-only", shared_dst])
+      match verify_exact_exports(shared_dst, so_syms) {
+        Ok(_) => println("✓ \{shared_dst} exports ONLY eventing_native_*")
+        Err(msg) => fail_with(msg)
+      }
+      if zig_glibc_228 {
+        let objdump_out = collect_checked("objdump", ["-T", shared_dst])
+        match verify_glibc_ceiling(objdump_out, 2, 28) {
+          Ok(_) => println("✓ \{shared_dst} glibc ceiling <= 2.28 verified")
+          Err(msg) => fail_with(msg)
+        }
+      }
+      println("📦 Localizing static archive \{static_dst}...")
+      let combined_obj = "\{tmp}/combined.o"
+      let localized_obj = "\{tmp}/localized.o"
+      run_checked("ld", [
+        "-r", "-d", "--whole-archive", raw_archive, "-o", combined_obj,
+      ])
+      run_checked("objcopy", [
+        "--keep-global-symbols=bindings/native/bridge/exports.txt", combined_obj,
+        localized_obj,
+      ])
+      if @fs.exists(static_dst) {
+        @fs.remove(static_dst)
+      }
+      run_checked("ar", ["rcs", static_dst, localized_obj])
+      let a_syms = collect_checked("nm", ["-g", "--defined-only", static_dst])
+      match verify_exact_exports(static_dst, a_syms) {
+        Ok(_) => println("✓ \{static_dst} exports ONLY eventing_native_*")
+        Err(msg) => fail_with(msg)
+      }
+    }
+    OsxArm64 => {
+      let bin_dir = "\{tmp}/bin"
+      @fs.mkdir(bin_dir)
+      let real_cc = collect_checked("which", ["cc"]).trim().to_owned()
+      let real_ar = collect_checked("which", ["ar"]).trim().to_owned()
+      let wrapper_body = "#!/bin/sh\nexec \"\{real_cc}\" -fPIC \"$@\"\n"
+      for name in ["cc", "gcc", "clang"] {
+        @fs.write_file("\{bin_dir}/\{name}", wrapper_body, permission=0o755)
+      }
+      @fs.write_file(
+        "\{bin_dir}/ar",
+        "#!/bin/sh\nexec \"\{real_ar}\" \"$@\"\n",
+        permission=0o755,
+      )
+      let cur_path = @env.get_env_var("PATH").unwrap_or("")
+      let pic_env : Map[String, String] = {
+        "PATH": "\{bin_dir}:\{cur_path}",
+        "CC": "\{bin_dir}/cc",
+      }
+      println("🔨 Building PIC bindings/native/bridge for \{os_arch}...")
+      run_checked(
+        "moon",
+        [
+          "build", "--target", "native", "--release", "--target-dir", pic_target_dir,
+          "bindings/native/bridge",
+        ],
+        extra_env=pic_env,
+      )
+      let raw_archive = "\{pic_target_dir}/native/release/build/moonrockz/eventing-native-bridge/bridge/bridge.a"
+      if !@fs.exists(raw_archive) {
+        fail_with("Expected built archive not found at \{raw_archive}")
+      }
+      println("🔗 Linking symbol-filtered macOS dylib \{shared_dst}...")
+      run_checked(real_cc, [
+        "-dynamiclib",
+        "-o",
+        shared_dst,
+        "-Wl,-force_load,\{raw_archive}",
+        "-Wl,-exported_symbols_list,bindings/native/bridge/exports.macos",
+        "-lm",
+        "-lpthread",
+      ])
+      let dylib_syms = collect_checked("nm", ["-gU", shared_dst])
+      match verify_exact_exports(shared_dst, dylib_syms) {
+        Ok(_) => println("✓ \{shared_dst} exports ONLY eventing_native_*")
+        Err(msg) => fail_with(msg)
+      }
+      println("📦 Localizing macOS static archive \{static_dst}...")
+      let localized_obj = "\{tmp}/localized.o"
+      run_checked("ld", [
+        "-r", "-all_load", raw_archive, "-exported_symbols_list", "bindings/native/bridge/exports.macos",
+        "-o", localized_obj,
+      ])
+      if @fs.exists(static_dst) {
+        @fs.remove(static_dst)
+      }
+      run_checked("ar", ["rcs", static_dst, localized_obj])
+      let a_syms = collect_checked("nm", ["-gU", static_dst])
+      match verify_exact_exports(static_dst, a_syms) {
+        Ok(_) => println("✓ \{static_dst} exports ONLY eventing_native_*")
+        Err(msg) => fail_with(msg)
+      }
+    }
+  }
+}
+
+///|
+async fn cmd_build(
+  native_only : Bool,
+  zig_glibc_228 : Bool,
+  target_opt : HostPlatform?,
+) -> Unit {
+  let platform = match target_opt {
+    Some(p) => p
+    None => detect_host_platform()
+  }
+  if !native_only {
+    println("🔨 Building TypeScript SDK and JS bridge bundles first...")
+    run_checked("moonx", ["scripts/toolchain.mbtx", "scripts/ts.mbtx", "build"])
+  }
+  build_native_bridge(platform, zig_glibc_228)
+  if !native_only {
+    println("📦 Installing local Scala.js Node ESM workspace dependencies...")
+    run_checked(
+      "npm",
+      [
+        "install", "--no-package-lock", "--ignore-scripts", "--no-audit", "--no-fund",
+      ],
+      cwd=scala_dir,
+    )
+    println(
+      "🔧 Compiling all Scala 3 SDK modules across JVM, JS, and Native...",
+    )
+    run_checked("sbt", ["-batch", "compile"], cwd=scala_dir)
+  }
+  println("✅ Scala SDK build complete")
+}
+
+///|
+async fn cmd_lint() -> Unit {
+  println("🔍 Checking golden wire vectors sync...")
+  let raw_json = @fs.read_file(vectors_json_path).text()
+  let expected_mbt = render_vectors_mbt(raw_json)
+  let actual_mbt = @fs.read_file(vectors_mbt_path).text()
+  if actual_mbt != expected_mbt {
+    fail_with(
+      "\{vectors_mbt_path} is out of sync with \{vectors_json_path}. Run: moonx scripts/toolchain.mbtx scripts/ts.mbtx sync-vectors",
+    )
+  }
+
+  let mod_version = match parse_mod_version(@fs.read_file("moon.mod").text()) {
+    Some(v) => v
+    None => {
+      fail_with("root moon.mod has no version line")
+      ""
+    }
+  }
+  let sbt_file_version = match
+    parse_version_sbt(@fs.read_file("\{scala_dir}/version.sbt").text()) {
+    Some(v) => v
+    None => {
+      fail_with("\{scala_dir}/version.sbt has no version assignment")
+      ""
+    }
+  }
+  if sbt_file_version != mod_version {
+    fail_with(
+      "sdks/scala/version.sbt (\{sbt_file_version}) does not match moon.mod (\{mod_version})",
+    )
+  }
+
+  println(
+    "🔍 Running sbt version check, scalafmtCheckAll, -Werror Test/compile, and coreJVM/makePom...",
+  )
+  let sbt_ver_out = collect_checked(
+    "sbt",
+    ["-batch", "-error", "print coreJVM/version"],
+    cwd=scala_dir,
+  )
+  let sbt_resolved = sbt_ver_out
+    .split("\n")
+    .map(s => s.trim().to_owned())
+    .filter(s => !s.is_empty())
+    .collect()
+  let actual_sbt_version = if sbt_resolved.is_empty() {
+    ""
+  } else {
+    sbt_resolved[sbt_resolved.length() - 1]
+  }
+  if actual_sbt_version != mod_version {
+    fail_with(
+      "sbt resolved version '\{actual_sbt_version}' does not match moon.mod '\{mod_version}'",
+    )
+  }
+  println("✓ sbt version (\{actual_sbt_version}) matches moon.mod")
+
+  run_checked(
+    "sbt",
+    ["-batch", "scalafmtCheckAll", "Test/compile", "coreJVM/makePom"],
+    cwd=scala_dir,
+  )
+
+  let pom_path = "\{scala_dir}/modules/core/jvm/target/scala-3.3.9/eventing-core_3-\{mod_version}.pom"
+  if !@fs.exists(pom_path) {
+    fail_with("Expected generated POM not found at \{pom_path}")
+  }
+  match verify_core_pom_zero_deps(@fs.read_file(pom_path).text()) {
+    Ok(_) =>
+      println("✓ eventing-core POM has zero third-party runtime dependencies")
+    Err(msg) => fail_with(msg)
+  }
+
+  let platform = detect_host_platform()
+  let os_arch = platform.os_arch()
+  let shared_lib = "\{scala_dir}/native-libs/shared/\{os_arch}/\{platform.shared_filename()}"
+  let static_lib = "\{scala_dir}/native-libs/static/\{os_arch}/\{platform.static_filename()}"
+  match platform {
+    LinuxX64 | LinuxArm64 => {
+      if !@fs.exists(shared_lib) {
+        fail_with(
+          "Missing staged shared library \{shared_lib}; run `mise run build:scala` first.",
+        )
+      }
+      if !@fs.exists(static_lib) {
+        fail_with(
+          "Missing staged static archive \{static_lib}; run `mise run build:scala` first.",
+        )
+      }
+      let so_syms = collect_checked("nm", ["-gD", "--defined-only", shared_lib])
+      match verify_exact_exports(shared_lib, so_syms) {
+        Ok(_) => println("✓ \{shared_lib} exports ONLY eventing_native_*")
+        Err(msg) => fail_with(msg)
+      }
+      let a_syms = collect_checked("nm", ["-g", "--defined-only", static_lib])
+      match verify_exact_exports(static_lib, a_syms) {
+        Ok(_) => println("✓ \{static_lib} exports ONLY eventing_native_*")
+        Err(msg) => fail_with(msg)
+      }
+    }
+    OsxArm64 => {
+      if !@fs.exists(shared_lib) || !@fs.exists(static_lib) {
+        fail_with(
+          "Missing staged macOS native bridge libraries; run `mise run build:scala` first.",
+        )
+      }
+      let dylib_syms = collect_checked("nm", ["-gU", shared_lib])
+      match verify_exact_exports(shared_lib, dylib_syms) {
+        Ok(_) => println("✓ \{shared_lib} exports ONLY eventing_native_*")
+        Err(msg) => fail_with(msg)
+      }
+      let a_syms = collect_checked("nm", ["-gU", static_lib])
+      match verify_exact_exports(static_lib, a_syms) {
+        Ok(_) => println("✓ \{static_lib} exports ONLY eventing_native_*")
+        Err(msg) => fail_with(msg)
+      }
+    }
+    WindowsX64 =>
+      if !@fs.exists(shared_lib) || !@fs.exists(static_lib) {
+        fail_with(
+          "Missing staged Windows native bridge libraries; run `mise run build:scala` first.",
+        )
+      }
+  }
+  println("✅ Scala SDK lint complete")
+}
+
+///|
+async fn cmd_test() -> Unit {
+  let platform = detect_host_platform()
+  match platform {
+    LinuxX64 | LinuxArm64 => {
+      println("🧪 Running standalone C-host native bridge test suite...")
+      run_checked("moonx", [
+        "scripts/toolchain.mbtx", "bindings/native/bridge/c_tests/run.mbtx",
+      ])
+    }
+    OsxArm64 | WindowsX64 => ()
+  }
+  println("🧪 Running full Scala 3 test suite across JVM, JS, and Native...")
+  run_checked("sbt", ["-batch", "test"], cwd=scala_dir)
+  println("✅ Scala SDK test suite passed")
+}
+
+///|
+async fn cmd_pack(out_dir_opt : String?) -> Unit {
+  let root_cwd = @fs.realpath(".")
+  let version = match parse_mod_version(@fs.read_file("moon.mod").text()) {
+    Some(v) => v
+    None => {
+      fail_with("root moon.mod has no version line")
+      ""
+    }
+  }
+  let out_rel = out_dir_opt.unwrap_or(".dev/out/scala-pack")
+  @fs.mkdir(out_rel, recursive=true, allow_exist=true)
+  let out_abs = @fs.realpath(out_rel)
+  let npm_out = "\{out_abs}/npm"
+  let maven_out = "\{out_abs}/maven"
+  if @fs.exists(maven_out) {
+    @fs.rmdir(maven_out, recursive=true)
+  }
+  @fs.mkdir(npm_out, recursive=true, allow_exist=true)
+  @fs.mkdir(maven_out, recursive=true, allow_exist=true)
+
+  println("📦 Packing @moonrockz/* npm tarballs into \{npm_out}...")
+  run_checked("moonx", [
+    "scripts/toolchain.mbtx", "scripts/ts.mbtx", "pack", "--out", npm_out,
+  ])
+
+  println(
+    "📦 Staging all Scala 3 artifacts into isolated Maven repo \{maven_out}...",
+  )
+  let publish_cmd = "set ThisBuild / publishTo := Some(Resolver.file(\"eventing-stage\", file(\"\{maven_out}\")))"
+  run_checked("sbt", ["-batch", publish_cmd, "publish"], cwd=scala_dir)
+
+  let consumer_dir = @fs.tmpdir(prefix="eventing-scala-pack-consumer")
+  defer @fs.rmdir(consumer_dir, recursive=true)
+  println(
+    "🧪 Creating isolated external consumer sbt project in \{consumer_dir}...",
+  )
+  @fs.mkdir("\{consumer_dir}/project", recursive=true, allow_exist=true)
+  @fs.mkdir(
+    "\{consumer_dir}/jvm/src/main/scala",
+    recursive=true,
+    allow_exist=true,
+  )
+  @fs.mkdir(
+    "\{consumer_dir}/js/src/main/scala",
+    recursive=true,
+    allow_exist=true,
+  )
+  @fs.mkdir(
+    "\{consumer_dir}/native/src/main/scala",
+    recursive=true,
+    allow_exist=true,
+  )
+
+  @fs.write_file(
+    "\{consumer_dir}/project/build.properties",
+    "sbt.version=1.13.2\n",
+  )
+  @fs.write_file(
+    "\{consumer_dir}/project/plugins.sbt",
+    (
+      #|addSbtPlugin("org.scala-js" % "sbt-scalajs" % "1.22.0")
+      #|addSbtPlugin("org.scala-native" % "sbt-scala-native" % "0.5.13")
+      #|
+    ),
+  )
+
+  let nm_root = "\{root_cwd}/sdks/ts/node_modules"
+  let fake_idb_ref = if @fs.exists("\{nm_root}/fake-indexeddb") {
+    "file:\{@fs.realpath("\{nm_root}/fake-indexeddb")}"
+  } else {
+    "6.2.9"
+  }
+  let sqlite_wasm_ref = if @fs.exists("\{nm_root}/@sqlite.org/sqlite-wasm") {
+    "file:\{@fs.realpath("\{nm_root}/@sqlite.org/sqlite-wasm")}"
+  } else {
+    "3.54.1-build1"
+  }
+  let pkg_json = "{\n" +
+    "  \"name\": \"eventing-scala-pack-consumer\",\n" +
+    "  \"private\": true,\n" +
+    "  \"type\": \"module\",\n" +
+    "  \"dependencies\": {\n" +
+    "    \"@moonrockz/eventing\": \"file:\{npm_out}/moonrockz-eventing-\{version}.tgz\",\n" +
+    "    \"@moonrockz/eventing-indexeddb\": \"file:\{npm_out}/moonrockz-eventing-indexeddb-\{version}.tgz\",\n" +
+    "    \"@moonrockz/eventing-jsonl\": \"file:\{npm_out}/moonrockz-eventing-jsonl-\{version}.tgz\",\n" +
+    "    \"@moonrockz/eventing-sqlite\": \"file:\{npm_out}/moonrockz-eventing-sqlite-\{version}.tgz\",\n" +
+    "    \"fake-indexeddb\": \"\{fake_idb_ref}\",\n" +
+    "    \"@sqlite.org/sqlite-wasm\": \"\{sqlite_wasm_ref}\"\n" +
+    "  }\n" +
+    "}\n"
+  @fs.write_file("\{consumer_dir}/package.json", pkg_json)
+  run_checked(
+    "npm",
+    ["install", "--no-audit", "--no-fund", "--ignore-scripts"],
+    cwd=consumer_dir,
+  )
+
+  let build_sbt = "import org.scalajs.linker.interface.ModuleKind\n" +
+    "import java.util.zip.ZipFile\n\n" +
+    "ThisBuild / scalaVersion := \"3.3.9\"\n" +
+    "ThisBuild / resolvers := Seq(MavenRepository(\"eventing-local-stage\", file(\"\{maven_out}\").toURI.toString)) ++ (ThisBuild / resolvers).value\n\n" +
+    "val eventingOrg = \"io.github.moonrockz.eventing\"\n" +
+    "val eventingVer = \"\{version}\"\n\n" +
+    "lazy val consumerJVM = project.in(file(\"jvm\")).settings(\n" +
+    "  libraryDependencies ++= Seq(\n" +
+    "    eventingOrg %% \"eventing-core\" % eventingVer,\n" +
+    "    eventingOrg %% \"eventing-testing\" % eventingVer,\n" +
+    "    eventingOrg %% \"eventing-jsonl\" % eventingVer,\n" +
+    "    eventingOrg %% \"eventing-sqlite\" % eventingVer,\n" +
+    "    eventingOrg %% \"eventing-postgres\" % eventingVer\n" +
+    "  ),\n" +
+    "  Compile / run / fork := true,\n" +
+    "  Compile / run / javaOptions += \"--enable-native-access=ALL-UNNAMED\"\n" +
+    ")\n\n" +
+    "lazy val consumerJS = project.in(file(\"js\")).enablePlugins(ScalaJSPlugin).settings(\n" +
+    "  scalaJSUseMainModuleInitializer := true,\n" +
+    "  scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.ESModule)),\n" +
+    "  libraryDependencies ++= Seq(\n" +
+    "    eventingOrg %%% \"eventing-core\" % eventingVer,\n" +
+    "    eventingOrg %%% \"eventing-testing\" % eventingVer,\n" +
+    "    eventingOrg %%% \"eventing-indexeddb\" % eventingVer,\n" +
+    "    eventingOrg %%% \"eventing-jsonl\" % eventingVer,\n" +
+    "    eventingOrg %%% \"eventing-sqlite\" % eventingVer\n" +
+    "  )\n" +
+    ")\n\n" +
+    "val extractNativeBridge = taskKey[File](\"Extract libeventing_native.a from eventing-native-runtime JAR\")\n\n" +
+    "lazy val consumerNative = project.in(file(\"native\")).enablePlugins(ScalaNativePlugin).settings(\n" +
+    "  libraryDependencies ++= Seq(\n" +
+    "    eventingOrg %%% \"eventing-core\" % eventingVer,\n" +
+    "    eventingOrg %%% \"eventing-testing\" % eventingVer,\n" +
+    "    eventingOrg %%% \"eventing-jsonl\" % eventingVer,\n" +
+    "    eventingOrg %%% \"eventing-sqlite\" % eventingVer,\n" +
+    "    eventingOrg %%% \"eventing-postgres\" % eventingVer\n" +
+    "  ),\n" +
+    "  extractNativeBridge := {\n" +
+    "    val os = System.getProperty(\"os.name\", \"\").toLowerCase(java.util.Locale.ROOT)\n" +
+    "    val arch = System.getProperty(\"os.arch\", \"\").toLowerCase(java.util.Locale.ROOT) match {\n" +
+    "      case \"amd64\" | \"x86_64\" => \"x86_64\"; case \"aarch64\" | \"arm64\" => \"aarch64\"; case o => o\n" +
+    "    }\n" +
+    "    val osArch = if (os.contains(\"linux\")) s\"linux-$arch\" else if (os.contains(\"mac\")) s\"osx-$arch\" else s\"windows-$arch\"\n" +
+    "    val entryPath = s\"META-INF/native/static/$osArch/libeventing_native.a\"\n" +
+    "    val outDir = target.value / \"eventing-native-static\" / osArch\n" +
+    "    IO.createDirectory(outDir)\n" +
+    "    val outFile = outDir / \"libeventing_native.a\"\n" +
+    "    val rtJar = (Compile / fullClasspath).value.map(_.data).find(_.getName.contains(\"eventing-native-runtime\"))\n" +
+    "      .getOrElse(sys.error(\"eventing-native-runtime JAR not found on classpath\"))\n" +
+    "    val zf = new ZipFile(rtJar)\n" +
+    "    try {\n" +
+    "      val entry = Option(zf.getEntry(entryPath)).getOrElse(sys.error(s\"Missing $entryPath in $rtJar\"))\n" +
+    "      val in = zf.getInputStream(entry)\n" +
+    "      try IO.transfer(in, outFile) finally in.close()\n" +
+    "    } finally zf.close()\n" +
+    "    outDir\n" +
+    "  },\n" +
+    "  nativeConfig := {\n" +
+    "    val libDir = extractNativeBridge.value\n" +
+    "    val os = System.getProperty(\"os.name\", \"\").toLowerCase(java.util.Locale.ROOT)\n" +
+    "    val sysLibs = if (os.contains(\"linux\")) Seq(\"-lm\", \"-lpthread\", \"-ldl\") else if (os.contains(\"mac\")) Seq(\"-lm\", \"-lpthread\") else Seq.empty\n" +
+    "    nativeConfig.value.withMultithreading(true).withLinkingOptions(\n" +
+    "      nativeConfig.value.linkingOptions ++ Seq(s\"-L${libDir.getAbsolutePath}\") ++ sysLibs\n" +
+    "    )\n" +
+    "  }\n" +
+    ")\n\n" +
+    "val dumpResolved = taskKey[Unit](\"Print resolved classpath jars\")\n" +
+    "dumpResolved := {\n" +
+    "  val jars = (consumerJVM / Compile / fullClasspath).value ++ (consumerJS / Compile / fullClasspath).value ++ (consumerNative / Compile / fullClasspath).value\n" +
+    "  jars.map(_.data.getAbsolutePath).distinct.foreach(println)\n" +
+    "}\n"
+  @fs.write_file("\{consumer_dir}/build.sbt", build_sbt)
+
+  let jvm_main =
+    #|import io.github.moonrockz.eventing.*
+    #|import io.github.moonrockz.eventing.jsonl.*
+    #|import io.github.moonrockz.eventing.sqlite.*
+    #|import java.nio.file.Files
+    #|import scala.concurrent.Await
+    #|import scala.concurrent.ExecutionContext.Implicits.global
+    #|import scala.concurrent.duration.*
+    #|
+    #|object Main:
+    #|  def main(args: Array[String]): Unit =
+    #|    val ts = Timestamp(1700000000000L).toOption.get
+    #|    val sid = StreamId("pack-jvm-1").toOption.get
+    #|    val ev = ProposedEvent(EventId("e1").toOption.get, EventType("PackCreated").toOption.get, Payload.Json(JsonValue.obj("ok" -> JsonValue.Bool(true))))
+    #|    val mem = InMemoryEventStore(Clock.fixed(ts))
+    #|    assert(Await.result(mem.append(sid, ExpectedVersion.NoStream, Vector(ev)), 10.seconds).isRight)
+    #|    val db = Await.result(SqliteDatabase.open(SqliteConfig.inMemory(clock = Clock.fixed(ts))), 10.seconds).toOption.get
+    #|    try assert(Await.result(db.eventStore.append(sid, ExpectedVersion.NoStream, Vector(ev)), 10.seconds).isRight)
+    #|    finally Await.result(db.close(), 10.seconds)
+    #|    val tmp = Files.createTempDirectory("scala-pack-jsonl")
+    #|    val jsonl = Await.result(JsonlStore.open(JsonlConfig.directory(JsonlRootDir(tmp.toString).toOption.get, clock = Clock.fixed(ts))), 10.seconds).toOption.get
+    #|    try assert(Await.result(jsonl.eventStore.append(sid, ExpectedVersion.NoStream, Vector(ev)), 10.seconds).isRight)
+    #|    finally Await.result(jsonl.close(), 10.seconds)
+    #|    println("consumerJVM smoke passed")
+    #|
+  @fs.write_file("\{consumer_dir}/jvm/src/main/scala/Main.scala", jvm_main)
+
+  let js_main =
+    #|import io.github.moonrockz.eventing.*
+    #|import io.github.moonrockz.eventing.indexeddb.*
+    #|import io.github.moonrockz.eventing.sqlite.*
+    #|import scala.concurrent.ExecutionContext.Implicits.global
+    #|import scala.scalajs.js
+    #|import scala.scalajs.js.annotation.JSImport
+    #|
+    #|@js.native
+    #|@JSImport("fake-indexeddb", JSImport.Namespace)
+    #|object FakeIdbMod extends js.Object:
+    #|  val IDBFactory: js.Dynamic = js.native
+    #|  val IDBKeyRange: js.Dynamic = js.native
+    #|
+    #|object Main:
+    #|  def main(args: Array[String]): Unit =
+    #|    val ts = Timestamp(1700000000000L).toOption.get
+    #|    val sid = StreamId("pack-js-1").toOption.get
+    #|    val ev = ProposedEvent(EventId("e1").toOption.get, EventType("PackCreated").toOption.get, Payload.Json(JsonValue.obj("ok" -> JsonValue.Bool(true))))
+    #|    val env = IdbEnvironment.custom(js.Dynamic.newInstance(FakeIdbMod.IDBFactory)(), FakeIdbMod.IDBKeyRange)
+    #|    val cfg = IndexedDbConfig(IndexedDbName("pack-js-db").toOption.get, clock = Clock.fixed(ts)).toOption.get
+    #|    val fut = for
+    #|      memRes <- InMemoryEventStore(Clock.fixed(ts)).append(sid, ExpectedVersion.NoStream, Vector(ev))
+    #|      _ = assert(memRes.isRight)
+    #|      idbRes <- IndexedDbStore.open(cfg, env = env)
+    #|      idb = idbRes.toOption.get
+    #|      idbApp <- idb.eventStore.append(sid, ExpectedVersion.NoStream, Vector(ev))
+    #|      _ = assert(idbApp.isRight)
+    #|      _ = idb.close()
+    #|      dbRes <- SqliteDatabase.open(SqliteConfig.inMemory(clock = Clock.fixed(ts)))
+    #|      db = dbRes.toOption.get
+    #|      dbApp <- db.eventStore.append(sid, ExpectedVersion.NoStream, Vector(ev))
+    #|      _ = assert(dbApp.isRight)
+    #|      _ <- db.close()
+    #|    yield println("consumerJS smoke passed")
+    #|    fut.failed.foreach { err => err.printStackTrace(); js.Dynamic.global.process.exit(1) }
+    #|
+  @fs.write_file("\{consumer_dir}/js/src/main/scala/Main.scala", js_main)
+
+  let native_main =
+    #|import io.github.moonrockz.eventing.*
+    #|import io.github.moonrockz.eventing.sqlite.*
+    #|import scala.concurrent.Await
+    #|import scala.concurrent.ExecutionContext.Implicits.global
+    #|import scala.concurrent.duration.*
+    #|
+    #|object Main:
+    #|  def main(args: Array[String]): Unit =
+    #|    val ts = Timestamp(1700000000000L).toOption.get
+    #|    val sid = StreamId("pack-native-1").toOption.get
+    #|    val ev = ProposedEvent(EventId("e1").toOption.get, EventType("PackCreated").toOption.get, Payload.Json(JsonValue.obj("ok" -> JsonValue.Bool(true))))
+    #|    val mem = InMemoryEventStore(Clock.fixed(ts))
+    #|    assert(Await.result(mem.append(sid, ExpectedVersion.NoStream, Vector(ev)), 10.seconds).isRight)
+    #|    val db = Await.result(SqliteDatabase.open(SqliteConfig.inMemory(clock = Clock.fixed(ts))), 10.seconds).toOption.get
+    #|    try assert(Await.result(db.eventStore.append(sid, ExpectedVersion.NoStream, Vector(ev)), 10.seconds).isRight)
+    #|    finally Await.result(db.close(), 10.seconds)
+    #|    println("consumerNative smoke passed")
+    #|
+  @fs.write_file(
+    "\{consumer_dir}/native/src/main/scala/Main.scala",
+    native_main,
+  )
+
+  println(
+    "🔍 Verifying strictly local resolution of all io.github.moonrockz.eventing artifacts...",
+  )
+  let resolved_out = collect_checked(
+    "sbt",
+    ["-batch", "-error", "dumpResolved"],
+    cwd=consumer_dir,
+  )
+  match
+    verify_local_classpath_entries(resolved_out, maven_out, [
+      "eventing-core_3", "eventing-testing_3", "eventing-native-runtime_3", "eventing-jsonl_3",
+      "eventing-sqlite_3", "eventing-postgres_3", "eventing-indexeddb_sjs1_3", "eventing-native-runtime_native0.5_3",
+    ]) {
+    Ok(_) =>
+      println(
+        "✓ All io.github.moonrockz.eventing artifacts resolved strictly from \{maven_out}",
+      )
+    Err(msg) => fail_with(msg)
+  }
+
+  println(
+    "🚀 Running isolated external consumer across JVM, Scala.js, and Scala Native...",
+  )
+  run_checked(
+    "sbt",
+    ["-batch", "consumerJVM/run", "consumerJS/run", "consumerNative/run"],
+    cwd=consumer_dir,
+  )
+  println(
+    "✅ Packed and verified all Scala 3 SDK artifacts across JVM, JS, and Native in \{out_abs}",
+  )
+}
+
+///|
+async fn cmd_publish_maven(dry_run : Bool) -> Unit {
+  let version = match parse_mod_version(@fs.read_file("moon.mod").text()) {
+    Some(v) => v
+    None => {
+      fail_with("root moon.mod has no version line")
+      ""
+    }
+  }
+  if version == "0.0.0" {
+    fail_with("Refusing to publish 0.0.0 to Maven Central.")
+  }
+  let pgp_secret = @env.get_env_var("PGP_SECRET").unwrap_or("")
+  let pgp_passphrase = @env.get_env_var("PGP_PASSPHRASE").unwrap_or("")
+  if pgp_secret.is_empty() || pgp_passphrase.is_empty() {
+    fail_with(
+      "PGP_SECRET and PGP_PASSPHRASE are required for Maven Central signing.",
+    )
+  }
+  if !dry_run {
+    let user = @env.get_env_var("SONATYPE_USERNAME").unwrap_or("")
+    let pass = @env.get_env_var("SONATYPE_PASSWORD").unwrap_or("")
+    if user.is_empty() || pass.is_empty() {
+      fail_with(
+        "SONATYPE_USERNAME and SONATYPE_PASSWORD are required for Maven Central release.",
+      )
+    }
+  }
+  let gnupg_home = @fs.tmpdir(prefix="eventing-gnupg")
+  defer @fs.rmdir(gnupg_home, recursive=true)
+  run_checked("chmod", ["700", gnupg_home])
+  let key_file = "\{gnupg_home}/secret.asc"
+  @fs.write_file(key_file, pgp_secret, permission=0o600)
+  let gpg_env : Map[String, String] = { "GNUPGHOME": gnupg_home }
+  println("🔐 Importing PGP signing key into temporary GNUPGHOME...")
+  run_checked(
+    "gpg",
+    ["--batch", "--yes", "--import", key_file],
+    extra_env=gpg_env,
+  )
+  @fs.remove(key_file)
+
+  let sbt_args = if dry_run {
+    ["-batch", "publishSigned"]
+  } else {
+    ["-batch", "publishSigned; sonaRelease"]
+  }
+  println("🚀 Running sbt \{sbt_args.join(" ")} (dry_run=\{dry_run})...")
+  run_checked("sbt", sbt_args, cwd=scala_dir, extra_env=gpg_env)
+  println("✅ Maven Central publish step complete (dry_run=\{dry_run})")
+}
+
+///|
+async fn main {
+  match parse_cli(@env.args()[1:]) {
+    Ok(Build(native_only~, zig_glibc_228~, target~)) =>
+      cmd_build(native_only, zig_glibc_228, target)
+    Ok(Lint) => cmd_lint()
+    Ok(Test) => cmd_test()
+    Ok(Pack(out_dir~)) => cmd_pack(out_dir)
+    Ok(PublishMaven(dry_run~)) => cmd_publish_maven(dry_run)
+    Err(msg) => fail_with(msg)
+  }
+}
+
+///|
+test "parse_cli handles all valid and invalid commands" {
+  assert_eq(
+    parse_cli(["build"]),
+    Ok(Build(native_only=false, zig_glibc_228=false, target=None)),
+  )
+  assert_eq(
+    parse_cli([
+      "build", "--native-only", "--zig-glibc-2.28", "--target", "linux-aarch64",
+    ]),
+    Ok(Build(native_only=true, zig_glibc_228=true, target=Some(LinuxArm64))),
+  )
+  assert_eq(parse_cli(["lint"]), Ok(Lint))
+  assert_eq(parse_cli(["test"]), Ok(Test))
+  assert_eq(
+    parse_cli(["pack", "--out", "/tmp/x"]),
+    Ok(Pack(out_dir=Some("/tmp/x"))),
+  )
+  assert_eq(
+    parse_cli(["publish-maven", "--dry-run"]),
+    Ok(PublishMaven(dry_run=true)),
+  )
+  assert_true(parse_cli(["unknown"]) is Err(_))
+  assert_true(parse_cli(["build", "--target"]) is Err(_))
+}
+
+///|
+test "HostPlatform maps os-arch, filenames, and zig targets" {
+  assert_eq(HostPlatform::parse("linux-x86_64"), Ok(LinuxX64))
+  assert_eq(LinuxX64.shared_filename(), "libeventing_native.so")
+  assert_eq(LinuxX64.zig_linux_target(), Some("x86_64-linux-gnu.2.28"))
+  assert_eq(OsxArm64.shared_filename(), "libeventing_native.dylib")
+  assert_eq(WindowsX64.shared_filename(), "eventing_native.dll")
+  assert_true(HostPlatform::parse("solaris-sparc") is Err(_))
+}
+
+///|
+test "verify_exact_exports accepts exact 6 eventing_native_* symbols and rejects leaks" {
+  let clean =
+    #|0000000000010000 T eventing_native_close_session
+    #|0000000000010010 T eventing_native_event_free
+    #|0000000000010020 T eventing_native_next_event
+    #|0000000000010030 T eventing_native_open_session
+    #|0000000000010040 T eventing_native_submit
+    #|0000000000010050 T eventing_native_wire_version
+  assert_eq(verify_exact_exports("lib.so", clean), Ok(()))
+
+  let leaked = clean + "\n0000000000010060 T sqlite3_open\n"
+  assert_true(verify_exact_exports("lib.so", leaked) is Err(_))
+}
+
+///|
+test "verify_glibc_ceiling enforces GLIBC_2.28 maximum" {
+  let ok_dump = "0000000000000000 DF *UND* 0000000000000000 (GLIBC_2.2.5) malloc\n0000000000000000 DF *UND* 0000000000000000 (GLIBC_2.28) fcntl64\n"
+  assert_eq(verify_glibc_ceiling(ok_dump, 2, 28), Ok(()))
+
+  let too_new = ok_dump +
+    "0000000000000000 DF *UND* 0000000000000000 (GLIBC_2.34) pthread_create\n"
+  assert_true(verify_glibc_ceiling(too_new, 2, 28) is Err(_))
+}
+
+///|
+test "verify_core_pom_zero_deps allows scala3-library and rejects third-party compile deps" {
+  let clean_pom =
+    #|<project>
+    #|  <dependencies>
+    #|    <dependency>
+    #|      <groupId>org.scala-lang</groupId>
+    #|      <artifactId>scala3-library_3</artifactId>
+    #|      <version>3.3.9</version>
+    #|    </dependency>
+    #|    <dependency>
+    #|      <groupId>org.scalameta</groupId>
+    #|      <artifactId>munit_3</artifactId>
+    #|      <version>1.3.6</version>
+    #|      <scope>test</scope>
+    #|    </dependency>
+    #|  </dependencies>
+    #|</project>
+  assert_eq(verify_core_pom_zero_deps(clean_pom), Ok(()))
+
+  let bad_pom =
+    #|<project>
+    #|  <dependencies>
+    #|    <dependency>
+    #|      <groupId>org.scala-lang</groupId>
+    #|      <artifactId>scala3-library_3</artifactId>
+    #|      <version>3.3.9</version>
+    #|    </dependency>
+    #|    <dependency>
+    #|      <groupId>io.circe</groupId>
+    #|      <artifactId>circe-core_3</artifactId>
+    #|      <version>0.14.10</version>
+    #|    </dependency>
+    #|  </dependencies>
+    #|</project>
+  assert_true(verify_core_pom_zero_deps(bad_pom) is Err(_))
+}
+
+///|
+test "verify_local_classpath_entries requires local staging paths" {
+  let cp = "/tmp/stage/io/github/moonrockz/eventing/eventing-core_3/0.5.0/eventing-core_3-0.5.0.jar\n/home/u/.cache/coursier/scala3-library.jar\n"
+  assert_eq(
+    verify_local_classpath_entries(cp, "/tmp/stage", ["eventing-core_3"]),
+    Ok(()),
+  )
+  let remote_cp = "/home/u/.cache/coursier/io/github/moonrockz/eventing/eventing-core_3/0.5.0/eventing-core_3-0.5.0.jar\n"
+  assert_true(
+    verify_local_classpath_entries(remote_cp, "/tmp/stage", ["eventing-core_3"])
+    is Err(_),
+  )
+}

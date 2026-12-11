@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Sign and publish Scala 3 SDK artifacts to Maven Central via Sonatype Central Portal (CI only)"
+set -euo pipefail
+export PATH="$(mise where http:moonbit)/bin:$PATH"
+exec moonx scripts/toolchain.mbtx scripts/scala.mbtx publish-maven "$@"

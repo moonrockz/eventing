@@ -31,6 +31,7 @@ ThisBuild / crossScalaVersions := Seq(Scala3Version)
 ThisBuild / versionScheme := Some("early-semver")
 ThisBuild / publishTo := localStaging.value
 ThisBuild / dynverSonatypeSnapshots := false
+Global / concurrentRestrictions += Tags.limit(Tags.Test, 2)
 
 val commonScalacOptions = Seq(
   "-encoding",
