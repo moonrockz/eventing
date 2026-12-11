@@ -790,19 +790,12 @@ async fn cmd_lint() -> Unit {
   )
   let sbt_ver_out = collect_checked(
     "sbt",
-    ["-batch", "-error", "print coreJVM/version"],
+    [
+      "-batch", "-Dsbt.color=false", "-Dsbt.supershell=false", "-error", "print coreJVM/version",
+    ],
     cwd=scala_dir,
   )
-  let sbt_resolved = sbt_ver_out
-    .split("\n")
-    .map(s => s.trim().to_owned())
-    .filter(s => !s.is_empty())
-    .collect()
-  let actual_sbt_version = if sbt_resolved.is_empty() {
-    ""
-  } else {
-    sbt_resolved[sbt_resolved.length() - 1]
-  }
+  let actual_sbt_version = parse_sbt_printed_version(sbt_ver_out)
   if actual_sbt_version != mod_version {
     fail_with(
       "sbt resolved version '\{actual_sbt_version}' does not match moon.mod '\{mod_version}'",
@@ -1210,8 +1203,32 @@ fn is_armored_pgp_key(secret : String) -> Bool {
 }
 
 ///|
+fn strip_ansi_escapes(s : String) -> String {
+  let buf = StringBuilder()
+  let n = s.length()
+  let mut i = 0
+  while i < n {
+    let ch = s[i]
+    if ch == '\u001b' && i + 1 < n && s[i + 1] == '[' {
+      i += 2
+      while i < n {
+        let c = s[i].to_int()
+        i += 1
+        if c >= 0x40 && c <= 0x7e {
+          break
+        }
+      }
+    } else {
+      buf.write_char(ch.to_int().unsafe_to_char())
+      i += 1
+    }
+  }
+  buf.to_string()
+}
+
+///|
 fn parse_sbt_printed_version(out : String) -> String {
-  let lines = out
+  let lines = strip_ansi_escapes(out)
     .split("\n")
     .map(s => s.trim().to_owned())
     .filter(s => !s.is_empty())
@@ -1250,7 +1267,9 @@ async fn cmd_publish_maven(dry_run : Bool) -> Unit {
   }
   let sbt_ver_out = collect_checked(
     "sbt",
-    ["-batch", "-error", "print coreJVM/version"],
+    [
+      "-batch", "-Dsbt.color=false", "-Dsbt.supershell=false", "-error", "print coreJVM/version",
+    ],
     cwd=scala_dir,
   )
   let actual_sbt_version = parse_sbt_printed_version(sbt_ver_out)
@@ -1466,5 +1485,6 @@ test "is_armored_pgp_key and parse_sbt_printed_version handle both key encodings
   )
   assert_false(is_armored_pgp_key("LS0tLS1CRUdJTiBQR1A="))
   assert_eq(parse_sbt_printed_version("[warn] something\n0.5.0\n"), "0.5.0")
+  assert_eq(parse_sbt_printed_version("0.5.0\n\u001b[0J"), "0.5.0")
   assert_eq(parse_sbt_printed_version(""), "")
 }

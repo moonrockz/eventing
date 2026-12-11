@@ -10,24 +10,45 @@ enum JsonParseError derives CanEqual:
   case TrailingContent(position: Int)
   case NonFiniteNumber(value: Double)
 
-enum JsonValue derives CanEqual:
-  case Null
-  case Bool(value: Boolean)
-  case Num(value: Double, repr: Option[String] = None)
-  case Str(value: String)
-  case Arr(values: Vector[JsonValue])
-  case Obj(fields: Vector[(String, JsonValue)])
+sealed trait JsonValue derives CanEqual
 
 object JsonValue:
+  case object Null extends JsonValue
+  final case class Bool(value: Boolean) extends JsonValue
+  final class Num private[eventing] (val value: Double, val repr: Option[String]) extends JsonValue:
+    override def equals(that: Any): Boolean = that match
+      case other: Num =>
+        java.lang.Double.doubleToLongBits(value) == java.lang.Double.doubleToLongBits(
+          other.value
+        ) && repr == other.repr
+      case _ => false
+
+    override def hashCode(): Int =
+      val bits = java.lang.Double.doubleToLongBits(value)
+      31 * (bits ^ (bits >>> 32)).toInt + repr.hashCode
+
+    override def toString: String = s"Num($value, $repr)"
+
+  object Num:
+    private[eventing] def apply(value: Double, repr: Option[String] = None): Num =
+      new Num(value, repr)
+
+    def unapply(n: Num): Some[(Double, Option[String])] =
+      Some((n.value, n.repr))
+
+  final case class Str(value: String) extends JsonValue
+  final case class Arr(values: Vector[JsonValue]) extends JsonValue
+  final case class Obj(fields: Vector[(String, JsonValue)]) extends JsonValue
+
   def number(value: Double): Either[JsonParseError, JsonValue] =
     if value.isNaN || value.isInfinite then Left(JsonParseError.NonFiniteNumber(value))
-    else Right(JsonValue.Num(value, None))
+    else Right(new JsonValue.Num(value, None))
 
   def fromLong(value: Long): JsonValue =
-    JsonValue.Num(value.toDouble, Some(value.toString))
+    new JsonValue.Num(value.toDouble, Some(value.toString))
 
   def fromInt(value: Int): JsonValue =
-    JsonValue.Num(value.toDouble, Some(value.toString))
+    new JsonValue.Num(value.toDouble, Some(value.toString))
 
   def obj(fields: (String, JsonValue)*): JsonValue =
     JsonValue.Obj(fields.toVector)

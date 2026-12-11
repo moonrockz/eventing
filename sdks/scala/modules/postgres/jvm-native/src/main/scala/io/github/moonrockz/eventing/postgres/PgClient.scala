@@ -1071,8 +1071,10 @@ final class GapAwareCatchUp[E](
               }
           }
       }
-      res.onComplete(_ => inProgress.set(false))
-      res
+      res.transform { tried =>
+        inProgress.set(false)
+        tried
+      }
 
   def catchUpAll()(using ExecutionContext): Future[Either[EventStoreError, GapCatchUpSummary]] =
     def loop(total: Int): Future[Either[EventStoreError, GapCatchUpSummary]] =
@@ -1081,8 +1083,7 @@ final class GapAwareCatchUp[E](
         case Right(summary) =>
           val nextTotal = total + summary.eventsProcessed
           summary.status match
-            case CatchUpStatus.Delivered | _: CatchUpStatus.AdvancedPastPermanentGap
-                if summary.eventsProcessed > 0 =>
+            case CatchUpStatus.Delivered | _: CatchUpStatus.AdvancedPastPermanentGap =>
               loop(nextTotal)
             case _ =>
               Future.successful(Right(summary.copy(eventsProcessed = nextTotal)))
