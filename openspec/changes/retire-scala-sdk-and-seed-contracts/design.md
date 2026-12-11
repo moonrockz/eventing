@@ -63,7 +63,7 @@ flowchart LR
 
 ### CTR-4. Four-target MoonBit verification of `contracts/core/v1/primitives.json` (`Call`)
 
-**Choice:** Export the primitive boundary test cases from `sdks/scala/modules/conformance/.../PrimitiveParityVectors.scala` into `contracts/core/v1/primitives.json` (recording exact `kind`, `input`, and expected `valid` boolean for every case across all 15 primitives), generate/embed a synced MoonBit constant or test vector table verified in `tests/core-laws/` across all four targets (`wasm`, `wasm-gc`, `js`, `native`), and verify in `scripts/validate-contracts.mbtx` that the embedded MoonBit test data stays byte-for-byte synced with `contracts/core/v1/primitives.json`.
+**Choice:** Export the primitive boundary test cases from `sdks/scala/modules/conformance/.../PrimitiveParityVectors.scala` into `contracts/core/v1/primitives.json` (recording exact `name`, `input`, and externally tagged `{"ok": ...}` / `{"err": ...}` outcomes across all 15 primitives), generate/embed a synced MoonBit test vector file verified in `tests/core-laws/` across all four targets (`wasm`, `wasm-gc`, `js`, `native`), and verify in `scripts/validate-contracts.mbtx` that the embedded MoonBit test data stays byte-for-byte synced with `contracts/core/v1/primitives.json`.
 
 **Rationale:** `tests/core-laws/` runs on all four targets including `wasm` and `wasm-gc` where filesystem reads are unavailable. Embedding the JSON string (using the exact same sync pattern as `bindings/js/wire/vectors_data.mbt`) guarantees `contracts/core/v1/primitives.json` is continuously proven against `pkgs/eventing/` on all four targets with zero drift.
 
@@ -83,7 +83,7 @@ flowchart LR
 
 - **Risk: `contracts/wire/v1/vectors.json` or `contracts/core/v1/primitives.json` drifts from MoonBit tests** → Mitigation: `scripts/validate-contracts.mbtx` enforces byte-exact sync between `contracts/wire/v1/vectors.json` and `bindings/js/wire/vectors.json`, and between `contracts/core/v1/primitives.json` and `tests/core-laws/primitives_contract_data_test.mbt`, failing `mise run validate` on any drift.
 - **Risk: Stale references to deleted Scala files or `bindings/native` break CI or docs** → Mitigation: Audit every file touched in commit `0b75b4c`, run full `Strict` verification (`mise run check`, `mise run test:scripts`, `mise run build:ts`, `mise run lint:ts`, `mise run test:ts`, `mise run build:site`, `mise run check:site`), and verify `git grep` for stale `sdks/scala` or `bindings/native` paths.
-- **Risk: Archiving OpenSpec specs with all requirements removed leaves empty files under `openspec/specs/scala-*`** → Mitigation: Verify `openspec archive` output and remove any empty retired `openspec/specs/scala-*` directories so `mise run openspec:validate` passes strictly.
+- **Risk: Archiving OpenSpec specs with all requirements removed aborts without explicit retirement** → Mitigation: Set `retire_capabilities: true` in `.openspec.yaml` so `openspec archive` deletes the three retired `openspec/specs/scala-*` specs cleanly, then verify with `mise run openspec:validate`.
 
 ## Migration Plan
 

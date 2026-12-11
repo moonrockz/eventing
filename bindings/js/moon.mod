@@ -15,6 +15,6 @@ import {
   "moonbitlang/async@0.22.11",
 }
 
-description = "Private JavaScript foreign_library bridge for moonrockz/eventing TypeScript and Scala.js hosts"
+description = "Private JavaScript foreign_library bridge for moonrockz/eventing TypeScript hosts"
 
 license = "Apache-2.0"

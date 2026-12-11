@@ -1,5 +1,5 @@
 ///|
-/// Shared wire protocol version across all JS/TypeScript/Scala.js bridges.
+/// Shared wire protocol version across all JS/TypeScript bridges and contracts.
 pub let wire_version : Int32 = 1
 
 ///|

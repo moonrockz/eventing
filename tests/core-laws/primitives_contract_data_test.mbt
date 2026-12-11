@@ -756,6 +756,27 @@ let core_primitives_contract_json : String =
   #|      }
   #|    },
   #|    {
+  #|      "name": "ten_thousand",
+  #|      "input": 10000,
+  #|      "expected": {
+  #|        "ok": 10000
+  #|      }
+  #|    },
+  #|    {
+  #|      "name": "ten_thousand_one",
+  #|      "input": 10001,
+  #|      "expected": {
+  #|        "ok": 10001
+  #|      }
+  #|    },
+  #|    {
+  #|      "name": "hundred_thousand",
+  #|      "input": 100000,
+  #|      "expected": {
+  #|        "ok": 100000
+  #|      }
+  #|    },
+  #|    {
   #|      "name": "int32_max",
   #|      "input": 2147483647,
   #|      "expected": {

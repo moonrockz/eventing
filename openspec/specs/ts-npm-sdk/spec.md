@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the core TypeScript npm package `@moonrockz/eventing` (`sdks/ts/packages/eventing/`) and its subpath exports (`.`, `./memory`, `./testing`, `./bridge`), providing strict opaque domain types, externally tagged unions, immutable payloads and metadata, pure functional Event Sourcing abstractions, in-memory stores, the Given-When-Then BDD specification kit, and the typed `./bridge` contract for sibling adapters and Scala.js.
+Defines the core TypeScript npm package `@moonrockz/eventing` (`sdks/ts/packages/eventing/`) and its subpath exports (`.`, `./memory`, `./testing`, `./bridge`), providing strict opaque domain types, externally tagged unions, immutable payloads and metadata, pure functional Event Sourcing abstractions, in-memory stores, the Given-When-Then BDD specification kit, and the typed `./bridge` contract for sibling adapters.
 
 ## Requirements
 

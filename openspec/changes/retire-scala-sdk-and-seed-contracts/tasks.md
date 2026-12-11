@@ -18,5 +18,5 @@ Bead: `eventing-4jm.2`
 ## Workflow follow-up
 
 - Run read-only code review (Claude Opus 5.5 high effort) against `AGENTS.md`, `CODING_STANDARDS.md`, and this OpenSpec change, and fix all confirmed findings.
-- Archive `retire-scala-sdk-and-seed-contracts` (`openspec archive`) in the landing PR, remove any empty retired `openspec/specs/scala-*` directories, and re-run `mise run openspec:validate`.
+- Archive `retire-scala-sdk-and-seed-contracts` (`openspec archive` with `retire_capabilities: true` in `.openspec.yaml`) in the landing PR and re-run `mise run openspec:validate`.
 - Push branch, open PR, wait for `ci-ok`, merge, and close Beads (`eventing-4jm.1`, `eventing-4jm.2`, `eventing-4jm`) with `bd dolt pull && bd dolt push`.

@@ -32,7 +32,14 @@ fn contract_expect_string(value : Json, context : String) -> String raise {
 ///|
 fn contract_expect_int(value : Json, context : String) -> Int32 raise {
   match value {
-    Number(n, ..) => n.to_int()
+    Number(n, ..) => {
+      let min_d = @int.MIN_VALUE.to_double()
+      let max_d = @int.MAX_VALUE.to_double()
+      if n.is_nan() || n.is_inf() || n < min_d || n > max_d || n.trunc() != n {
+        fail("expected exact Int32 JSON integer for \{context}, got \{n}")
+      }
+      n.to_int()
+    }
     _ => fail("expected JSON number for \{context}")
   }
 }
@@ -47,6 +54,18 @@ fn contract_field(
     Some(v) => v
     None => fail("missing field '\{key}' in \{context}")
   }
+}
+
+///|
+fn contract_expect_string_array(
+  arr : Array[Json],
+  context : String,
+) -> Array[String] raise {
+  let out : Array[String] = []
+  for item in arr {
+    out.push(contract_expect_string(item, context))
+  }
+  out
 }
 
 ///|
@@ -348,26 +367,54 @@ test "contracts/core/v1/primitives.json matches all 15 pkgs/eventing smart const
     @json.parse(core_primitives_contract_json),
     "primitives.json",
   )
-  assert_eq(
-    contract_expect_int(
-      contract_field(root, "contractVersion", "primitives.json"),
-      "contractVersion",
+  let id_kinds = contract_expect_string_array(
+    contract_expect_array(
+      contract_field(root, "identifierKinds", "primitives.json"),
+      "identifierKinds",
     ),
-    1,
+    "identifierKind",
   )
-
-  let id_kinds = contract_expect_array(
-    contract_field(root, "identifierKinds", "primitives.json"),
-    "identifierKinds",
+  let pos64_kinds = contract_expect_string_array(
+    contract_expect_array(
+      contract_field(root, "positiveInt64Kinds", "primitives.json"),
+      "positiveInt64Kinds",
+    ),
+    "positiveInt64Kind",
+  )
+  let pos32_kinds = contract_expect_string_array(
+    contract_expect_array(
+      contract_field(root, "positiveInt32Kinds", "primitives.json"),
+      "positiveInt32Kinds",
+    ),
+    "positiveInt32Kind",
   )
   let id_samples = contract_expect_array(
     contract_field(root, "identifierSamples", "primitives.json"),
     "identifierSamples",
   )
-  assert_eq(id_kinds.length(), 7)
-  assert_true(id_samples.length() >= 30)
-  for kind_json in id_kinds {
-    let kind = contract_expect_string(kind_json, "identifierKind")
+  let ct_samples = contract_expect_array(
+    contract_field(root, "contentTypeSamples", "primitives.json"),
+    "contentTypeSamples",
+  )
+  let pos64_samples = contract_expect_array(
+    contract_field(root, "positiveInt64Samples", "primitives.json"),
+    "positiveInt64Samples",
+  )
+  let ts_samples = contract_expect_array(
+    contract_field(root, "timestampSamples", "primitives.json"),
+    "timestampSamples",
+  )
+  let pos32_samples = contract_expect_array(
+    contract_field(root, "positiveInt32Samples", "primitives.json"),
+    "positiveInt32Samples",
+  )
+  let retry_samples = contract_expect_array(
+    contract_field(root, "retryPolicySamples", "primitives.json"),
+    "retryPolicySamples",
+  )
+
+  let mismatches : Array[String] = []
+  for kind in id_kinds {
     for sample_json in id_samples {
       let sample = contract_expect_object(sample_json, "identifierSample")
       let name = contract_expect_string(
@@ -381,18 +428,12 @@ test "contracts/core/v1/primitives.json matches all 15 pkgs/eventing smart const
       let expected = contract_field(sample, "expected", name)
       let actual = identifier_result_json(kind, input)
       if actual != expected {
-        fail(
-          "identifier mismatch for \{kind}/\{name}: expected \{expected.stringify()}, got \{actual.stringify()}",
+        mismatches.push(
+          "identifier \{kind}/\{name}: expected \{expected.stringify()}, got \{actual.stringify()}",
         )
       }
     }
   }
-
-  let ct_samples = contract_expect_array(
-    contract_field(root, "contentTypeSamples", "primitives.json"),
-    "contentTypeSamples",
-  )
-  assert_true(ct_samples.length() >= 10)
   for sample_json in ct_samples {
     let sample = contract_expect_object(sample_json, "contentTypeSample")
     let name = contract_expect_string(
@@ -406,23 +447,12 @@ test "contracts/core/v1/primitives.json matches all 15 pkgs/eventing smart const
     let expected = contract_field(sample, "expected", name)
     let actual = content_type_result_json(input)
     if actual != expected {
-      fail(
-        "contentType mismatch for \{name}: expected \{expected.stringify()}, got \{actual.stringify()}",
+      mismatches.push(
+        "contentType \{name}: expected \{expected.stringify()}, got \{actual.stringify()}",
       )
     }
   }
-
-  let pos64_kinds = contract_expect_array(
-    contract_field(root, "positiveInt64Kinds", "primitives.json"),
-    "positiveInt64Kinds",
-  )
-  let pos64_samples = contract_expect_array(
-    contract_field(root, "positiveInt64Samples", "primitives.json"),
-    "positiveInt64Samples",
-  )
-  assert_eq(pos64_kinds.length(), 3)
-  for kind_json in pos64_kinds {
-    let kind = contract_expect_string(kind_json, "positiveInt64Kind")
+  for kind in pos64_kinds {
     for sample_json in pos64_samples {
       let sample = contract_expect_object(sample_json, "positiveInt64Sample")
       let name = contract_expect_string(
@@ -437,17 +467,12 @@ test "contracts/core/v1/primitives.json matches all 15 pkgs/eventing smart const
       let expected = contract_field(sample, "expected", name)
       let actual = positive_int64_result_json(kind, input)
       if actual != expected {
-        fail(
-          "positiveInt64 mismatch for \{kind}/\{name}: expected \{expected.stringify()}, got \{actual.stringify()}",
+        mismatches.push(
+          "positiveInt64 \{kind}/\{name}: expected \{expected.stringify()}, got \{actual.stringify()}",
         )
       }
     }
   }
-
-  let ts_samples = contract_expect_array(
-    contract_field(root, "timestampSamples", "primitives.json"),
-    "timestampSamples",
-  )
   for sample_json in ts_samples {
     let sample = contract_expect_object(sample_json, "timestampSample")
     let name = contract_expect_string(
@@ -471,23 +496,12 @@ test "contracts/core/v1/primitives.json matches all 15 pkgs/eventing smart const
       v => Json::object({ "ok": Json::string(v.epoch_millis().to_string()) })
     }
     if actual != expected {
-      fail(
-        "timestamp mismatch for \{name}: expected \{expected.stringify()}, got \{actual.stringify()}",
+      mismatches.push(
+        "timestamp \{name}: expected \{expected.stringify()}, got \{actual.stringify()}",
       )
     }
   }
-
-  let pos32_kinds = contract_expect_array(
-    contract_field(root, "positiveInt32Kinds", "primitives.json"),
-    "positiveInt32Kinds",
-  )
-  let pos32_samples = contract_expect_array(
-    contract_field(root, "positiveInt32Samples", "primitives.json"),
-    "positiveInt32Samples",
-  )
-  assert_eq(pos32_kinds.length(), 2)
-  for kind_json in pos32_kinds {
-    let kind = contract_expect_string(kind_json, "positiveInt32Kind")
+  for kind in pos32_kinds {
     for sample_json in pos32_samples {
       let sample = contract_expect_object(sample_json, "positiveInt32Sample")
       let name = contract_expect_string(
@@ -501,17 +515,12 @@ test "contracts/core/v1/primitives.json matches all 15 pkgs/eventing smart const
       let expected = contract_field(sample, "expected", name)
       let actual = positive_int32_result_json(kind, input)
       if actual != expected {
-        fail(
-          "positiveInt32 mismatch for \{kind}/\{name}: expected \{expected.stringify()}, got \{actual.stringify()}",
+        mismatches.push(
+          "positiveInt32 \{kind}/\{name}: expected \{expected.stringify()}, got \{actual.stringify()}",
         )
       }
     }
   }
-
-  let retry_samples = contract_expect_array(
-    contract_field(root, "retryPolicySamples", "primitives.json"),
-    "retryPolicySamples",
-  )
   for sample_json in retry_samples {
     let sample = contract_expect_object(sample_json, "retryPolicySample")
     let name = contract_expect_string(
@@ -534,9 +543,29 @@ test "contracts/core/v1/primitives.json matches all 15 pkgs/eventing smart const
       v => Json::object({ "ok": Json::number(v.max_attempts().to_double()) })
     }
     if actual != expected {
-      fail(
-        "retryPolicy mismatch for \{name}: expected \{expected.stringify()}, got \{actual.stringify()}",
+      mismatches.push(
+        "retryPolicy \{name}: expected \{expected.stringify()}, got \{actual.stringify()}",
       )
     }
   }
+
+  let contract_version = contract_expect_int(
+    contract_field(root, "contractVersion", "primitives.json"),
+    "contractVersion",
+  )
+  @expect.expect_all(s => {
+    s.expect(contract_version).to_equal(1)
+    s
+    .expect(id_kinds)
+    .to_equal([
+      "streamId", "streamType", "eventId", "eventType", "correlationId", "causationId",
+      "projectionName",
+    ])
+    s
+    .expect(pos64_kinds)
+    .to_equal(["streamVersion", "globalPosition", "snapshotVersion"])
+    s.expect(pos32_kinds).to_equal(["schemaVersion", "batchSize"])
+    s.expect(retry_samples.length()).to_equal(9)
+    s.expect(mismatches).to_equal([])
+  })
 }
