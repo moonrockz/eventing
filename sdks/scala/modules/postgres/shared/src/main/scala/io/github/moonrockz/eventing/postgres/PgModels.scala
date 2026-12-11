@@ -507,8 +507,127 @@ enum PgParam derives CanEqual:
 object PgParam:
   def bytes(raw: Array[Byte]): PgParam = PgParam.BytesVal(IArray.unsafeFromArray(raw.clone()))
 
-final case class RawSql(asString: String) derives CanEqual
-final case class PgSql(asString: String) derives CanEqual
+private[postgres] object PgSqlEscaper:
+  private def isSqlIdentUnit(c: Char): Boolean =
+    (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '$'
+
+  private def isDollarTagStart(c: Char): Boolean =
+    (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_'
+
+  private def isDollarTagBody(c: Char): Boolean =
+    isDollarTagStart(c) || (c >= '0' && c <= '9')
+
+  private def dollarQuoteTagEnd(sql: String, start: Int): Int =
+    val n = sql.length
+    if start + 1 >= n then -1
+    else if sql.charAt(start + 1) == '$' then start + 1
+    else if !isDollarTagStart(sql.charAt(start + 1)) then -1
+    else
+      var i = start + 2
+      while i < n do
+        val ch = sql.charAt(i)
+        if ch == '$' then return i
+        if !isDollarTagBody(ch) then return -1
+        i += 1
+      -1
+
+  def escapeJsonbOperators(sql: String): String =
+    val sb = new StringBuilder(sql.length)
+    val n = sql.length
+    var i = 0
+    var copyFrom = 0
+    while i < n do
+      val c = sql.charAt(i)
+      if (c == 'E' || c == 'e') && i + 1 < n && sql.charAt(
+          i + 1
+        ) == '\'' && (i == 0 || !isSqlIdentUnit(
+          sql.charAt(i - 1)
+        ))
+      then
+        i += 2
+        var done = false
+        while i < n && !done do
+          val d = sql.charAt(i)
+          if d == '\\' && i + 1 < n then i += 2
+          else if d == '\'' then
+            if i + 1 < n && sql.charAt(i + 1) == '\'' then i += 2
+            else
+              i += 1
+              done = true
+          else i += 1
+      else if c == '\'' then
+        i += 1
+        var done = false
+        while i < n && !done do
+          if sql.charAt(i) == '\'' then
+            if i + 1 < n && sql.charAt(i + 1) == '\'' then i += 2
+            else
+              i += 1
+              done = true
+          else i += 1
+      else if c == '"' then
+        i += 1
+        var done = false
+        while i < n && !done do
+          if sql.charAt(i) == '"' then
+            if i + 1 < n && sql.charAt(i + 1) == '"' then i += 2
+            else
+              i += 1
+              done = true
+          else i += 1
+      else if c == '$' then
+        val tagEnd = dollarQuoteTagEnd(sql, i)
+        if tagEnd < 0 then i += 1
+        else
+          val tag = sql.substring(i, tagEnd + 1)
+          val close = sql.indexOf(tag, tagEnd + 1)
+          if close < 0 then i = n
+          else i = close + tag.length
+      else if c == '-' && i + 1 < n && sql.charAt(i + 1) == '-' then
+        i += 2
+        while i < n && sql.charAt(i) != '\n' do i += 1
+      else if c == '/' && i + 1 < n && sql.charAt(i + 1) == '*' then
+        i += 2
+        var depth = 1
+        while i < n && depth > 0 do
+          if i + 1 < n && sql.charAt(i) == '/' && sql.charAt(i + 1) == '*' then
+            depth += 1
+            i += 2
+          else if i + 1 < n && sql.charAt(i) == '*' && sql.charAt(i + 1) == '/' then
+            depth -= 1
+            i += 2
+          else i += 1
+      else if c == '?' then
+        if i > copyFrom then sb.append(sql.substring(copyFrom, i))
+        if i + 1 < n && sql.charAt(i + 1) == '|' then
+          sb.append("??|")
+          i += 2
+        else if i + 1 < n && sql.charAt(i + 1) == '&' then
+          sb.append("??&")
+          i += 2
+        else
+          sb.append("??")
+          i += 1
+        copyFrom = i
+      else i += 1
+    if copyFrom < n then sb.append(sql.substring(copyFrom, n))
+    sb.toString
+
+final case class RawSql(asString: String) derives CanEqual:
+  def prepare: PgSql = PgSql.fromPreparedString(PgSqlEscaper.escapeJsonbOperators(asString))
+
+final class PgSql private (val asString: String) derives CanEqual:
+  override def equals(that: Any): Boolean = that match
+    case other: PgSql => asString == other.asString
+    case _ => false
+
+  override def hashCode(): Int = asString.hashCode
+
+  override def toString: String = s"PgSql($asString)"
+
+object PgSql:
+  def fromRawSql(raw: RawSql): PgSql = raw.prepare
+  private[postgres] def fromPreparedString(escaped: String): PgSql = new PgSql(escaped)
 
 final class PgQuery private (
     private val sqlParts: Vector[String],
@@ -531,7 +650,8 @@ final class PgQuery private (
 
   def paramCount: Int = params.length
 
-  def toPgSql: PgSql = PgSql(sqlParts.mkString)
+  def toPgSql: PgSql =
+    PgSql.fromPreparedString(PgSqlEscaper.escapeJsonbOperators(sqlParts.mkString))
 
   override def equals(that: Any): Boolean = that match
     case other: PgQuery => toPgSql == other.toPgSql && params == other.params

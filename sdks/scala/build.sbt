@@ -135,6 +135,50 @@ lazy val root = project
     publishLocal / skip := true
   )
 
+def goldenVectorsSourceGen(pkg: String) =
+  Test / sourceGenerators += Def.task {
+    val repoRoot = (ThisBuild / baseDirectory).value.getParentFile.getParentFile
+    val vectorsFile = repoRoot / "bindings" / "js" / "wire" / "vectors.json"
+    val relPath = pkg.split("\\.").foldLeft((Test / sourceManaged).value)(_ / _)
+    val outFile = relPath / "GoldenVectorsData.scala"
+    val raw = IO.read(vectorsFile, java.nio.charset.StandardCharsets.UTF_8)
+    val chunks = raw.grouped(16000).map { chunk =>
+      val escaped = chunk
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+      "\"" + escaped + "\""
+    }.mkString(" +\n    ")
+    val pkgLeaf = pkg.split("\\.").last
+    val content =
+      s"""package $pkg
+         |
+         |private[$pkgLeaf] object GoldenVectorsData:
+         |  val vectorsJson: String =
+         |    $chunks
+         |""".stripMargin
+    IO.write(outFile, content, java.nio.charset.StandardCharsets.UTF_8)
+    Seq(outFile)
+  }.taskValue
+
+def stageNativeSubdir(subDir: String) =
+  Compile / resourceGenerators += Def.task {
+    val rootDir = (ThisBuild / baseDirectory).value
+    val srcDir = rootDir / "native-libs" / subDir
+    val outBase = (Compile / resourceManaged).value / "META-INF" / "native" / subDir
+    val generated = scala.collection.mutable.ArrayBuffer.empty[File]
+    if (srcDir.isDirectory) {
+      val pairs = (srcDir ** "*").filter(_.isFile).pair(Path.relativeTo(srcDir))
+      pairs.foreach { case (src, rel) =>
+        val dst = outBase / rel
+        IO.copyFile(src, dst)
+        generated += dst
+      }
+    }
+    generated.toSeq
+  }.taskValue
+
 lazy val core = crossProject(JVMPlatform, JSPlatform, NativePlatform)
   .crossType(CrossType.Full)
   .in(file("modules/core"))
@@ -142,30 +186,7 @@ lazy val core = crossProject(JVMPlatform, JSPlatform, NativePlatform)
   .settings(
     name := "eventing-core",
     description := "Zero-dependency pure functional Event Sourcing, Decider, View, Reactor, and EventStore core for Scala 3",
-    Test / sourceGenerators += Def.task {
-      val repoRoot = (ThisBuild / baseDirectory).value.getParentFile.getParentFile
-      val vectorsFile = repoRoot / "bindings" / "js" / "wire" / "vectors.json"
-      val outFile =
-        (Test / sourceManaged).value / "io" / "github" / "moonrockz" / "eventing" / "GoldenVectorsData.scala"
-      val raw = IO.read(vectorsFile, java.nio.charset.StandardCharsets.UTF_8)
-      val chunks = raw.grouped(16000).map { chunk =>
-        val escaped = chunk
-          .replace("\\", "\\\\")
-          .replace("\"", "\\\"")
-          .replace("\n", "\\n")
-          .replace("\r", "\\r")
-        "\"" + escaped + "\""
-      }.mkString(" +\n    ")
-      val content =
-        s"""package io.github.moonrockz.eventing
-           |
-           |private[eventing] object GoldenVectorsData:
-           |  val vectorsJson: String =
-           |    $chunks
-           |""".stripMargin
-      IO.write(outFile, content, java.nio.charset.StandardCharsets.UTF_8)
-      Seq(outFile)
-    }.taskValue
+    goldenVectorsSourceGen("io.github.moonrockz.eventing")
   )
   .jvmSettings(jvm17Settings)
   .jsSettings(jsTestSettings)
@@ -191,27 +212,13 @@ lazy val nativeRuntime = crossProject(JVMPlatform, NativePlatform)
   .settings(commonSettings)
   .settings(
     name := "eventing-native-runtime",
-    description := "Native C-ABI transport runtime (JDK 22+ Panama FFM and Scala Native 0.5) for moonrockz/eventing"
+    description := "Native C-ABI transport runtime (JDK 22+ Panama FFM and Scala Native 0.5) for moonrockz/eventing",
+    goldenVectorsSourceGen("io.github.moonrockz.eventing.runtime")
   )
   .jvmSettings(jvm22Settings)
-  .jvmSettings(
-    Compile / resourceGenerators += Def.task {
-      val rootDir = (ThisBuild / baseDirectory).value
-      val nativeLibsDir = rootDir / "native-libs"
-      val outBase = (Compile / resourceManaged).value / "META-INF" / "native"
-      val generated = scala.collection.mutable.ArrayBuffer.empty[File]
-      if (nativeLibsDir.isDirectory) {
-        val pairs = (nativeLibsDir ** "*").filter(_.isFile).pair(Path.relativeTo(nativeLibsDir))
-        pairs.foreach { case (src, rel) =>
-          val dst = outBase / rel
-          IO.copyFile(src, dst)
-          generated += dst
-        }
-      }
-      generated.toSeq
-    }.taskValue
-  )
+  .jvmSettings(stageNativeSubdir("shared"))
   .nativeSettings(nativeBridgeLinkSettings)
+  .nativeSettings(stageNativeSubdir("static"))
 
 lazy val indexeddb = project
   .in(file("modules/indexeddb"))
@@ -272,7 +279,8 @@ lazy val postgres = crossProject(JVMPlatform, NativePlatform)
   .settings(commonSettings)
   .settings(
     name := "eventing-postgres",
-    description := "PostgreSQL EventStore, CheckpointStore, SnapshotStore, LISTEN/NOTIFY, leader leases, and gap-aware catch-up adapter for moonrockz/eventing"
+    description := "PostgreSQL EventStore, CheckpointStore, SnapshotStore, LISTEN/NOTIFY, leader leases, and gap-aware catch-up adapter for moonrockz/eventing",
+    goldenVectorsSourceGen("io.github.moonrockz.eventing.postgres")
   )
   .jvmSettings(jvm22Settings)
   .jvmSettings(jvmNativeSharedSources("postgres"))
