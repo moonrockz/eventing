@@ -1,0 +1,29 @@
+import {
+  "moonbitlang/async",
+  "moonbitlang/async/cond_var",
+  "moonbitlang/async/external_loop_integration",
+  "moonbitlang/async/signal",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitstack/moondb",
+  "moonrockz/eventing",
+  "moonrockz/eventing-js-bridge/jsonl_wire",
+  "moonrockz/eventing-js-bridge/sqlite_wire",
+  "moonrockz/eventing-js-bridge/wire",
+  "moonrockz/eventing-jsonl" @eventing_jsonl,
+  "moonrockz/eventing-jsonl/core" @jsonl_core,
+  "moonrockz/eventing-native-bridge/postgres_wire" @pg_wire,
+  "moonrockz/eventing-postgres/sql",
+  "moonrockz/eventing-sqlite" @eventing_sqlite,
+}
+
+// Native-only C-ABI foreign_library combining core, JSONL, SQLite, and PostgreSQL adapters
+// for JVM Panama FFM and Scala Native hosts.
+
+supported_targets = "native"
+
+pkgtype(kind: "foreign_library")
+
+options(
+  "native-stub": [ "shim.c" ],
+)
