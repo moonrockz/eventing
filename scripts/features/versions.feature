@@ -178,22 +178,3 @@ Feature: One version across the workspace
         }
       }
       """
-
-  Scenario: Scala version.sbt mismatch is detected
-    Given a file "sdks/scala/version.sbt" with the text:
-      """
-      ThisBuild / version := "0.4.0"
-      """
-    When I look for versions other than "0.5.0"
-    Then the mismatches are "sdks/scala/version.sbt: found 0.4.0, expected 0.5.0"
-
-  Scenario: Set updates Scala version.sbt
-    Given a file "sdks/scala/version.sbt" with the text:
-      """
-      ThisBuild / version := "0.4.0"
-      """
-    When I set the versions of the files to "0.5.0"
-    Then the result is:
-      """
-      ThisBuild / version := "0.5.0"
-      """

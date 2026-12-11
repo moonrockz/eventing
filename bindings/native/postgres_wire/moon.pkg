@@ -1,9 +1,0 @@
-// Four-target pure wire codecs for PostgreSQL @sql types, @moondb values/rows/exec results,
-// and DTOs for +native+wasm root eventing-postgres types.
-import {
-  "moonbitlang/core/debug",
-  "moonbitstack/moondb",
-  "moonrockz/eventing",
-  "moonrockz/eventing-js-bridge/wire",
-  "moonrockz/eventing-postgres/sql",
-}

@@ -1,0 +1,831 @@
+----
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+}
+----
+
+///|
+/// Validate the shared cross-runtime contracts directory (`contracts/`).
+///
+/// Usage:
+///   validate-contracts.mbtx                   # Verify VERSION, MANIFEST.sha256, JSON, and sync parity
+///   validate-contracts.mbtx --update-manifest # Regenerate contracts/MANIFEST.sha256
+///   validate-contracts.mbtx --sync            # Sync embedded MoonBit contract test data and regenerate MANIFEST.sha256
+
+///|
+let usage : String = "Usage: validate-contracts.mbtx [--update-manifest | --sync]"
+
+///|
+#derive(Eq, Debug)
+priv enum CliMode {
+  Validate
+  UpdateManifest
+  Sync
+}
+
+///|
+#derive(Debug)
+priv suberror CliUsageError {
+  InvalidArguments(args~ : Array[String])
+}
+
+///|
+fn parse_cli_mode(args : Array[String]) -> CliMode raise CliUsageError {
+  match args {
+    [] => Validate
+    ["--update-manifest"] => UpdateManifest
+    ["--sync"] => Sync
+    _ => raise CliUsageError::InvalidArguments(args~)
+  }
+}
+
+///|
+#derive(Debug)
+priv suberror ContractVersionError {
+  MalformedVersion(input~ : String, reason~ : String)
+}
+
+///|
+#derive(Eq, Debug)
+priv struct ContractVersion {
+  major : Int32
+  minor : Int32
+  patch : Int32
+}
+
+///|
+fn parse_semver_component(
+  part : String,
+  input : String,
+) -> Int32 raise ContractVersionError {
+  if part.is_empty() {
+    raise ContractVersionError::MalformedVersion(
+      input~,
+      reason="empty numeric component",
+    )
+  }
+  if part.length() > 1 && part.has_prefix("0") {
+    raise ContractVersionError::MalformedVersion(
+      input~,
+      reason="leading zero in component '\{part}'",
+    )
+  }
+  for c in part {
+    if c < '0' || c > '9' {
+      raise ContractVersionError::MalformedVersion(
+        input~,
+        reason="non-digit character in component '\{part}'",
+      )
+    }
+  }
+  @string.parse_int(part) catch {
+    _ =>
+      raise ContractVersionError::MalformedVersion(
+        input~,
+        reason="component '\{part}' exceeds Int32 range",
+      )
+  }
+}
+
+///|
+fn ContractVersion::parse(
+  raw : String,
+) -> ContractVersion raise ContractVersionError {
+  let trimmed = raw.trim().to_owned()
+  let parts : Array[String] = []
+  for part in trimmed.split(".") {
+    parts.push(part.to_owned())
+  }
+  if parts.length() != 3 {
+    raise ContractVersionError::MalformedVersion(
+      input=trimmed,
+      reason="expected MAJOR.MINOR.PATCH",
+    )
+  }
+  {
+    major: parse_semver_component(parts[0], trimmed),
+    minor: parse_semver_component(parts[1], trimmed),
+    patch: parse_semver_component(parts[2], trimmed),
+  }
+}
+
+///|
+fn ContractVersion::to_string(self : ContractVersion) -> String {
+  "\{self.major}.\{self.minor}.\{self.patch}"
+}
+
+///|
+priv struct ManifestEntry {
+  digest : String
+  path : String
+}
+
+///|
+let sha256_k : FixedArray[UInt32] = [
+  0x428a2f98U, 0x71374491U, 0xb5c0fbcfU, 0xe9b5dba5U, 0x3956c25bU, 0x59f111f1U, 0x923f82a4U,
+  0xab1c5ed5U, 0xd807aa98U, 0x12835b01U, 0x243185beU, 0x550c7dc3U, 0x72be5d74U, 0x80deb1feU,
+  0x9bdc06a7U, 0xc19bf174U, 0xe49b69c1U, 0xefbe4786U, 0x0fc19dc6U, 0x240ca1ccU, 0x2de92c6fU,
+  0x4a7484aaU, 0x5cb0a9dcU, 0x76f988daU, 0x983e5152U, 0xa831c66dU, 0xb00327c8U, 0xbf597fc7U,
+  0xc6e00bf3U, 0xd5a79147U, 0x06ca6351U, 0x14292967U, 0x27b70a85U, 0x2e1b2138U, 0x4d2c6dfcU,
+  0x53380d13U, 0x650a7354U, 0x766a0abbU, 0x81c2c92eU, 0x92722c85U, 0xa2bfe8a1U, 0xa81a664bU,
+  0xc24b8b70U, 0xc76c51a3U, 0xd192e819U, 0xd6990624U, 0xf40e3585U, 0x106aa070U, 0x19a4c116U,
+  0x1e376c08U, 0x2748774cU, 0x34b0bcb5U, 0x391c0cb3U, 0x4ed8aa4aU, 0x5b9cca4fU, 0x682e6ff3U,
+  0x748f82eeU, 0x78a5636fU, 0x84c87814U, 0x8cc70208U, 0x90befffaU, 0xa4506cebU, 0xbef9a3f7U,
+  0xc67178f2U,
+]
+
+///|
+fn rotr32(x : UInt32, n : Int32) -> UInt32 {
+  (x >> n) | (x << (32 - n))
+}
+
+///|
+/// Compute the lowercase hexadecimal SHA-256 digest of `data` (FIPS 180-4).
+fn sha256_hex(data : Bytes) -> String {
+  let len = data.length()
+  let bit_len = len.to_uint64() * 8UL
+  // Total padded length is a multiple of 64 bytes with 0x80 and 8-byte big-endian bit length.
+  let rem = (len + 9) % 64
+  let padded_len = if rem == 0 { len + 9 } else { len + 9 + (64 - rem) }
+  let buf : FixedArray[Byte] = FixedArray::make(padded_len, b'\x00')
+  for i in 0..<len {
+    buf[i] = data[i]
+  }
+  buf[len] = b'\x80'
+  for i in 0..<8 {
+    let shift = (7 - i) * 8
+    buf[padded_len - 8 + i] = ((bit_len >> shift) & 0xffUL).to_byte()
+  }
+  let mut h0 = 0x6a09e667U
+  let mut h1 = 0xbb67ae85U
+  let mut h2 = 0x3c6ef372U
+  let mut h3 = 0xa54ff53aU
+  let mut h4 = 0x510e527fU
+  let mut h5 = 0x9b05688cU
+  let mut h6 = 0x1f83d9abU
+  let mut h7 = 0x5be0cd19U
+  let w : FixedArray[UInt32] = FixedArray::make(64, 0U)
+  let mut offset = 0
+  while offset < padded_len {
+    for i in 0..<16 {
+      let j = offset + i * 4
+      w[i] = (buf[j].to_uint() << 24) |
+        (buf[j + 1].to_uint() << 16) |
+        (buf[j + 2].to_uint() << 8) |
+        buf[j + 3].to_uint()
+    }
+    for i in 16..<64 {
+      let s0 = rotr32(w[i - 15], 7) ^ rotr32(w[i - 15], 18) ^ (w[i - 15] >> 3)
+      let s1 = rotr32(w[i - 2], 17) ^ rotr32(w[i - 2], 19) ^ (w[i - 2] >> 10)
+      w[i] = w[i - 16] + s0 + w[i - 7] + s1
+    }
+    let mut a = h0
+    let mut b = h1
+    let mut c = h2
+    let mut d = h3
+    let mut e = h4
+    let mut f = h5
+    let mut g = h6
+    let mut h = h7
+    for i in 0..<64 {
+      let s1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25)
+      let ch = (e & f) ^ (e.lnot() & g)
+      let temp1 = h + s1 + ch + sha256_k[i] + w[i]
+      let s0 = rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22)
+      let maj = (a & b) ^ (a & c) ^ (b & c)
+      let temp2 = s0 + maj
+      h = g
+      g = f
+      f = e
+      e = d + temp1
+      d = c
+      c = b
+      b = a
+      a = temp1 + temp2
+    }
+    h0 = h0 + a
+    h1 = h1 + b
+    h2 = h2 + c
+    h3 = h3 + d
+    h4 = h4 + e
+    h5 = h5 + f
+    h6 = h6 + g
+    h7 = h7 + h
+    offset += 64
+  }
+  let hex_digits = "0123456789abcdef"
+  let out = StringBuilder()
+  let words = [h0, h1, h2, h3, h4, h5, h6, h7]
+  for word in words {
+    for i in 0..<8 {
+      let shift = (7 - i) * 4
+      let nibble = ((word >> shift) & 0xfU).reinterpret_as_int()
+      out.write_char(hex_digits[nibble].to_int().unsafe_to_char())
+    }
+  }
+  out.to_string()
+}
+
+///|
+/// Render `tests/core-laws/primitives_contract_data_test.mbt` from `contracts/core/v1/primitives.json`.
+fn render_primitives_mbt(primitives_json : String) -> String {
+  let trimmed = primitives_json.trim_end(chars="\n\r").to_owned()
+  let buf = StringBuilder()
+  buf.write_string("///|\n")
+  buf.write_string(
+    "/// Generated from `contracts/core/v1/primitives.json` by `scripts/validate-contracts.mbtx --sync`.\n",
+  )
+  buf.write_string("/// Do not edit manually.\n")
+  buf.write_string("let core_primitives_contract_json : String =\n")
+  for line in trimmed.split("\n") {
+    let clean = line.trim_end(chars="\r").to_owned()
+    buf.write_string("  #|")
+    buf.write_string(clean)
+    buf.write_string("\n")
+  }
+  buf.to_string()
+}
+
+///|
+fn join_path(base : String, rel : String) -> String {
+  if base == "." || base.is_empty() {
+    rel
+  } else {
+    "\{base}/\{rel}"
+  }
+}
+
+///|
+async fn collect_contract_files(
+  root : String,
+  rel_prefix : String,
+  out : Array[String],
+) -> Unit {
+  let dir_path = if rel_prefix.is_empty() {
+    root
+  } else {
+    "\{root}/\{rel_prefix}"
+  }
+  let entries = @fs.readdir(dir_path, sort=true)
+  for entry in entries {
+    let rel = if rel_prefix.is_empty() {
+      entry
+    } else {
+      "\{rel_prefix}/\{entry}"
+    }
+    let full = "\{root}/\{rel}"
+    match @fs.kind(full) {
+      @fs.FileKind::Directory => collect_contract_files(root, rel, out)
+      @fs.FileKind::Regular => if rel != "MANIFEST.sha256" { out.push(rel) }
+      _ => ()
+    }
+  }
+}
+
+///|
+fn render_manifest(entries : Array[ManifestEntry]) -> String {
+  let buf = StringBuilder()
+  for entry in entries {
+    buf.write_string(entry.digest)
+    buf.write_string("  ")
+    buf.write_string(entry.path)
+    buf.write_string("\n")
+  }
+  buf.to_string()
+}
+
+///|
+/// Lexicographical UTF-8 byte comparison matching `LC_ALL=C` sort order for all
+/// ASCII and non-ASCII paths (avoiding MoonBit's default shortlex `String::compare`).
+fn lexical_compare_utf8(a : String, b : String) -> Int32 {
+  let ba = @utf8.encode(a)
+  let bb = @utf8.encode(b)
+  let min_len = if ba.length() < bb.length() {
+    ba.length()
+  } else {
+    bb.length()
+  }
+  for i in 0..<min_len {
+    let ca = ba[i].to_int()
+    let cb = bb[i].to_int()
+    if ca != cb {
+      return if ca < cb { -1 } else { 1 }
+    }
+  }
+  if ba.length() < bb.length() {
+    -1
+  } else if ba.length() > bb.length() {
+    1
+  } else {
+    0
+  }
+}
+
+///|
+async fn compute_manifest_entries(root : String) -> Array[ManifestEntry] {
+  let files : Array[String] = []
+  collect_contract_files(root, "", files)
+  files.sort_by(lexical_compare_utf8)
+  let entries : Array[ManifestEntry] = []
+  for rel in files {
+    let bytes = @fs.read_file("\{root}/\{rel}").binary()
+    entries.push({ digest: sha256_hex(bytes), path: rel, })
+  }
+  entries
+}
+
+///|
+fn validate_manifest_text(
+  manifest_text : String,
+  expected_entries : Array[ManifestEntry],
+  root_label~ : String = "contracts",
+) -> Array[String] {
+  let errors : Array[String] = []
+  let expected_text = render_manifest(expected_entries)
+  if manifest_text == expected_text {
+    return errors
+  }
+  let actual : Map[String, String] = Map([])
+  let actual_order : Array[String] = []
+  let mut line_no = 0
+  for raw_line in manifest_text.split("\n") {
+    line_no += 1
+    let line = raw_line.trim_end(chars="\r").to_owned()
+    if line.is_empty() {
+      continue
+    }
+    match line.find("  ") {
+      None =>
+        errors.push(
+          "MANIFEST.sha256 line \{line_no}: expected '<sha256>  <path>' format",
+        )
+      Some(idx) => {
+        let digest = line[:idx].to_owned()
+        let rel = line[idx + 2:].to_owned()
+        if digest.length() != 64 {
+          errors.push(
+            "MANIFEST.sha256 line \{line_no}: digest for \{rel} is not 64 hex characters",
+          )
+        }
+        if actual.contains(rel) {
+          errors.push(
+            "MANIFEST.sha256 line \{line_no}: duplicate entry for \{root_label}/\{rel}",
+          )
+        } else {
+          actual[rel] = digest
+          actual_order.push(rel)
+        }
+      }
+    }
+  }
+  let expected_order : Array[String] = []
+  for entry in expected_entries {
+    expected_order.push(entry.path)
+    match actual.get(entry.path) {
+      None =>
+        errors.push(
+          "MANIFEST.sha256: missing entry for \{root_label}/\{entry.path}",
+        )
+      Some(got) =>
+        if got != entry.digest {
+          errors.push(
+            "MANIFEST.sha256: digest mismatch for \{root_label}/\{entry.path} (expected \{entry.digest}, found \{got})",
+          )
+        }
+    }
+  }
+  for rel in actual_order {
+    let found = expected_order.any(item => item == rel)
+    if !found {
+      errors.push(
+        "MANIFEST.sha256: unlisted or deleted file \{root_label}/\{rel}",
+      )
+    }
+  }
+  if errors.is_empty() && actual_order != expected_order {
+    errors.push(
+      "MANIFEST.sha256: entries are not sorted in LC_ALL=C order; run validate-contracts.mbtx --update-manifest",
+    )
+  }
+  if errors.is_empty() {
+    errors.push(
+      "MANIFEST.sha256: formatting drift; run validate-contracts.mbtx --update-manifest",
+    )
+  }
+  errors
+}
+
+///|
+fn validate_wire_json(
+  label : String,
+  raw : String,
+  require_postgres~ : Bool = false,
+) -> Array[String] {
+  let errors : Array[String] = []
+  let parsed = @json.parse(raw) catch {
+    err => {
+      errors.push("\{label}: invalid JSON: \{err}")
+      return errors
+    }
+  }
+  match parsed {
+    Object(obj) => {
+      match obj.get("wireVersion") {
+        Some(Number(1.0, ..)) => ()
+        _ => errors.push("\{label}: expected numeric \"wireVersion\": 1")
+      }
+      if require_postgres {
+        match obj.get("postgres") {
+          Some(Object(_)) => ()
+          _ => errors.push("\{label}: expected \"postgres\" JSON object")
+        }
+      }
+    }
+    _ => errors.push("\{label}: expected top-level JSON object")
+  }
+  errors
+}
+
+///|
+fn fail_with(errors : Array[String], exit_code~ : Int32 = 1) -> Unit {
+  for err in errors {
+    eprintln("❌ \{err}")
+  }
+  @env.exit(exit_code)
+}
+
+///|
+async fn validate_contract_json_files(
+  root : String,
+  entries : Array[ManifestEntry],
+) -> Array[String] {
+  let errors : Array[String] = []
+  for entry in entries {
+    if entry.path.has_suffix(".json") {
+      let text = @fs.read_file("\{root}/\{entry.path}").text()
+      let _ = @json.parse(text) catch {
+        err => {
+          errors.push("\{root}/\{entry.path}: invalid JSON: \{err}")
+          Json::null()
+        }
+      }
+    }
+  }
+  errors
+}
+
+///|
+async fn validate_contracts_dir(root : String) -> Array[String] {
+  let errors : Array[String] = []
+  let ver_path = "\{root}/VERSION"
+  if !@fs.exists(ver_path) {
+    errors.push("missing \{ver_path}")
+  } else {
+    let ver = @fs.read_file(ver_path).text()
+    let _ = ContractVersion::parse(ver) catch {
+      ContractVersionError::MalformedVersion(input~, reason~) => {
+        errors.push("\{ver_path}: invalid semver '\{input}' (\{reason})")
+        { major: 0, minor: 0, patch: 0, }
+      }
+    }
+  }
+  let r_path = "\{root}/README.md"
+  if !@fs.exists(r_path) {
+    errors.push("missing \{r_path}")
+  } else if @fs.read_file(r_path).text().trim().is_empty() {
+    errors.push("\{r_path}: must not be empty")
+  }
+  let entries = compute_manifest_entries(root)
+  for err in validate_contract_json_files(root, entries) {
+    errors.push(err)
+  }
+  let m_path = "\{root}/MANIFEST.sha256"
+  if !@fs.exists(m_path) {
+    errors.push("missing \{m_path}")
+  } else {
+    let manifest_text = @fs.read_file(m_path).text()
+    for err in validate_manifest_text(manifest_text, entries, root_label=root) {
+      errors.push(err)
+    }
+  }
+  errors
+}
+
+///|
+/// Validate the full repository contract invariants under `repo_root`:
+/// `contracts/` integrity, wire parity with `bindings/js/wire/vectors.json`,
+/// PostgreSQL wire vector shape, and embedded `primitives_contract_data_test.mbt` sync.
+async fn validate_repo_contracts(repo_root : String) -> Array[String] {
+  let c_dir = join_path(repo_root, "contracts")
+  let wire_path = join_path(repo_root, "contracts/wire/v1/vectors.json")
+  let js_wire_path = join_path(repo_root, "bindings/js/wire/vectors.json")
+  let pg_wire_path = join_path(
+    repo_root, "contracts/postgres/v1/wire-vectors.json",
+  )
+  let prim_path = join_path(repo_root, "contracts/core/v1/primitives.json")
+  let prim_mbt = join_path(
+    repo_root, "tests/core-laws/primitives_contract_data_test.mbt",
+  )
+  let errors = validate_contracts_dir(c_dir)
+  if !@fs.exists(wire_path) {
+    errors.push("missing \{wire_path}")
+  } else {
+    let wire_bytes = @fs.read_file(wire_path).binary()
+    let wire_text = @fs.read_file(wire_path).text()
+    for err in validate_wire_json(wire_path, wire_text) {
+      errors.push(err)
+    }
+    if !@fs.exists(js_wire_path) {
+      errors.push("missing \{js_wire_path}")
+    } else {
+      let js_bytes = @fs.read_file(js_wire_path).binary()
+      if wire_bytes != js_bytes {
+        errors.push(
+          "\{wire_path} differs from \{js_wire_path}; keep wire vectors byte-for-byte identical",
+        )
+      }
+    }
+  }
+  if !@fs.exists(pg_wire_path) {
+    errors.push("missing \{pg_wire_path}")
+  } else {
+    let pg_text = @fs.read_file(pg_wire_path).text()
+    for err in validate_wire_json(pg_wire_path, pg_text, require_postgres=true) {
+      errors.push(err)
+    }
+  }
+  if !@fs.exists(prim_path) {
+    errors.push("missing \{prim_path}")
+  } else if !@fs.exists(prim_mbt) {
+    errors.push("missing \{prim_mbt}")
+  } else {
+    let expected_mbt = render_primitives_mbt(@fs.read_file(prim_path).text())
+    let actual_mbt = @fs.read_file(prim_mbt).text()
+    if actual_mbt != expected_mbt {
+      errors.push(
+        "\{prim_mbt} is out of sync with \{prim_path}. Run: moonx scripts/toolchain.mbtx scripts/validate-contracts.mbtx --sync",
+      )
+    }
+  }
+  errors
+}
+
+///|
+async fn main {
+  let mode = parse_cli_mode(@env.args()[1:].to_owned()) catch {
+    CliUsageError::InvalidArguments(..) => {
+      fail_with([usage], exit_code=2)
+      return
+    }
+  }
+  let c_dir = "contracts"
+  let m_path = "contracts/MANIFEST.sha256"
+  let prim_path = "contracts/core/v1/primitives.json"
+  let prim_mbt = "tests/core-laws/primitives_contract_data_test.mbt"
+  match mode {
+    Sync => {
+      let entries = compute_manifest_entries(c_dir)
+      let json_errors = validate_contract_json_files(c_dir, entries)
+      if !json_errors.is_empty() {
+        fail_with(json_errors)
+      }
+      let primitives_raw = @fs.read_file(prim_path).text()
+      @fs.write_file(prim_mbt, render_primitives_mbt(primitives_raw))
+      @fs.write_file(m_path, render_manifest(entries))
+      println("✅ Synced \{prim_mbt} and updated \{m_path}")
+    }
+    UpdateManifest => {
+      let entries = compute_manifest_entries(c_dir)
+      let json_errors = validate_contract_json_files(c_dir, entries)
+      if !json_errors.is_empty() {
+        fail_with(json_errors)
+      }
+      @fs.write_file(m_path, render_manifest(entries))
+      println("✅ Updated \{m_path} (\{entries.length()} files)")
+    }
+    Validate => {
+      let errors = validate_repo_contracts(".")
+      if !errors.is_empty() {
+        fail_with(errors)
+      }
+      let raw_ver = @fs.read_file("contracts/VERSION").text()
+      let ver = ContractVersion::parse(raw_ver) catch {
+        ContractVersionError::MalformedVersion(input~, reason~) => {
+          fail_with(["contracts/VERSION: invalid semver '\{input}' (\{reason})"])
+          return
+        }
+      }
+      let count = compute_manifest_entries(c_dir).length()
+      println(
+        "✅ Contracts v\{ver.to_string()} valid (\{count} checksummed files)",
+      )
+    }
+  }
+}
+
+///|
+test "sha256_hex matches FIPS 180-4 test vectors" {
+  assert_eq(
+    sha256_hex(b""),
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  )
+  assert_eq(
+    sha256_hex(b"abc"),
+    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+  )
+  assert_eq(
+    sha256_hex(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+    "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
+  )
+}
+
+///|
+test "parse_cli_mode parses supported flags and rejects invalid arguments" {
+  assert_eq(parse_cli_mode([]), Validate)
+  assert_eq(parse_cli_mode(["--update-manifest"]), UpdateManifest)
+  assert_eq(parse_cli_mode(["--sync"]), Sync)
+  let bad : Result[CliMode, CliUsageError] = Ok(parse_cli_mode(["--unknown"])) catch {
+    e => Err(e)
+  }
+  assert_true(bad is Err(CliUsageError::InvalidArguments(..)))
+  let extra : Result[CliMode, CliUsageError] = Ok(
+    parse_cli_mode(["--sync", "--update-manifest"]),
+  ) catch {
+    e => Err(e)
+  }
+  assert_true(extra is Err(CliUsageError::InvalidArguments(..)))
+}
+
+///|
+test "ContractVersion::parse accepts strict MAJOR.MINOR.PATCH and rejects invalid inputs" {
+  assert_eq(ContractVersion::parse("0.1.0"), { major: 0, minor: 1, patch: 0, })
+  assert_eq(ContractVersion::parse("1.23.456\n").to_string(), "1.23.456")
+  for bad in ["", "v0.1.0", "01.0.0", "0.1", "0.1.0-alpha", "1.a.0"] {
+    let parsed : Result[ContractVersion, ContractVersionError] = Ok(
+      ContractVersion::parse(bad),
+    ) catch {
+      e => Err(e)
+    }
+    assert_true(parsed is Err(ContractVersionError::MalformedVersion(..)))
+  }
+}
+
+///|
+test "lexical_compare_utf8 sorts in LC_ALL=C UTF-8 byte order including non-ASCII" {
+  let paths = [
+    "wire/v1/vectors.json", "VERSION", "README.md", "postgres/v1/wire-vectors.json",
+    "core/v1/primitives.json",
+  ]
+  paths.sort_by(lexical_compare_utf8)
+  assert_eq(paths, [
+    "README.md", "VERSION", "core/v1/primitives.json", "postgres/v1/wire-vectors.json",
+    "wire/v1/vectors.json",
+  ])
+  // U+E000 encodes to 0xEE 0x80 0x80; U+1F319 encodes to 0xF0 0x9F 0x8C 0x99.
+  assert_eq(lexical_compare_utf8("\u{E000}", "\u{1F319}"), -1)
+  assert_eq(lexical_compare_utf8("\u{1F319}", "\u{E000}"), 1)
+}
+
+///|
+test "validate_manifest_text detects drift, missing, extra, and duplicate entries" {
+  let expected : Array[ManifestEntry] = [
+    { digest: "a".repeat(64), path: "VERSION", },
+    { digest: "b".repeat(64), path: "a.json", },
+  ]
+  let valid = render_manifest(expected)
+  assert_eq(validate_manifest_text(valid, expected), [])
+  let drifted = "\{"c".repeat(64)}  VERSION\n\{"b".repeat(64)}  a.json\n"
+  let drift_errs = validate_manifest_text(drifted, expected)
+  assert_true(
+    drift_errs.any(e => e.contains("digest mismatch for contracts/VERSION")),
+  )
+  let missing = "\{"a".repeat(64)}  VERSION\n"
+  let missing_errs = validate_manifest_text(missing, expected)
+  assert_true(
+    missing_errs.any(e => e.contains("missing entry for contracts/a.json")),
+  )
+  let extra = valid + "\{"d".repeat(64)}  extra.json\n"
+  let extra_errs = validate_manifest_text(extra, expected)
+  assert_true(
+    extra_errs.any(e => {
+      e.contains("unlisted or deleted file contracts/extra.json")
+    }),
+  )
+  let dup = "\{"a".repeat(64)}  VERSION\n\{"a".repeat(64)}  VERSION\n\{"b".repeat(64)}  a.json\n"
+  let dup_errs = validate_manifest_text(dup, expected, root_label="/tmp/c")
+  assert_true(
+    dup_errs.any(e => e.contains("duplicate entry for /tmp/c/VERSION")),
+  )
+}
+
+///|
+test "validate_wire_json and render_primitives_mbt enforce expected structure" {
+  assert_eq(validate_wire_json("wire.json", "{\"wireVersion\": 1}"), [])
+  assert_true(
+    validate_wire_json("wire.json", "{\"wireVersion\": 2}").any(e => {
+      e.contains("wireVersion")
+    }),
+  )
+  assert_eq(
+    validate_wire_json(
+      "pg.json",
+      "{\"wireVersion\": 1, \"postgres\": {}}",
+      require_postgres=true,
+    ),
+    [],
+  )
+  assert_true(
+    validate_wire_json("pg.json", "{\"wireVersion\": 1}", require_postgres=true).any(e => {
+        e.contains("\"postgres\"")
+      },
+    ),
+  )
+  let rendered = render_primitives_mbt("{\n  \"contractVersion\": 1\n}\n")
+  assert_true(rendered.contains("let core_primitives_contract_json : String ="))
+  assert_true(rendered.contains("  #|  \"contractVersion\": 1\n"))
+}
+
+///|
+async test "validate_repo_contracts verifies clean layout and catches every drift class" {
+  let repo = @fs.tmpdir(prefix="eventing-contracts-repo")
+  defer @fs.rmdir(repo, recursive=true)
+  @fs.mkdir("\{repo}/contracts/core/v1", recursive=true)
+  @fs.mkdir("\{repo}/contracts/wire/v1", recursive=true)
+  @fs.mkdir("\{repo}/contracts/postgres/v1", recursive=true)
+  @fs.mkdir("\{repo}/bindings/js/wire", recursive=true)
+  @fs.mkdir("\{repo}/tests/core-laws", recursive=true)
+  let wire = "{\"wireVersion\": 1, \"unitOk\": {\"ok\": null}}\n"
+  let pg = "{\"wireVersion\": 1, \"postgres\": {\"txSnapshot\": {}}}\n"
+  let prim = "{\"contractVersion\": 1}\n"
+  @fs.write_file("\{repo}/contracts/VERSION", "0.1.0\n")
+  @fs.write_file("\{repo}/contracts/README.md", "# Contracts\n")
+  @fs.write_file("\{repo}/contracts/wire/v1/vectors.json", wire)
+  @fs.write_file("\{repo}/contracts/postgres/v1/wire-vectors.json", pg)
+  @fs.write_file("\{repo}/contracts/core/v1/primitives.json", prim)
+  @fs.write_file("\{repo}/bindings/js/wire/vectors.json", wire)
+  @fs.write_file(
+    "\{repo}/tests/core-laws/primitives_contract_data_test.mbt",
+    render_primitives_mbt(prim),
+  )
+  let entries = compute_manifest_entries("\{repo}/contracts")
+  @fs.write_file("\{repo}/contracts/MANIFEST.sha256", render_manifest(entries))
+  assert_eq(validate_repo_contracts(repo), [])
+
+  // Wire drift between contracts/wire/v1/vectors.json and bindings/js/wire/vectors.json.
+  @fs.write_file(
+    "\{repo}/bindings/js/wire/vectors.json",
+    "{\"wireVersion\": 1}\n",
+  )
+  let wire_errs = validate_repo_contracts(repo)
+  assert_true(wire_errs.any(e => e.contains("differs from")))
+  @fs.write_file("\{repo}/bindings/js/wire/vectors.json", wire)
+
+  // Embedded primitives_contract_data_test.mbt sync drift.
+  @fs.write_file(
+    "\{repo}/tests/core-laws/primitives_contract_data_test.mbt",
+    "let core_primitives_contract_json : String = \"stale\"\n",
+  )
+  let prim_errs = validate_repo_contracts(repo)
+  assert_true(prim_errs.any(e => e.contains("is out of sync with")))
+  @fs.write_file(
+    "\{repo}/tests/core-laws/primitives_contract_data_test.mbt",
+    render_primitives_mbt(prim),
+  )
+
+  // Missing "postgres" object and wrong wireVersion in postgres/v1/wire-vectors.json.
+  @fs.write_file(
+    "\{repo}/contracts/postgres/v1/wire-vectors.json",
+    "{\"wireVersion\": 2}\n",
+  )
+  @fs.write_file(
+    "\{repo}/contracts/MANIFEST.sha256",
+    render_manifest(compute_manifest_entries("\{repo}/contracts")),
+  )
+  let pg_errs = validate_repo_contracts(repo)
+  assert_true(pg_errs.any(e => e.contains("\"wireVersion\": 1")))
+  assert_true(pg_errs.any(e => e.contains("\"postgres\"")))
+  @fs.write_file("\{repo}/contracts/postgres/v1/wire-vectors.json", pg)
+
+  // Invalid semver through directory path + tampered JSON digest.
+  @fs.write_file("\{repo}/contracts/VERSION", "bad-version\n")
+  @fs.write_file(
+    "\{repo}/contracts/MANIFEST.sha256",
+    render_manifest(compute_manifest_entries("\{repo}/contracts")),
+  )
+  let ver_errs = validate_repo_contracts(repo)
+  assert_true(ver_errs.any(e => e.contains("invalid semver")))
+  @fs.write_file("\{repo}/contracts/VERSION", "0.1.0\n")
+  @fs.write_file(
+    "\{repo}/contracts/MANIFEST.sha256",
+    render_manifest(compute_manifest_entries("\{repo}/contracts")),
+  )
+  @fs.write_file("\{repo}/contracts/core/v1/primitives.json", "{bad json")
+  let bad_json_errs = validate_repo_contracts(repo)
+  assert_true(bad_json_errs.any(e => e.contains("invalid JSON")))
+  assert_true(bad_json_errs.any(e => e.contains("digest mismatch")))
+}

@@ -33,65 +33,25 @@ let public_npm_packages : Array[String] = [
 ]
 
 ///|
-/// Representative Scala 3 Maven Central artifacts checked by `release:status`.
-let public_maven_artifacts : Array[String] = [
-  "eventing-core_3", "eventing-core_sjs1_3", "eventing-core_native0.5_3", "eventing-testing_3",
-  "eventing-native-runtime_3", "eventing-indexeddb_sjs1_3", "eventing-jsonl_3", "eventing-sqlite_3",
-  "eventing-postgres_3",
-]
-
-///|
 /// Parsed optional flags and remaining positional arguments for `notes` and `github`.
 #derive(Eq, Debug)
 struct ReleaseFlags {
   include_npm : Bool
-  include_maven : Bool
   rest : Array[String]
 }
 
 ///|
 fn parse_release_flags(args : ArrayView[String]) -> ReleaseFlags {
   let mut include_npm = false
-  let mut include_maven = false
   let rest : Array[String] = []
   for arg in args {
     if arg == "--include-npm" {
       include_npm = true
-    } else if arg == "--include-maven" {
-      include_maven = true
     } else {
       rest.push(arg)
     }
   }
-  { include_npm, include_maven, rest, }
-}
-
-///|
-fn format_maven_install_section(version : String) -> String {
-  let buf = StringBuilder()
-  buf.write_string("\nInstall (Scala 3 / Maven Central — `build.sbt`):\n\n")
-  buf.write_string("```scala\n")
-  buf.write_string(
-    "libraryDependencies += \"io.github.moonrockz.eventing\" %%% \"eventing-core\" % \"\{version}\"\n",
-  )
-  buf.write_string(
-    "libraryDependencies += \"io.github.moonrockz.eventing\" %%% \"eventing-testing\" % \"\{version}\" % Test\n",
-  )
-  buf.write_string("// Optional storage adapters:\n")
-  buf.write_string(
-    "libraryDependencies += \"io.github.moonrockz.eventing\" %%% \"eventing-jsonl\" % \"\{version}\"\n",
-  )
-  buf.write_string(
-    "libraryDependencies += \"io.github.moonrockz.eventing\" %%% \"eventing-sqlite\" % \"\{version}\"\n",
-  )
-  buf.write_string(
-    "libraryDependencies += \"io.github.moonrockz.eventing\" %%% \"eventing-postgres\" % \"\{version}\"\n",
-  )
-  buf.write_string(
-    "libraryDependencies += \"io.github.moonrockz.eventing\" %%% \"eventing-indexeddb\" % \"\{version}\" // Scala.js\n",
-  )
-  buf.write_string("```\n")
-  buf.to_string()
+  { include_npm, rest, }
 }
 
 ///|
@@ -204,11 +164,7 @@ async fn validate(requested : String?) -> String {
 }
 
 ///|
-async fn notes(
-  version : String,
-  include_npm~ : Bool = false,
-  include_maven~ : Bool = false,
-) -> String {
+async fn notes(version : String, include_npm~ : Bool = false) -> String {
   validate(Some(version)) |> ignore
   let body = section(@fs.read_file("CHANGELOG.md").text(), version).unwrap()
   let moon_install = "\n\nInstall:\n\n" +
@@ -221,16 +177,7 @@ async fn notes(
   } else {
     ""
   }
-  let maven_install = if include_maven {
-    format_maven_install_section(version)
-  } else {
-    ""
-  }
-  "# eventing v\{version}\n\n" +
-  body +
-  moon_install +
-  npm_install +
-  maven_install
+  "# eventing v\{version}\n\n" + body + moon_install + npm_install
 }
 
 ///|
@@ -294,9 +241,8 @@ async fn github(
   version : String,
   assets : Array[String],
   include_npm~ : Bool = false,
-  include_maven~ : Bool = false,
 ) -> Unit {
-  let text = notes(version, include_npm~, include_maven~)
+  let text = notes(version, include_npm~)
   let sha = output("git", ["rev-parse", "HEAD"])
   let tag = "v\{version}"
   for asset in assets {
@@ -393,21 +339,6 @@ async fn status() -> Unit {
       println("info: \{pkg}@\{version} is not published on npm")
     }
   }
-  for artifact in public_maven_artifacts {
-    let url = "https://repo1.maven.org/maven2/io/github/moonrockz/eventing/\{artifact}/\{version}/\{artifact}-\{version}.pom"
-    let (code, _, _) = @process.collect_output("curl", [
-      "--fail", "--silent", "--head", url,
-    ])
-    if code == 0 {
-      println(
-        "ok: io.github.moonrockz.eventing:\{artifact}:\{version} is published on Maven Central",
-      )
-    } else {
-      println(
-        "info: io.github.moonrockz.eventing:\{artifact}:\{version} is not published on Maven Central",
-      )
-    }
-  }
 }
 
 ///|
@@ -420,31 +351,18 @@ async fn main {
     ["notes", version, .. rest] => {
       let flags = parse_release_flags(rest)
       if !flags.rest.is_empty() {
-        fail_with(
-          "Usage: release.mbtx notes X.Y.Z [--include-npm] [--include-maven]",
-        )
+        fail_with("Usage: release.mbtx notes X.Y.Z [--include-npm]")
       }
-      println(
-        notes(
-          version,
-          include_npm=flags.include_npm,
-          include_maven=flags.include_maven,
-        ),
-      )
+      println(notes(version, include_npm=flags.include_npm))
     }
     ["github", version, .. rest] => {
       let flags = parse_release_flags(rest)
-      github(
-        version,
-        flags.rest,
-        include_npm=flags.include_npm,
-        include_maven=flags.include_maven,
-      )
+      github(version, flags.rest, include_npm=flags.include_npm)
     }
     ["status"] => status()
     _ =>
       fail_with(
-        "Usage: release.mbtx version | prepare X.Y.Z | validate [X.Y.Z] | notes X.Y.Z [--include-npm] [--include-maven] | github X.Y.Z [--include-npm] [--include-maven] [assets...] | status",
+        "Usage: release.mbtx version | prepare X.Y.Z | validate [X.Y.Z] | notes X.Y.Z [--include-npm] | github X.Y.Z [--include-npm] [assets...] | status",
       )
   }
 }
@@ -490,27 +408,11 @@ test "github release commands include optional assets" {
 }
 
 ///|
-test "parse_release_flags parses --include-npm and --include-maven in any order" {
-  let f1 = parse_release_flags([
-    "--include-maven", "--include-npm", "site.tar.gz", "lib.tar.gz",
-  ])
+test "parse_release_flags parses --include-npm alongside asset paths" {
+  let f1 = parse_release_flags(["--include-npm", "site.tar.gz"])
   assert_true(f1.include_npm)
-  assert_true(f1.include_maven)
-  assert_eq(f1.rest, ["site.tar.gz", "lib.tar.gz"])
+  assert_eq(f1.rest, ["site.tar.gz"])
   let f2 = parse_release_flags(["site.tar.gz"])
   assert_false(f2.include_npm)
-  assert_false(f2.include_maven)
   assert_eq(f2.rest, ["site.tar.gz"])
-}
-
-///|
-test "format_maven_install_section renders build.sbt snippets" {
-  let section_text = format_maven_install_section("0.5.0")
-  assert_true(
-    section_text.contains(
-      "\"io.github.moonrockz.eventing\" %%% \"eventing-core\" % \"0.5.0\"",
-    ),
-  )
-  assert_true(section_text.contains("eventing-postgres"))
-  assert_true(section_text.contains("eventing-indexeddb"))
 }

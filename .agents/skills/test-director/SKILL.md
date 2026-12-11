@@ -14,7 +14,7 @@ rules only under `.agents/skills/test-director/`.
 
 | Mode | Activation | Scope | Workspace, conformance, and Docker checks |
 | --- | --- | --- | --- |
-| **`Strict`** | **Default**. Always active unless the user explicitly opts out | Full workspace on `wasm`, `wasm-gc`, `js`, and `native`, `mise run lint`, `mise run validate`, `mise run test:scripts`, `mise run build`, and applicable SDK/conformance/Docker checks (`build:ts`/`lint:ts`/`test:ts`/`pack:ts`, `build:scala`/`lint:scala`/`test:scala`/`pack:scala`) | Required (`mise run check`, `mise run test:scripts`, and any adapter/SDK/Docker checks for changed areas) |
+| **`Strict`** | **Default**. Always active unless the user explicitly opts out | Full workspace on `wasm`, `wasm-gc`, `js`, and `native`, `mise run lint`, `mise run validate`, `mise run test:scripts`, `mise run build`, and applicable SDK/conformance/Docker checks (`build:ts`/`lint:ts`/`test:ts`/`pack:ts`) | Required (`mise run check`, `mise run test:scripts`, and any adapter/SDK/Docker checks for changed areas) |
 | **`Focused`** | **Opt-in**: explicit user signal naming a capability | Full unit, boundary, property-law, acceptance, and conformance rigor for one capability on all its targets | Deferred until graduation |
 | **`Rapid Prototyping`** | **Opt-in**: explicit user signal | One thin slice, one target, filtered tests | Deferred until graduation |
 

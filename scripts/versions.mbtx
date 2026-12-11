@@ -36,7 +36,6 @@ let version_files : Array[(String, String)] = [
   (
     "tests/smoke/smoke_test.mbt", "@expect.expect(@eventing.version()).to_equal(\"",
   ),
-  ("sdks/scala/version.sbt", "ThisBuild / version := \""),
 ]
 
 ///|
@@ -564,17 +563,6 @@ test "package.json lockstep updates version and peerDependencies while preservin
     ),
     [],
   )
-}
-
-///|
-test "sdks/scala/version.sbt lockstep checks and updates version" {
-  let sbt = "ThisBuild / version := \"0.4.0\"\n"
-  assert_eq(mismatches([("sdks/scala/version.sbt", sbt)], "0.5.0"), [
-    "sdks/scala/version.sbt: found 0.4.0, expected 0.5.0",
-  ])
-  let updated = set_source_version("sdks/scala/version.sbt", sbt, "0.5.0")
-  assert_eq(updated, "ThisBuild / version := \"0.5.0\"\n")
-  assert_eq(mismatches([("sdks/scala/version.sbt", updated)], "0.5.0"), [])
 }
 
 ///|

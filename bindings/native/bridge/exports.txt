@@ -1,6 +1,0 @@
-eventing_native_open_session
-eventing_native_close_session
-eventing_native_wire_version
-eventing_native_submit
-eventing_native_next_event
-eventing_native_event_free

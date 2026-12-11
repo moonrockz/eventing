@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the private MoonBit JavaScript foreign-library bridge module (`bindings/js/`, `moonrockz/eventing-js-bridge`) that exposes `moonrockz/eventing`, `moonrockz/eventing-indexeddb`, `moonrockz/eventing-jsonl`, and `moonrockz/eventing-sqlite` to JavaScript hosts (TypeScript npm packages and Scala.js) through versioned externally tagged camelCase JSON + binary sidecar `BridgeReply` envelopes, kind-tagged handles, guarded JS callback trampolines, and native JavaScript `Promise` boundaries, while keeping `pkgs/eventing/` zero-dependency and four-target.
+Defines the private MoonBit JavaScript foreign-library bridge module (`bindings/js/`, `moonrockz/eventing-js-bridge`) that exposes `moonrockz/eventing`, `moonrockz/eventing-indexeddb`, `moonrockz/eventing-jsonl`, and `moonrockz/eventing-sqlite` to JavaScript hosts (TypeScript npm packages) through versioned externally tagged camelCase JSON + binary sidecar `BridgeReply` envelopes, kind-tagged handles, guarded JS callback trampolines, and native JavaScript `Promise` boundaries, while keeping `pkgs/eventing/` zero-dependency and four-target.
 
 ## Requirements
 
