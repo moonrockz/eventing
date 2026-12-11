@@ -1,0 +1,586 @@
+----
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+}
+----
+
+///|
+/// Validate the shared cross-runtime contracts directory (`contracts/`).
+///
+/// Usage:
+///   validate-contracts.mbtx                  # Verify VERSION, MANIFEST.sha256, JSON, and sync parity
+///   validate-contracts.mbtx --update-manifest # Regenerate contracts/MANIFEST.sha256
+///   validate-contracts.mbtx --sync           # Sync embedded MoonBit contract test data and regenerate MANIFEST.sha256
+
+///|
+let contracts_dir : String = "contracts"
+
+///|
+let version_path : String = "contracts/VERSION"
+
+///|
+let manifest_path : String = "contracts/MANIFEST.sha256"
+
+///|
+let wire_contract_path : String = "contracts/wire/v1/vectors.json"
+
+///|
+let js_wire_vectors_path : String = "bindings/js/wire/vectors.json"
+
+///|
+let postgres_wire_contract_path : String = "contracts/postgres/v1/wire-vectors.json"
+
+///|
+let primitives_contract_path : String = "contracts/core/v1/primitives.json"
+
+///|
+let primitives_mbt_path : String = "tests/core-laws/primitives_contract_data_test.mbt"
+
+///|
+let sha256_k : FixedArray[UInt32] = [
+  0x428a2f98U, 0x71374491U, 0xb5c0fbcfU, 0xe9b5dba5U, 0x3956c25bU, 0x59f111f1U, 0x923f82a4U,
+  0xab1c5ed5U, 0xd807aa98U, 0x12835b01U, 0x243185beU, 0x550c7dc3U, 0x72be5d74U, 0x80deb1feU,
+  0x9bdc06a7U, 0xc19bf174U, 0xe49b69c1U, 0xefbe4786U, 0x0fc19dc6U, 0x240ca1ccU, 0x2de92c6fU,
+  0x4a7484aaU, 0x5cb0a9dcU, 0x76f988daU, 0x983e5152U, 0xa831c66dU, 0xb00327c8U, 0xbf597fc7U,
+  0xc6e00bf3U, 0xd5a79147U, 0x06ca6351U, 0x14292967U, 0x27b70a85U, 0x2e1b2138U, 0x4d2c6dfcU,
+  0x53380d13U, 0x650a7354U, 0x766a0abbU, 0x81c2c92eU, 0x92722c85U, 0xa2bfe8a1U, 0xa81a664bU,
+  0xc24b8b70U, 0xc76c51a3U, 0xd192e819U, 0xd6990624U, 0xf40e3585U, 0x106aa070U, 0x19a4c116U,
+  0x1e376c08U, 0x2748774cU, 0x34b0bcb5U, 0x391c0cb3U, 0x4ed8aa4aU, 0x5b9cca4fU, 0x682e6ff3U,
+  0x748f82eeU, 0x78a5636fU, 0x84c87814U, 0x8cc70208U, 0x90befffaU, 0xa4506cebU, 0xbef9a3f7U,
+  0xc67178f2U,
+]
+
+///|
+fn rotr32(x : UInt32, n : Int32) -> UInt32 {
+  (x >> n) | (x << (32 - n))
+}
+
+///|
+/// Compute the lowercase hexadecimal SHA-256 digest of `data` (FIPS 180-4).
+fn sha256_hex(data : Bytes) -> String {
+  let len = data.length()
+  let bit_len = len.to_uint64() * 8UL
+  // Total padded length is a multiple of 64 bytes with 0x80 and 8-byte big-endian bit length.
+  let rem = (len + 9) % 64
+  let padded_len = if rem == 0 { len + 9 } else { len + 9 + (64 - rem) }
+  let buf : FixedArray[Byte] = FixedArray::make(padded_len, b'\x00')
+  for i in 0..<len {
+    buf[i] = data[i]
+  }
+  buf[len] = b'\x80'
+  for i in 0..<8 {
+    let shift = (7 - i) * 8
+    buf[padded_len - 8 + i] = ((bit_len >> shift) & 0xffUL).to_byte()
+  }
+  let mut h0 = 0x6a09e667U
+  let mut h1 = 0xbb67ae85U
+  let mut h2 = 0x3c6ef372U
+  let mut h3 = 0xa54ff53aU
+  let mut h4 = 0x510e527fU
+  let mut h5 = 0x9b05688cU
+  let mut h6 = 0x1f83d9abU
+  let mut h7 = 0x5be0cd19U
+  let w : FixedArray[UInt32] = FixedArray::make(64, 0U)
+  let mut offset = 0
+  while offset < padded_len {
+    for i in 0..<16 {
+      let j = offset + i * 4
+      w[i] = (buf[j].to_uint() << 24) |
+        (buf[j + 1].to_uint() << 16) |
+        (buf[j + 2].to_uint() << 8) |
+        buf[j + 3].to_uint()
+    }
+    for i in 16..<64 {
+      let s0 = rotr32(w[i - 15], 7) ^ rotr32(w[i - 15], 18) ^ (w[i - 15] >> 3)
+      let s1 = rotr32(w[i - 2], 17) ^ rotr32(w[i - 2], 19) ^ (w[i - 2] >> 10)
+      w[i] = w[i - 16] + s0 + w[i - 7] + s1
+    }
+    let mut a = h0
+    let mut b = h1
+    let mut c = h2
+    let mut d = h3
+    let mut e = h4
+    let mut f = h5
+    let mut g = h6
+    let mut h = h7
+    for i in 0..<64 {
+      let s1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25)
+      let ch = (e & f) ^ (e.lnot() & g)
+      let temp1 = h + s1 + ch + sha256_k[i] + w[i]
+      let s0 = rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22)
+      let maj = (a & b) ^ (a & c) ^ (b & c)
+      let temp2 = s0 + maj
+      h = g
+      g = f
+      f = e
+      e = d + temp1
+      d = c
+      c = b
+      b = a
+      a = temp1 + temp2
+    }
+    h0 = h0 + a
+    h1 = h1 + b
+    h2 = h2 + c
+    h3 = h3 + d
+    h4 = h4 + e
+    h5 = h5 + f
+    h6 = h6 + g
+    h7 = h7 + h
+    offset += 64
+  }
+  let hex_digits = "0123456789abcdef"
+  let out = StringBuilder()
+  let words = [h0, h1, h2, h3, h4, h5, h6, h7]
+  for word in words {
+    for i in 0..<8 {
+      let shift = (7 - i) * 4
+      let nibble = ((word >> shift) & 0xfU).reinterpret_as_int()
+      out.write_char(hex_digits[nibble].to_int().unsafe_to_char())
+    }
+  }
+  out.to_string()
+}
+
+///|
+fn is_valid_numeric_part(part : String) -> Bool {
+  if part.is_empty() {
+    return false
+  }
+  if part.length() > 1 && part.has_prefix("0") {
+    return false
+  }
+  for c in part {
+    if c < '0' || c > '9' {
+      return false
+    }
+  }
+  true
+}
+
+///|
+/// Return true when `raw` is a strict `MAJOR.MINOR.PATCH` semantic version.
+fn is_valid_semver(raw : String) -> Bool {
+  let trimmed = raw.trim().to_owned()
+  let parts : Array[String] = []
+  for part in trimmed.split(".") {
+    parts.push(part.to_owned())
+  }
+  if parts.length() != 3 {
+    return false
+  }
+  is_valid_numeric_part(parts[0]) &&
+  is_valid_numeric_part(parts[1]) &&
+  is_valid_numeric_part(parts[2])
+}
+
+///|
+/// Render `tests/core-laws/primitives_contract_data_test.mbt` from `contracts/core/v1/primitives.json`.
+fn render_primitives_mbt(primitives_json : String) -> String {
+  let trimmed = primitives_json.trim_end(chars="\n\r").to_owned()
+  let buf = StringBuilder()
+  buf.write_string("///|\n")
+  buf.write_string(
+    "/// Generated from `contracts/core/v1/primitives.json` by `scripts/validate-contracts.mbtx --sync`.\n",
+  )
+  buf.write_string("/// Do not edit manually.\n")
+  buf.write_string("let core_primitives_contract_json : String =\n")
+  for line in trimmed.split("\n") {
+    let clean = line.trim_end(chars="\r").to_owned()
+    buf.write_string("  #|")
+    buf.write_string(clean)
+    buf.write_string("\n")
+  }
+  buf.to_string()
+}
+
+///|
+async fn collect_contract_files(
+  root : String,
+  rel_prefix : String,
+  out : Array[String],
+) -> Unit {
+  let dir_path = if rel_prefix.is_empty() {
+    root
+  } else {
+    "\{root}/\{rel_prefix}"
+  }
+  let entries = @fs.readdir(dir_path, sort=true)
+  for entry in entries {
+    let rel = if rel_prefix.is_empty() {
+      entry
+    } else {
+      "\{rel_prefix}/\{entry}"
+    }
+    let full = "\{root}/\{rel}"
+    match @fs.kind(full) {
+      @fs.FileKind::Directory => collect_contract_files(root, rel, out)
+      @fs.FileKind::Regular => if rel != "MANIFEST.sha256" { out.push(rel) }
+      _ => ()
+    }
+  }
+}
+
+///|
+fn render_manifest(entries : Array[(String, String)]) -> String {
+  let buf = StringBuilder()
+  for pair in entries {
+    let (digest, rel) = pair
+    buf.write_string(digest)
+    buf.write_string("  ")
+    buf.write_string(rel)
+    buf.write_string("\n")
+  }
+  buf.to_string()
+}
+
+///|
+/// Lexicographical code-unit comparison (`LC_ALL=C` order for ASCII paths),
+/// avoiding MoonBit's default shortlex `String::compare`.
+fn lexical_compare(a : String, b : String) -> Int32 {
+  let min_len = if a.length() < b.length() { a.length() } else { b.length() }
+  for i in 0..<min_len {
+    let ca = a[i]
+    let cb = b[i]
+    if ca != cb {
+      return if ca < cb { -1 } else { 1 }
+    }
+  }
+  if a.length() < b.length() {
+    -1
+  } else if a.length() > b.length() {
+    1
+  } else {
+    0
+  }
+}
+
+///|
+async fn compute_manifest_entries(root : String) -> Array[(String, String)] {
+  let files : Array[String] = []
+  collect_contract_files(root, "", files)
+  files.sort_by(lexical_compare)
+  let entries : Array[(String, String)] = []
+  for rel in files {
+    let bytes = @fs.read_file("\{root}/\{rel}").binary()
+    entries.push((sha256_hex(bytes), rel))
+  }
+  entries
+}
+
+///|
+fn validate_manifest_text(
+  manifest_text : String,
+  expected_entries : Array[(String, String)],
+) -> Array[String] {
+  let errors : Array[String] = []
+  let expected_text = render_manifest(expected_entries)
+  if manifest_text == expected_text {
+    return errors
+  }
+  let actual : Map[String, String] = Map([])
+  let actual_order : Array[String] = []
+  let mut line_no = 0
+  for raw_line in manifest_text.split("\n") {
+    line_no += 1
+    let line = raw_line.trim_end(chars="\r").to_owned()
+    if line.is_empty() {
+      continue
+    }
+    match line.find("  ") {
+      None =>
+        errors.push(
+          "MANIFEST.sha256 line \{line_no}: expected '<sha256>  <path>' format",
+        )
+      Some(idx) => {
+        let digest = line[:idx].to_owned()
+        let rel = line[idx + 2:].to_owned()
+        if digest.length() != 64 {
+          errors.push(
+            "MANIFEST.sha256 line \{line_no}: digest for \{rel} is not 64 hex characters",
+          )
+        }
+        actual[rel] = digest
+        actual_order.push(rel)
+      }
+    }
+  }
+  let expected_order : Array[String] = []
+  for pair in expected_entries {
+    let (digest, rel) = pair
+    expected_order.push(rel)
+    match actual.get(rel) {
+      None => errors.push("MANIFEST.sha256: missing entry for contracts/\{rel}")
+      Some(got) =>
+        if got != digest {
+          errors.push(
+            "MANIFEST.sha256: digest mismatch for contracts/\{rel} (expected \{digest}, found \{got})",
+          )
+        }
+    }
+  }
+  for rel in actual_order {
+    let found = expected_order.any(item => item == rel)
+    if !found {
+      errors.push("MANIFEST.sha256: unlisted or deleted file contracts/\{rel}")
+    }
+  }
+  if errors.is_empty() && actual_order != expected_order {
+    errors.push(
+      "MANIFEST.sha256: entries are not sorted; run validate-contracts.mbtx --update-manifest",
+    )
+  }
+  if errors.is_empty() {
+    errors.push(
+      "MANIFEST.sha256: formatting drift; run validate-contracts.mbtx --update-manifest",
+    )
+  }
+  errors
+}
+
+///|
+fn validate_wire_json(
+  label : String,
+  raw : String,
+  require_postgres~ : Bool = false,
+) -> Array[String] {
+  let errors : Array[String] = []
+  let parsed = @json.parse(raw) catch {
+    err => {
+      errors.push("\{label}: invalid JSON: \{err}")
+      return errors
+    }
+  }
+  match parsed {
+    Object(obj) => {
+      match obj.get("wireVersion") {
+        Some(Number(1.0, ..)) => ()
+        _ => errors.push("\{label}: expected numeric \"wireVersion\": 1")
+      }
+      if require_postgres {
+        match obj.get("postgres") {
+          Some(Object(_)) => ()
+          _ => errors.push("\{label}: expected \"postgres\" JSON object")
+        }
+      }
+    }
+    _ => errors.push("\{label}: expected top-level JSON object")
+  }
+  errors
+}
+
+///|
+fn fail_with(errors : Array[String]) -> Unit {
+  for err in errors {
+    eprintln("❌ \{err}")
+  }
+  @env.exit(1)
+}
+
+///|
+async fn validate_contracts_dir(root : String) -> Array[String] {
+  let errors : Array[String] = []
+  let ver_path = "\{root}/VERSION"
+  if !@fs.exists(ver_path) {
+    errors.push("missing \{ver_path}")
+  } else {
+    let ver = @fs.read_file(ver_path).text()
+    if !is_valid_semver(ver) {
+      errors.push("\{ver_path}: invalid semver '\{ver.trim()}'")
+    }
+  }
+  let r_path = "\{root}/README.md"
+  if !@fs.exists(r_path) {
+    errors.push("missing \{r_path}")
+  } else if @fs.read_file(r_path).text().trim().is_empty() {
+    errors.push("\{r_path}: must not be empty")
+  }
+  let entries = compute_manifest_entries(root)
+  for pair in entries {
+    let (_, rel) = pair
+    if rel.has_suffix(".json") {
+      let text = @fs.read_file("\{root}/\{rel}").text()
+      let _ = @json.parse(text) catch {
+        err => {
+          errors.push("\{root}/\{rel}: invalid JSON: \{err}")
+          Json::null()
+        }
+      }
+    }
+  }
+  let m_path = "\{root}/MANIFEST.sha256"
+  if !@fs.exists(m_path) {
+    errors.push("missing \{m_path}")
+  } else {
+    let manifest_text = @fs.read_file(m_path).text()
+    for err in validate_manifest_text(manifest_text, entries) {
+      errors.push(err)
+    }
+  }
+  errors
+}
+
+///|
+async fn main {
+  let args = @env.args()[1:].to_owned()
+  if args.length() == 1 && args[0] == "--sync" {
+    let primitives_raw = @fs.read_file(primitives_contract_path).text()
+    @fs.write_file(primitives_mbt_path, render_primitives_mbt(primitives_raw))
+    let entries = compute_manifest_entries(contracts_dir)
+    @fs.write_file(manifest_path, render_manifest(entries))
+    println("✅ Synced \{primitives_mbt_path} and updated \{manifest_path}")
+    return
+  }
+  if args.length() == 1 && args[0] == "--update-manifest" {
+    let entries = compute_manifest_entries(contracts_dir)
+    @fs.write_file(manifest_path, render_manifest(entries))
+    println("✅ Updated \{manifest_path} (\{entries.length()} files)")
+    return
+  }
+  if !args.is_empty() {
+    fail_with(["Usage: validate-contracts.mbtx [--update-manifest | --sync]"])
+  }
+  let errors = validate_contracts_dir(contracts_dir)
+  if !@fs.exists(wire_contract_path) {
+    errors.push("missing \{wire_contract_path}")
+  } else {
+    let wire_bytes = @fs.read_file(wire_contract_path).binary()
+    let wire_text = @fs.read_file(wire_contract_path).text()
+    for err in validate_wire_json(wire_contract_path, wire_text) {
+      errors.push(err)
+    }
+    if !@fs.exists(js_wire_vectors_path) {
+      errors.push("missing \{js_wire_vectors_path}")
+    } else {
+      let js_bytes = @fs.read_file(js_wire_vectors_path).binary()
+      if wire_bytes != js_bytes {
+        errors.push(
+          "\{wire_contract_path} differs from \{js_wire_vectors_path}; keep wire vectors byte-for-byte identical",
+        )
+      }
+    }
+  }
+  if !@fs.exists(postgres_wire_contract_path) {
+    errors.push("missing \{postgres_wire_contract_path}")
+  } else {
+    let pg_text = @fs.read_file(postgres_wire_contract_path).text()
+    for
+      err in validate_wire_json(
+        postgres_wire_contract_path,
+        pg_text,
+        require_postgres=true,
+      ) {
+      errors.push(err)
+    }
+  }
+  if !@fs.exists(primitives_contract_path) {
+    errors.push("missing \{primitives_contract_path}")
+  } else if !@fs.exists(primitives_mbt_path) {
+    errors.push("missing \{primitives_mbt_path}")
+  } else {
+    let expected_mbt = render_primitives_mbt(
+      @fs.read_file(primitives_contract_path).text(),
+    )
+    let actual_mbt = @fs.read_file(primitives_mbt_path).text()
+    if actual_mbt != expected_mbt {
+      errors.push(
+        "\{primitives_mbt_path} is out of sync with \{primitives_contract_path}. Run: moonx scripts/toolchain.mbtx scripts/validate-contracts.mbtx --sync",
+      )
+    }
+  }
+  if !errors.is_empty() {
+    fail_with(errors)
+  }
+  let ver = @fs.read_file(version_path).text().trim().to_owned()
+  let count = compute_manifest_entries(contracts_dir).length()
+  println("✅ Contracts v\{ver} valid (\{count} checksummed files)")
+}
+
+///|
+test "sha256_hex matches FIPS 180-4 test vectors" {
+  assert_eq(
+    sha256_hex(b""),
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  )
+  assert_eq(
+    sha256_hex(b"abc"),
+    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+  )
+  assert_eq(
+    sha256_hex(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+    "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
+  )
+}
+
+///|
+test "is_valid_semver validates strict MAJOR.MINOR.PATCH" {
+  assert_true(is_valid_semver("0.1.0"))
+  assert_true(is_valid_semver("1.23.456\n"))
+  assert_false(is_valid_semver(""))
+  assert_false(is_valid_semver("v0.1.0"))
+  assert_false(is_valid_semver("01.0.0"))
+  assert_false(is_valid_semver("0.1"))
+  assert_false(is_valid_semver("0.1.0-alpha"))
+}
+
+///|
+test "lexical_compare sorts in standard LC_ALL=C lexicographical order" {
+  let paths = [
+    "wire/v1/vectors.json", "VERSION", "README.md", "postgres/v1/wire-vectors.json",
+    "core/v1/primitives.json",
+  ]
+  paths.sort_by(lexical_compare)
+  assert_eq(paths, [
+    "README.md", "VERSION", "core/v1/primitives.json", "postgres/v1/wire-vectors.json",
+    "wire/v1/vectors.json",
+  ])
+}
+
+///|
+test "validate_manifest_text detects drift, missing, and extra entries" {
+  let expected = [("a".repeat(64), "VERSION"), ("b".repeat(64), "a.json")]
+  let valid = render_manifest(expected)
+  assert_eq(validate_manifest_text(valid, expected), [])
+  let drifted = "\{"c".repeat(64)}  VERSION\n\{"b".repeat(64)}  a.json\n"
+  let drift_errs = validate_manifest_text(drifted, expected)
+  assert_true(
+    drift_errs.any(e => e.contains("digest mismatch for contracts/VERSION")),
+  )
+  let missing = "\{"a".repeat(64)}  VERSION\n"
+  let missing_errs = validate_manifest_text(missing, expected)
+  assert_true(
+    missing_errs.any(e => e.contains("missing entry for contracts/a.json")),
+  )
+  let extra = valid + "\{"d".repeat(64)}  extra.json\n"
+  let extra_errs = validate_manifest_text(extra, expected)
+  assert_true(
+    extra_errs.any(e => {
+      e.contains("unlisted or deleted file contracts/extra.json")
+    }),
+  )
+}
+
+///|
+async test "validate_contracts_dir verifies clean tree and rejects tampered files" {
+  let dir = @fs.tmpdir(prefix="eventing-contracts-test")
+  defer @fs.rmdir(dir, recursive=true)
+  @fs.write_file("\{dir}/VERSION", "0.1.0\n")
+  @fs.write_file("\{dir}/README.md", "# Contracts\n")
+  @fs.write_file("\{dir}/sample.json", "{\"wireVersion\": 1}\n")
+  let entries = compute_manifest_entries(dir)
+  @fs.write_file("\{dir}/MANIFEST.sha256", render_manifest(entries))
+  assert_eq(validate_contracts_dir(dir), [])
+  // Tampering with sample.json triggers a digest mismatch.
+  @fs.write_file("\{dir}/sample.json", "{\"wireVersion\": 2}\n")
+  let errs = validate_contracts_dir(dir)
+  assert_true(
+    errs.any(e => e.contains("digest mismatch for contracts/sample.json")),
+  )
+  // Invalid JSON is also caught.
+  @fs.write_file("\{dir}/sample.json", "{bad json")
+  let json_errs = validate_contracts_dir(dir)
+  assert_true(json_errs.any(e => e.contains("invalid JSON")))
+}

@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
 #MISE description="Run all validation checks"
-#MISE depends=["validate:packages", "validate:versions", "validate:openspec"]
+#MISE depends=["validate:packages", "validate:versions", "validate:openspec", "validate:contracts"]
 set -euo pipefail

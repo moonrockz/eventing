@@ -81,7 +81,7 @@ flowchart LR
 
 ## Risks / Trade-offs
 
-- **Risk: `contracts/wire/v1/vectors.json` or `contracts/core/v1/primitives.json` drifts from MoonBit tests** → Mitigation: `scripts/validate-contracts.mbtx` enforces byte-exact sync between `contracts/wire/v1/vectors.json` and `bindings/js/wire/vectors.json`, and between `contracts/core/v1/primitives.json` and `tests/core-laws/primitives_contract_data.mbt`, failing `mise run validate` on any drift.
+- **Risk: `contracts/wire/v1/vectors.json` or `contracts/core/v1/primitives.json` drifts from MoonBit tests** → Mitigation: `scripts/validate-contracts.mbtx` enforces byte-exact sync between `contracts/wire/v1/vectors.json` and `bindings/js/wire/vectors.json`, and between `contracts/core/v1/primitives.json` and `tests/core-laws/primitives_contract_data_test.mbt`, failing `mise run validate` on any drift.
 - **Risk: Stale references to deleted Scala files or `bindings/native` break CI or docs** → Mitigation: Audit every file touched in commit `0b75b4c`, run full `Strict` verification (`mise run check`, `mise run test:scripts`, `mise run build:ts`, `mise run lint:ts`, `mise run test:ts`, `mise run build:site`, `mise run check:site`), and verify `git grep` for stale `sdks/scala` or `bindings/native` paths.
 - **Risk: Archiving OpenSpec specs with all requirements removed leaves empty files under `openspec/specs/scala-*`** → Mitigation: Verify `openspec archive` output and remove any empty retired `openspec/specs/scala-*` directories so `mise run openspec:validate` passes strictly.
 

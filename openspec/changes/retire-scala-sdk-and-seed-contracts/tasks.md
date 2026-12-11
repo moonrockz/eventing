@@ -5,7 +5,7 @@
 Bead: `eventing-4jm.1`
 
 - [ ] 1.1 Create `contracts/` (`VERSION` = `0.1.0`, `README.md`, `wire/v1/vectors.json` without `"postgres"`, `postgres/v1/wire-vectors.json` preserving the PR #32 `"postgres"` vectors, and `core/v1/primitives.json` preserving all primitive boundary cases from `PrimitiveParityVectors.scala`) and generate `contracts/MANIFEST.sha256`; verify all files parse as valid JSON and match `sha256sum -c contracts/MANIFEST.sha256`.
-- [ ] 1.2 Add four-target MoonBit contract verification in `tests/core-laws/` (`primitives_contract_data.mbt` + `primitives_contract_test.mbt`) checking every vector in `contracts/core/v1/primitives.json` against `pkgs/eventing/` smart constructors; verify `moon test --target all -p moonrockz/eventing-tests/core-laws` passes on `wasm`, `wasm-gc`, `js`, and `native`.
+- [ ] 1.2 Add four-target MoonBit contract verification in `tests/core-laws/` (`primitives_contract_data_test.mbt` + `primitives_contract_test.mbt`) checking every vector in `contracts/core/v1/primitives.json` against `pkgs/eventing/` smart constructors; verify `moon test --target all -p moonrockz/eventing-tests/core-laws` passes on `wasm`, `wasm-gc`, `js`, and `native`.
 - [ ] 1.3 Add `scripts/validate-contracts.mbtx` (with unit tests and `--update-manifest` mode) and `.config/mise/tasks/validate/contracts`, wire it into `.config/mise/tasks/validate/_default`, and verify `mise run validate:contracts` and `mise run test:scripts -- validate-contracts.mbtx` pass (catching drifted digests, missing/unlisted files, invalid semver, and wire/primitives sync drift).
 
 ## 2. Retire Scala SDK, native bridge, and Scala CI/release machinery
