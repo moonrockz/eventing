@@ -22,7 +22,7 @@ fn fail_with(message : String) -> Unit {
 /// The modules that a release publishes. Keep this list in sync with scripts/publish.mbtx.
 let public_modules : Array[String] = [
   "moonrockz/eventing", "moonrockz/eventing-sqlite", "moonrockz/eventing-postgres",
-  "moonrockz/eventing-jsonl", "moonrockz/eventing-indexeddb",
+  "moonrockz/eventing-jsonl", "moonrockz/eventing-git", "moonrockz/eventing-indexeddb",
 ]
 
 ///|
@@ -415,4 +415,10 @@ test "parse_release_flags parses --include-npm alongside asset paths" {
   let f2 = parse_release_flags(["site.tar.gz"])
   assert_false(f2.include_npm)
   assert_eq(f2.rest, ["site.tar.gz"])
+}
+
+///|
+test "the Git journal is a MoonBit-only module in release notes" {
+  assert_true(public_modules.contains("moonrockz/eventing-git"))
+  assert_false(public_npm_packages.contains("@moonrockz/eventing-git"))
 }

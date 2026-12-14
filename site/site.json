@@ -12,6 +12,7 @@
     "eventing-sqlite",
     "eventing-postgres",
     "eventing-jsonl",
+    "eventing-git",
     "eventing-indexeddb"
   ],
   "api": [
@@ -19,6 +20,7 @@
     "pkgs/eventing-sqlite",
     "pkgs/eventing-postgres",
     "pkgs/eventing-jsonl",
+    "pkgs/eventing-git",
     "pkgs/eventing-indexeddb"
   ],
   "nav": [

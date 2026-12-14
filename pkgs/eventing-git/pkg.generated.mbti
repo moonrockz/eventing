@@ -1,0 +1,86 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing-git"
+
+import {
+  "moonbitlang/core/debug",
+  "moonrockz/eventing",
+  "moonrockz/eventing-git/core",
+  "moonrockz/eventing/archives",
+}
+
+// Values
+
+// Errors
+pub(all) suberror GitError {
+  InvalidBranch(String)
+  InvalidAttempts(Int32)
+  CommandFailed(String, Int32)
+  InvalidObject(String)
+  LocalContention
+  HistoryReplaced
+}
+
+// Types and methods
+pub struct Attempts {
+  // private fields
+}
+pub fn Attempts::Attempts(Int32) -> Self raise GitError
+pub fn Attempts::default() -> Self
+
+pub struct Branch {
+  // private fields
+}
+pub fn Branch::Branch(String) -> Self raise GitError
+
+pub struct Journal {
+  // private fields
+}
+pub fn Journal::Journal(String, Branch) -> Self
+pub async fn Journal::append(Self, @core.Batch) -> Receipt
+pub async fn Journal::pending(Self) -> ReadOnlyArray[@core.Batch]
+pub async fn Journal::prepare(Self, replay? : (@core.Batch, ReadOnlyArray[@core.Entry]) -> @core.Decision, archives? : ReadOnlyArray[@archives.Archive]) -> Publication
+pub async fn Journal::preview(Self, @eventing.StreamId) -> ReadOnlyArray[@core.Entry]
+pub async fn Journal::published(Self) -> Revision
+pub async fn Journal::sync(Self, replay? : (@core.Batch, ReadOnlyArray[@core.Entry]) -> @core.Decision, attempts? : Attempts, archives? : ReadOnlyArray[@archives.Archive]) -> SyncResult
+
+pub(all) enum Outcome {
+  Confirmed
+  Deferred
+  Conflicted(ReadOnlyArray[@core.Conflict])
+}
+
+pub struct Publication {
+  plan : @core.Plan
+  // private fields
+}
+pub async fn Publication::push(Self) -> Push
+
+pub(all) enum Push {
+  NoChange
+  Sent
+  Unconfirmed
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Receipt {
+  Queued(@core.Batch)
+  Published(@core.Entry)
+}
+
+pub struct Revision {
+  history : @core.History
+  archives : ReadOnlyArray[@archives.Archive]
+  // private fields
+}
+pub fn Revision::commit_id(Self) -> String?
+pub fn Revision::scan(Self, after? : @core.Cursor) -> (ReadOnlyArray[@core.Entry], @core.Cursor) raise @core.JournalError
+
+pub struct SyncResult {
+  revision : Revision
+  pending : ReadOnlyArray[@core.Batch]
+  outcome : Outcome
+}
+
+// Type aliases
+
+// Traits

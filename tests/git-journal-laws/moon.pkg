@@ -1,0 +1,6 @@
+import {
+  "moonbitlang/core/quickcheck",
+  "moonrockz/eventing",
+  "moonrockz/eventing-git/core" @journal,
+  "moonrockz/expect",
+} for "test"
