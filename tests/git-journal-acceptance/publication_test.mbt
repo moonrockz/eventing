@@ -20,9 +20,45 @@ priv struct Clones {
 }
 
 ///|
+async fn remove_tree(root : String) -> Unit nocancel {
+  @async.protect_from_cancel(() => {
+    @fs.rmdir(root, recursive=true) catch {
+      _ =>
+        if @env.get_env_var("OS") == Some("Windows_NT") {
+          let pattern = root.replace_all(old="/", new="\\") + "\\*"
+          ignore(
+            @process.collect_output("attrib", [
+              "-R", "-H", "-S", pattern, "/S", "/D",
+            ]) catch {
+              _ => (0, "", "")
+            },
+          )
+          for attempt in 0..<5 {
+            try {
+              @fs.rmdir(root, recursive=true)
+              return
+            } catch {
+              err => if attempt == 4 { raise err } else { @async.sleep(50) }
+            }
+          }
+        } else {
+          ignore(
+            @process.collect_output("chmod", ["-R", "u+rwX", root]) catch {
+              _ => (0, "", "")
+            },
+          )
+          @fs.rmdir(root, recursive=true)
+        }
+    }
+  }) catch {
+    _ => ()
+  }
+}
+
+///|
 async fn[T] with_clones(run : async (Clones) -> T) -> T {
   let root = @fs.tmpdir(prefix="eventing-journal")
-  defer @fs.rmdir(root, recursive=true)
+  defer remove_tree(root)
   ignore(git(root, ["init", "--bare", "-b", "main", "origin.git"]))
   ignore(git(root, ["clone", "origin.git", "west"]))
   let west = root + "/west"

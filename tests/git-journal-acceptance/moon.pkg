@@ -3,6 +3,7 @@ import {
   "moonbitlang/async",
   "moonbitlang/async/fs",
   "moonbitlang/async/process",
+  "moonbitlang/core/env",
   "moonrockz/eventing",
   "moonrockz/eventing/archives",
   "moonrockz/eventing-git/core" @journal,
