@@ -25,6 +25,7 @@ let publish_list : Array[(String, String)] = [
   ("pkgs/eventing-sqlite", "moonrockz/eventing-sqlite"),
   ("pkgs/eventing-postgres", "moonrockz/eventing-postgres"),
   ("pkgs/eventing-jsonl", "moonrockz/eventing-jsonl"),
+  ("pkgs/eventing-git", "moonrockz/eventing-git"),
   ("pkgs/eventing-indexeddb", "moonrockz/eventing-indexeddb"),
 ]
 
@@ -169,4 +170,12 @@ test "publication retries exclude authorization and conflicts" {
     assert_eq(classify(1, "\{code} timeout"), Failed)
   }
   assert_eq(classify(1, "invalid module"), Failed)
+}
+
+///|
+test "the Git journal is published once after the portable core" {
+  assert_eq(publish_list[0].1, "moonrockz/eventing")
+  assert_eq(publish_list.filter(p => p.1 == "moonrockz/eventing-git"), [
+    ("pkgs/eventing-git", "moonrockz/eventing-git"),
+  ])
 }

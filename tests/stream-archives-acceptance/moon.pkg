@@ -1,0 +1,11 @@
+import {
+  "moonrockz/eventing",
+  "moonrockz/eventing/archives",
+  "moonrockz/eventing-git/core" @journal,
+  "moonrockz/expect",
+  "moonrockz/moonspec",
+} for "test"
+
+// Synchronous Gherkin steps exercise the same portable history on each target.
+
+supported_targets = "wasm+wasm-gc+js+native"

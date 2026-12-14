@@ -28,6 +28,9 @@ commands to run it. Update this file and `tests/README.md` whenever a new suite 
 | `pkgs/eventing-sqlite` | Embedded SQLite adapter unit tests + `README.mbt.md` doc checks (`moondb` + `moonsqlite`) | `native`, `js` (`+native+js`) | Isolated from `wasm` and `wasm-gc`; `js` uses `MOONSQLITE_ENGINE` |
 | `pkgs/eventing-postgres/sql` | Pure PostgreSQL SQL, config, and sequence-gap subpackage unit tests + `README.mbt.md` doc checks | `wasm`, `wasm-gc`, `js`, `native` | Imports `moonrockz/eventing` only |
 | `pkgs/eventing-postgres` | PostgreSQL adapter driver, listener, catch-up, and leader unit tests + `README.mbt.md` doc checks | `native`, `wasm` (`+native+wasm`) | Isolated from `wasm-gc` and `js` |
+| `pkgs/eventing-git/core` | Canonical batch, payload size and cursor checks | All four | Portable journal model |
+| `pkgs/eventing-git` | Branch, object ID, retry and documentation checks | Native | Requires Git for integration |
+| `pkgs/eventing/{archives,digest}` | Archive constructors, verified cache, documentation and SHA-256 vectors | All four | Pure core |
 | `pkgs/eventing-jsonl/core` | Pure four-target JSONL engine, codecs, scanner, and `InMemoryFileSystem` unit tests | `wasm`, `wasm-gc`, `js`, `native` | Imports `moonrockz/eventing` only |
 | `pkgs/eventing-jsonl` | OS filesystem JSONL adapter unit tests (`native`, `wasm`, `js`) + `README.mbt.md` doc checks | `native`, `wasm`, `js` (`+native+wasm+js`) | Isolated from `wasm-gc` |
 | `pkgs/eventing-indexeddb/core` | Pure four-target IndexedDB config, 64-bit key codecs, DTOs, `IdbTransactionProgram`, sequential inline projections, and `InMemoryIdbBackend` unit tests | `wasm`, `wasm-gc`, `js`, `native` | Imports `moonrockz/eventing` only |
@@ -41,6 +44,10 @@ commands to run it. Update this file and `tests/README.md` whenever a new suite 
 | `tests/postgres-laws` | Four-target property-based QuickCheck laws for PostgreSQL config smart constructors, DDL identifier safety, JSONB `?` escaping, `PgQuery`, `SQLSTATE` error normalization, and `SequenceGapTracker` invariants | `wasm`, `wasm-gc`, `js`, `native` | Fixed seeds, case counts, and size limits |
 | `tests/postgres-conformance` | Real PostgreSQL Phase 1 `EventStore`, `CheckpointStore`, and `SnapshotStore` conformance and store integration suite (`moonrockz/testcontainers-postgres` + `moonpostgres`) | `native` (`mise run test:docker`) | Marked `// Needs a Docker Engine`; skips explicitly when Docker is unavailable locally, fails under `EVENTING_REQUIRE_DOCKER=true` |
 | `tests/postgres-acceptance` | Real PostgreSQL Gherkin acceptance scenarios (`moonrockz/moonspec` + `moonrockz/expect`) for inline transactional projections, typed `PgTx` handle, JSONB `?` operators, atomic checkpoints, concurrent race recovery, dedicated `LISTEN`/`NOTIFY`, sequence-gap catch-up, and dedicated-session advisory lock leader coordination | `native` (`mise run test:docker`) | Marked `// Needs a Docker Engine`; skips explicitly when Docker is unavailable locally, fails under `EVENTING_REQUIRE_DOCKER=true` |
+| `tests/git-journal-laws` | Binary proposals, identity, replay and cursor laws | All four | Seeded QuickCheck |
+| `tests/git-journal-acceptance` | Two-clone reconciliation, contention, invalid tree and interrupted write cases | Native | Temporary bare origin, Git on PATH |
+| `tests/stream-archives-laws` | Seal, prefix and summary identity laws | All four | Seeded QuickCheck |
+| `tests/stream-archives-acceptance` | Restore, holds, report comparison, eviction and tail replay | All four | In-memory history |
 | `tests/jsonl-laws` | Four-target property-based QuickCheck laws for JSONL config, `SafeFileStem`, codecs, and scanner | `wasm`, `wasm-gc`, `js`, `native` | Fixed seeds, case counts, and size limits |
 | `tests/jsonl-conformance` | Shared Phase 1 `EventStore` conformance suite on `InMemoryFileSystem` (`SingleLog` and `PerStream`) | `wasm`, `wasm-gc`, `js`, `native` | Four-target parity verification |
 | `tests/jsonl-acceptance` | JSONL Gherkin acceptance scenarios on real OS filesystems | `native`, `wasm`, `js` (`+native+wasm+js`) | Covers reopen durability, manifest guards, torn-tail repair, and locking |

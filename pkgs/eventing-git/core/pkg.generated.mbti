@@ -1,0 +1,113 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing-git/core"
+
+import {
+  "moonbitlang/core/debug",
+  "moonrockz/eventing",
+  "moonrockz/eventing/archives",
+}
+
+// Values
+pub fn decode(String) -> Array[Batch] raise JournalError
+
+pub fn encode(ArrayView[Batch]) -> String
+
+pub fn file_name(@eventing.StreamId) -> String
+
+// Errors
+pub(all) suberror JournalError {
+  EmptyBatch
+  LimitExceeded(String)
+  InvalidRecord(String)
+  IdentityConflict(String)
+  ChangedPrefix(@eventing.StreamId)
+  Diverged
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct Batch {
+  id : BatchId
+  stream : @eventing.StreamId
+  base : Prefix
+  events : ReadOnlyArray[Event]
+}
+pub fn Batch::Batch(BatchId, @eventing.StreamId, Prefix, ArrayView[Event]) -> Self raise JournalError
+
+#derive(Eq, Hash, @debug.Debug)
+pub struct BatchId {
+  // private fields
+}
+pub fn BatchId::BatchId(String) -> Self raise @eventing.EventIdError
+pub fn BatchId::as_string(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Block {
+  Incompatible
+  Capacity
+  Identity(String)
+  Dependency(BatchId)
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Conflict {
+  proposal : Batch
+  observed : Prefix
+  reason : Block
+}
+
+pub struct Cursor {
+  // private fields
+}
+pub fn Cursor::decode(String) -> Self raise JournalError
+pub fn Cursor::encode(Self) -> String
+pub fn Cursor::start() -> Self
+
+pub(all) enum Decision {
+  AcceptReplay
+  RejectReplay
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Entry {
+  batch : Batch
+  tail : Prefix
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Event {
+  id : @eventing.EventId
+  payload : Bytes
+}
+pub fn Event::Event(@eventing.EventId, Bytes) -> Self
+
+pub struct History {
+  // private fields
+}
+pub fn History::append(Self, Batch) -> Self raise JournalError
+pub fn History::archive_entries(Self, @eventing.StreamId, @eventing.StreamVersion) -> ReadOnlyArray[@archives.Entry] raise JournalError
+pub fn History::cursor(Self) -> Cursor
+pub fn History::find(Self, Batch) -> Entry? raise JournalError
+pub fn History::from_committed(ArrayView[Batch]) -> Self raise JournalError
+pub fn History::plan(Self, ArrayView[Batch], reserve? : (Batch) -> Bool, replay? : (Batch, ReadOnlyArray[Entry]) -> Decision) -> Plan raise JournalError
+pub fn History::read(Self, @eventing.StreamId) -> ReadOnlyArray[Entry]
+pub fn History::since(Self, Cursor) -> ReadOnlyArray[Entry] raise JournalError
+pub fn History::streams(Self) -> ReadOnlyArray[@eventing.StreamId]
+pub fn History::tail(Self, @eventing.StreamId) -> Prefix
+
+pub struct Plan {
+  history : History
+  additions : ReadOnlyArray[Batch]
+  conflicts : ReadOnlyArray[Conflict]
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Prefix {
+  version : @eventing.StreamVersion?
+  digest : String
+}
+pub fn Prefix::empty() -> Self
+
+// Type aliases
+
+// Traits

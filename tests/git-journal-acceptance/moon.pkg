@@ -1,0 +1,14 @@
+// Native only. Start Git processes in temporary repositories.
+import {
+  "moonbitlang/async",
+  "moonbitlang/async/fs",
+  "moonbitlang/async/process",
+  "moonrockz/eventing",
+  "moonrockz/eventing/archives",
+  "moonrockz/eventing-git/core" @journal,
+  "moonrockz/eventing-git" @git,
+  "moonrockz/expect",
+  "moonrockz/moonspec",
+} for "test"
+
+supported_targets = "native"

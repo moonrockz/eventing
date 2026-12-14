@@ -1,0 +1,120 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing/archives"
+
+import {
+  "moonbitlang/core/debug",
+  "moonrockz/eventing",
+}
+
+// Values
+pub fn decode(String) -> Archive raise ArchiveError
+
+pub fn open_archive(source~ : Source, stream~ : @eventing.StreamId, through~ : @eventing.StreamVersion, schema~ : @eventing.SchemaVersion, summary~ : Bytes, prefix_digest~ : Digest, trusted_id~ : Digest) -> Archive raise ArchiveError
+
+pub fn seal(source~ : Source, stream~ : @eventing.StreamId, entries~ : ReadOnlyArray[Entry], schema~ : @eventing.SchemaVersion, summary~ : Bytes) -> Archive raise ArchiveError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub suberror ArchiveError {
+  InvalidRecord
+  UnsupportedFormat
+  InvalidSource
+  InvalidLocator
+  InvalidRevision
+  InvalidDigest
+  InvalidPrefix
+  PrefixMismatch
+  ManifestMismatch
+  UnsupportedSchema
+  DetailUnavailable
+  ReportMismatch
+  RetentionHold
+  PendingEvents
+  UnresolvedConflict
+  RevisionChanged
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct Archive {
+  // private fields
+}
+pub fn Archive::count(Self) -> Int64
+pub fn Archive::covers(Self, @eventing.StreamId, @eventing.StreamVersion) -> Bool
+pub fn Archive::encode(Self) -> String
+pub fn Archive::identity(Self) -> Digest
+pub fn Archive::prefix_digest(Self) -> Digest
+pub fn[T] Archive::report(Self, supported~ : @eventing.SchemaVersion, prefix_digest~ : Digest, tail~ : ReadOnlyArray[Entry], combine~ : (Bytes, ReadOnlyArray[Entry]) -> T) -> T raise ArchiveError
+pub fn Archive::restore(Self, ReadOnlyArray[Entry]?) -> Cache raise ArchiveError
+pub fn Archive::schema(Self) -> @eventing.SchemaVersion
+pub fn Archive::source(Self) -> Source
+pub fn Archive::stream(Self) -> @eventing.StreamId
+pub fn Archive::summary(Self, @eventing.SchemaVersion) -> Bytes raise ArchiveError
+pub fn Archive::summary_digest(Self) -> Digest
+pub fn Archive::through(Self) -> @eventing.StreamVersion
+pub fn Archive::verify(Self, published~ : Publication, supported~ : @eventing.SchemaVersion, read~ : (Source, @eventing.StreamId, @eventing.StreamVersion) -> ReadOnlyArray[Entry]?, compare~ : (Bytes, ReadOnlyArray[Entry]) -> Reports) -> VerifiedArchive raise ArchiveError
+
+#derive(Eq, @debug.Debug)
+pub struct Cache {
+  // private fields
+}
+pub fn Cache::archive(Self) -> Archive
+pub fn Cache::detail(Self) -> ReadOnlyArray[Entry] raise ArchiveError
+pub fn Cache::evict(Self, VerifiedArchive, retention~ : Retention, current~ : Publication) -> Self raise ArchiveError
+
+#derive(Eq, @debug.Debug)
+pub struct Digest {
+  // private fields
+}
+pub fn Digest::Digest(String) -> Self raise ArchiveError
+pub fn Digest::hex(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Entry {
+  stream : @eventing.StreamId
+  version : @eventing.StreamVersion
+  id : @eventing.EventId
+  canonical : Bytes
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Publication {
+  Pending
+  Conflicted
+  Published(revision~ : Revision, archive_id~ : Digest)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Reports {
+  Reproduced
+  Mismatch
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Retention {
+  Hold
+  EvictLocalCopy
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Revision {
+  // private fields
+}
+pub fn Revision::Revision(String) -> Self raise ArchiveError
+
+#derive(Eq, @debug.Debug)
+pub struct Source {
+  // private fields
+}
+pub fn Source::Source(identity~ : String, locator~ : String) -> Self raise ArchiveError
+pub fn Source::identity(Self) -> String
+pub fn Source::locator(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct VerifiedArchive {
+  // private fields
+}
+
+// Type aliases
+
+// Traits

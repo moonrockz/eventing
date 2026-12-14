@@ -1,0 +1,6 @@
+import {
+  "moonbitlang/core/quickcheck",
+  "moonrockz/eventing",
+  "moonrockz/eventing/archives",
+  "moonrockz/expect",
+} for "test"

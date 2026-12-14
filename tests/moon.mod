@@ -9,6 +9,7 @@ import {
   "moonrockz/eventing-sqlite@0.5.0",
   "moonrockz/eventing-postgres@0.5.0",
   "moonrockz/eventing-jsonl@0.5.0",
+  "moonrockz/eventing-git@0.5.0",
   "moonrockz/eventing-indexeddb@0.5.0",
   "moonrockz/eventing-js-bridge@0.5.0",
   "moonrockz/moonspec@0.13.0",

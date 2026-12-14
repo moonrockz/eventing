@@ -1,0 +1,19 @@
+// The Git host requires native processes. The core package runs on all four targets.
+import {
+  "moonbitlang/async",
+  "moonbitlang/async/process",
+  "moonbitlang/core/env",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+  "moonrockz/eventing",
+  "moonrockz/eventing/archives",
+  "moonrockz/eventing/digest",
+  "moonrockz/eventing-git/core" @journal,
+}
+
+supported_targets = "native"
+
+import {
+  "moonrockz/eventing-git" @git,
+} for "test"

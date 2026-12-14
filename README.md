@@ -13,6 +13,15 @@ and multi-target portability.
 > [moonrockz.github.io/eventing](https://moonrockz.github.io/eventing/). Work is tracked through
 > OpenSpec (`openspec/`) and Beads (`bd`).
 
+## Offline stream replication
+
+The workspace includes an opt-in [Git journal](pkgs/eventing-git/README.mbt.md).
+A native application can queue batches offline and publish to a dedicated branch
+on `origin`. Its portable model uses one cursor per stream. Existing stores keep
+their global position contract. [Verified archives](pkgs/eventing/archives/README.mbt.md)
+let a reader evict disposable local detail and recover it from retained events.
+The new adapter is available from this checkout pending release.
+
 ## Installation
 
 ```shell
@@ -72,6 +81,7 @@ Eventing separates pure domain logic from storage and infrastructure:
 | `pkgs/eventing` | `moonrockz/eventing` | Pure four-target core library (zero external dependencies) |
 | `pkgs/eventing-sqlite` | `moonrockz/eventing-sqlite` | Embedded SQLite `EventStore`, `CheckpointStore`, `SnapshotStore`, and inline projections (`+native+js`) |
 | `pkgs/eventing-postgres` | `moonrockz/eventing-postgres` | Marten-inspired PostgreSQL `EventStore`, checkpoints, snapshots, inline projections, and async coordination (`+native+wasm`, plus pure four-target `sql/`) |
+| `pkgs/eventing-git` | `moonrockz/eventing-git` | Explicit Git journal publication (native host with Git on PATH) and a portable four-target `core/` |
 | `pkgs/eventing-jsonl` | `moonrockz/eventing-jsonl` | Append-only JSONL `EventStore`, `CheckpointStore`, and `SnapshotStore` (`SingleLog` and `PerStream`) with zero C stubs (`+native+wasm+js`, plus pure four-target `core/`) |
 | `pkgs/eventing-indexeddb` | `moonrockz/eventing-indexeddb` | Browser / Web Platform IndexedDB `EventStore`, `CheckpointStore`, `SnapshotStore`, sequential inline projections, and `BroadcastChannel` tab sync (`js`, plus pure four-target `core/`) |
 | `bindings/js` | `moonrockz/eventing-js-bridge` | Private MoonBit JS `foreign_library` bridges and externally tagged camelCase wire codecs powering the TypeScript/npm SDK |

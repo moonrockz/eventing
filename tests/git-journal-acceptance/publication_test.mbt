@@ -1,0 +1,181 @@
+///|
+async fn git(dir : String, args : Array[String]) -> String {
+  let (code, out, err) = @process.collect_output(
+    "git",
+    [
+      "-c", "user.name=Eventing Test", "-c", "user.email=test@localhost", "-c", "commit.gpgSign=false",
+      "-c", "core.hooksPath=/dev/null", ..args,
+    ],
+    cwd=dir,
+  )
+  guard code == 0 else { fail("git \{args[0]} failed: \{err.text()}") }
+  out.text().trim_end(chars="\r\n").to_owned()
+}
+
+///|
+priv struct Clones {
+  root : String
+  west : @git.Journal
+  east : @git.Journal
+}
+
+///|
+async fn[T] with_clones(run : async (Clones) -> T) -> T {
+  let root = @fs.tmpdir(prefix="eventing-journal")
+  defer @fs.rmdir(root, recursive=true)
+  ignore(git(root, ["init", "--bare", "-b", "main", "origin.git"]))
+  ignore(git(root, ["clone", "origin.git", "west"]))
+  let west = root + "/west"
+  ignore(git(west, ["commit", "--allow-empty", "-m", "Product root"]))
+  ignore(git(west, ["push", "origin", "main"]))
+  ignore(git(root, ["clone", "origin.git", "east"]))
+  let branch = @git.Branch("events")
+  run({
+    root,
+    west: @git.Journal(west, branch),
+    east: @git.Journal(root + "/east", branch),
+  })
+}
+
+///|
+fn proposal(
+  stream : String,
+  name : String,
+  base~ : @journal.Prefix = @journal.Prefix::empty(),
+) -> @journal.Batch raise {
+  @journal.Batch(@journal.BatchId(name), @eventing.StreamId(stream), base, [
+    @journal.Event(@eventing.EventId(name + "-1"), b"first"),
+    @journal.Event(@eventing.EventId(name + "-2"), b"\x00\xff\x10"),
+  ])
+}
+
+///|
+priv struct Product {
+  head : String
+  index : Bytes
+  files : String
+  text : String
+}
+
+///|
+async fn product(dir : String) -> Product {
+  {
+    head: git(dir, ["rev-parse", "HEAD"]),
+    index: @fs.read_file(dir + "/.git/index").binary(),
+    files: git(dir, ["ls-files", "-s"]),
+    text: @fs.read_file(dir + "/product.txt").text(),
+  }
+}
+
+///|
+priv struct PublicationWorld {
+  before : Product
+  after : Product
+  expected : @journal.Batch
+  observed : ReadOnlyArray[@journal.Entry]
+  pending : ReadOnlyArray[@journal.Batch]
+  receipt : @git.Receipt
+}
+
+///|
+impl @moonspec.World for PublicationWorld with fn configure(self, setup) {
+  setup.given0("a clone with staged and unstaged product edits", () => {
+    @expect.expect(self.before.files.contains("product.txt")).to_be_true()
+    @expect.expect(self.before.text).to_equal("working")
+  })
+  setup.when0(
+    "the other clone loses the acknowledgment of a two event publication",
+    () => @expect.expect(self.pending).to_equal([self.expected]),
+  )
+  setup.then0(
+    "a retry finds one original batch without changing product state",
+    () => {
+      @expect.expect(self.observed.length()).to_equal(1)
+      let entry = self.observed[0]
+      @expect.expect_all(s => {
+        s.expect(entry.batch).to_equal(self.expected)
+        s.expect(entry.tail.version).to_equal(Some(@eventing.StreamVersion(2L)))
+        s.expect(self.receipt).to_equal(Published(entry))
+        s.expect(self.after.head).to_equal(self.before.head)
+        s.expect(self.after.index).to_equal(self.before.index)
+        s.expect(self.after.files).to_equal(self.before.files)
+        s.expect(self.after.text).to_equal(self.before.text)
+      })
+    },
+  )
+}
+
+///|
+async test "publish two events and recover a lost acknowledgment" {
+  let trace = with_clones(c => {
+    let dir = c.root + "/east"
+    @fs.write_file(dir + "/product.txt", b"staged")
+    ignore(git(dir, ["add", "product.txt"]))
+    @fs.write_file(
+      dir + "/product.txt",
+      b"working",
+      create_mode=CreateOrTruncate,
+    )
+    let before = product(dir)
+    let expected = proposal("team/../A", "west")
+    @expect.expect(c.west.append(expected)).to_equal(Queued(expected))
+    @expect.expect(c.west.append(expected)).to_equal(Queued(expected))
+    @expect.expect(c.west.preview(expected.stream).length()).to_equal(1)
+    @expect.expect(c.west.published().history.streams().length()).to_equal(0)
+    let publication = c.west.prepare()
+    @expect.expect(publication.push() is Sent).to_be_true()
+    let pending = c.west.pending()
+    let first = c.east.sync()
+    let after = product(dir)
+    let observed = first.revision.history.read(expected.stream)
+    let retry = c.west.sync()
+    @expect.expect(retry.revision.commit_id()).to_equal(
+      first.revision.commit_id(),
+    )
+    @expect.expect(retry.pending.is_empty()).to_be_true()
+    let receipt = c.west.append(expected)
+    PublicationWorld::{ before, after, expected, observed, pending, receipt, }
+  })
+  let feature =
+    #|Feature: Isolated journal publication
+    #|  Scenario: The first response is lost
+    #|    Given a clone with staged and unstaged product edits
+    #|    When the other clone loses the acknowledgment of a two event publication
+    #|    Then a retry finds one original batch without changing product state
+  @moonspec.run_or_fail_sync(
+    () => trace,
+    @moonspec.RunOptions::RunOptions([Text("journal.feature", feature)]),
+  )
+}
+
+///|
+async test "the archive record is bound to a published prefix and survives a later append" {
+  with_clones(c => {
+    let batch = proposal("A", "a1")
+    ignore(c.west.append(batch))
+    let base = c.west.sync().revision
+    guard base.commit_id() is Some(locator) else { fail("no publication") }
+    let version = @eventing.StreamVersion(2L)
+    let entries = base.history.archive_entries(batch.stream, version)
+    let archive = @archives.seal(
+      source=@archives.Source(identity="events", locator~),
+      stream=batch.stream,
+      entries~,
+      schema=@eventing.SchemaVersion(1),
+      summary=b"two",
+    )
+    ignore(c.west.sync(archives=[archive]))
+    ignore(c.east.sync())
+    ignore(
+      c.east.append(proposal("A", "a2", base=base.history.tail(batch.stream))),
+    )
+    let latest = c.east.sync().revision
+    @expect.expect(latest.archives).to_equal([archive])
+    @expect.expect(latest.archives[0].restore(Some(entries)).detail()).to_equal(
+      entries,
+    )
+    @expect.expect(latest.scan(after=base.history.cursor()).0.length()).to_equal(
+      1,
+    )
+  })
+}
