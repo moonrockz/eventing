@@ -23,7 +23,7 @@ None.
 
 ## Tracking
 
-Follow-up change to the `git-journal` capability (unblocks `moonrockz/eventing-git@0.6.1` for Mission Control's `__mission-control__` orphan branch).
+Epic `eventing-8e3` tracks this change in story `eventing-8e3.1`. Follow-up change to the `git-journal` capability (unblocks `moonrockz/eventing-git@0.6.1` for Mission Control's `__mission-control__` orphan branch).
 
 ## Impact
 
