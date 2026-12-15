@@ -1,4 +1,22 @@
 ///|
+/// Strip hook `GIT_*` variables so pre-push (and similar) does not redirect
+/// these commands into the product worktree via an inherited `GIT_DIR`.
+fn test_git_environment() -> Map[String, String] {
+  let env = @env.get_env_vars()
+  for key in env.keys().collect() {
+    if key.to_upper().has_prefix("GIT_") {
+      env.remove(key)
+    }
+  }
+  env["GIT_AUTHOR_NAME"] = "Eventing Test"
+  env["GIT_AUTHOR_EMAIL"] = "test@localhost"
+  env["GIT_COMMITTER_NAME"] = "Eventing Test"
+  env["GIT_COMMITTER_EMAIL"] = "test@localhost"
+  env["GIT_TERMINAL_PROMPT"] = "0"
+  env
+}
+
+///|
 async fn git(dir : String, args : Array[String]) -> String {
   let (code, out, err) = @process.collect_output(
     "git",
@@ -7,6 +25,8 @@ async fn git(dir : String, args : Array[String]) -> String {
       "-c", "core.hooksPath=/dev/null", ..args,
     ],
     cwd=dir,
+    inherit_env=false,
+    extra_env=test_git_environment(),
   )
   guard code == 0 else { fail("git \{args[0]} failed: \{err.text()}") }
   out.text().trim_end(chars="\r\n").to_owned()
