@@ -3,27 +3,42 @@ test "branch and object names accept only portable spellings within their bounds
   let part = "0123456789abcdef"
   let hash = part + part + part + part
   let branch = "A" + hash + hash[1:].to_owned()
+  let underscore_branch = "_" + hash + hash[1:].to_owned()
   ignore(Branch("z"))
   ignore(Branch(branch))
+  ignore(Branch(underscore_branch))
   ignore(Branch("eventing-Journal_1"))
+  ignore(Branch("__mission-control__"))
+  ignore(Branch("_meta"))
+  ignore(Branch("__events__"))
+  ignore(Branch("_0"))
   for
     invalid in [
       "",
+      "_",
+      "__",
+      "___",
+      "_-",
+      "_--_",
       "a..b",
       "-flag",
+      "-bad",
+      "--bad",
       "main.lock",
       "1",
       "a/b",
       "a ",
       "é",
       branch + "x",
+      underscore_branch + "x",
     ] {
     assert_true(
       try {
         ignore(Branch(invalid))
         false
       } catch {
-        _ => true
+        InvalidBranch(rejected) => rejected == invalid
+        _ => false
       },
     )
   }
@@ -35,7 +50,8 @@ test "branch and object names accept only portable spellings within their bounds
         ignore(oid(invalid))
         false
       } catch {
-        _ => true
+        InvalidObject(_) => true
+        _ => false
       },
     )
   }

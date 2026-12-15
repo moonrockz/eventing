@@ -100,12 +100,13 @@ three attempts. Pass `attempts=@git.Attempts(n)` for a limit from 1 to 16.
 ## Storage and rollback
 
 Reserve a dedicated origin branch with 1 to 128 ASCII letters, digits,
-hyphens or underscores, beginning with a letter. Protect the branch and
-authorize writers at the remote. Digests detect changes but cannot
-authenticate a writer. Publication uses Git plumbing with hooks disabled.
-It never checks out journal files or stages product files. The local queue
-lives under `refs/eventing/journals/` keyed by the hash of the remote ref.
-Use a separate clone for a different origin.
+hyphens or underscores, starting with a letter or underscore and including
+at least one letter or digit. Protect the branch and authorize writers at
+the remote. Digests detect changes but cannot authenticate a writer.
+Publication uses Git plumbing with hooks disabled. It never checks out
+journal files or stages product files. The local queue lives under
+`refs/eventing/journals/` keyed by the hash of the remote ref. Use a
+separate clone for a different origin.
 
 Format 1 stores a canonical manifest, per-stream logs named by SHA-256 of
 the stream ID and optional archive records. A batch has 1 to 4096 events
