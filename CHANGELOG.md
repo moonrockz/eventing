@@ -7,6 +7,30 @@ is 0.x, a minor release can contain breaking changes.
 <!-- git-cliff: end of header -->
 
 
+## [0.6.0] - 2026-12-15
+
+Adds the opt-in Git journal adapter `moonrockz/eventing-git@0.6.0` and portable verifiable stream archives in `moonrockz/eventing`, seeds versioned cross-runtime `contracts/` for interoperability with [`moonrockz/eventing-scala`](https://github.com/moonrockz/eventing-scala), and ships synced `0.6.0` releases of all six MoonBit workspace modules plus lockstep `@moonrockz/*` TypeScript packages and the `0.6` versioned documentation site (`site-0.6.tar.gz`):
+
+- **`moonrockz/eventing-git@0.6.0`** — Offline-first Git journal that queues complete event batches and publishes them to a dedicated branch on `origin` without touching the product checkout or index. Each stream keeps its own order (no global `EventStore.read_all` contract). Native Git host verifies complete revisions (8 MiB per blob / 32 MiB per tree limits); portable journal model runs on `wasm`, `wasm-gc`, `js`, and `native`. Sync reconciles concurrent writers, recovers lost acknowledgements, surfaces `Confirmed` / `Deferred` / `Conflicted` outcomes with optional domain `replay`, and scans revisions with encodeable cursors and divergence detection.
+- **Verifiable stream archives (`moonrockz/eventing/archives`):** Bind a versioned summary to an exact verified stream prefix. Clients can evict disposable local detail, restore from a retained source after verification, and keep archive identity tied to prefix digests without invalidating journal positions.
+- **Shared cross-runtime contracts (`contracts/` `v0.1.0`):** Checksum-verified primitive boundary vectors, externally tagged camelCase wire vectors (`wireVersion: 1`, byte-identical to `bindings/js/wire/vectors.json`), and PostgreSQL wire vectors, validated by `mise run validate:contracts` and consumable offline by sibling runtimes such as `moonrockz/eventing-scala`.
+- **Scala SDK retirement from this repository:** The in-repo Scala 3 SDK and native C-ABI bridge landed briefly then moved to [`moonrockz/eventing-scala`](https://github.com/moonrockz/eventing-scala); this release does not publish Scala artifacts from `moonrockz/eventing`.
+- **`moonrockz/eventing@0.6.0`**, **`moonrockz/eventing-sqlite@0.6.0`**, **`moonrockz/eventing-postgres@0.6.0`**, **`moonrockz/eventing-jsonl@0.6.0`**, **`moonrockz/eventing-indexeddb@0.6.0`**, and lockstep **`@moonrockz/eventing`**, **`@moonrockz/eventing-indexeddb`**, **`@moonrockz/eventing-jsonl`**, **`@moonrockz/eventing-sqlite`** — Version-aligned workspace release preserving zero external dependencies and four-target portability on `moonrockz/eventing`.
+
+### 🚀 Features
+
+- *(scala-sdk)* Add cross-compiled Scala 3 SDK and native C-ABI bridge ([#32](https://github.com/moonrockz/eventing/pull/32)) by @DamianReeves
+- *(eventing)* Add a Git journal and verifiable stream archives ([#34](https://github.com/moonrockz/eventing/pull/34)) by @DamianReeves
+
+### ⚙️ Maintenance
+
+- Retire Scala SDK and seed shared cross-runtime contracts ([#33](https://github.com/moonrockz/eventing/pull/33)) by @DamianReeves
+
+**Full changelog**: https://github.com/moonrockz/eventing/compare/v0.5.0...v0.6.0
+
+
+
+
 ## [0.5.0] - 2026-12-09
 
 Launches the official TypeScript / npm SDK (`@moonrockz/eventing`, `@moonrockz/eventing-indexeddb`, `@moonrockz/eventing-jsonl`, and `@moonrockz/eventing-sqlite`) backed directly by private MoonBit JavaScript `foreign_library` bridges (`bindings/js/`), alongside synced `0.5.0` releases of all five MoonBit workspace modules and the `0.5` versioned documentation site (`site-0.5.tar.gz`):
