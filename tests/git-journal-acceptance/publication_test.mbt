@@ -76,7 +76,10 @@ async fn remove_tree(root : String) -> Unit nocancel {
 }
 
 ///|
-async fn[T] with_clones(run : async (Clones) -> T) -> T {
+async fn[T] with_clones_on(
+  branch : @git.Branch,
+  run : async (Clones) -> T,
+) -> T {
   let root = @fs.tmpdir(prefix="eventing-journal")
   defer remove_tree(root)
   ignore(git(root, ["init", "--bare", "-b", "main", "origin.git"]))
@@ -85,12 +88,16 @@ async fn[T] with_clones(run : async (Clones) -> T) -> T {
   ignore(git(west, ["commit", "--allow-empty", "-m", "Product root"]))
   ignore(git(west, ["push", "origin", "main"]))
   ignore(git(root, ["clone", "origin.git", "east"]))
-  let branch = @git.Branch("events")
   run({
     root,
     west: @git.Journal(west, branch),
     east: @git.Journal(root + "/east", branch),
   })
+}
+
+///|
+async fn[T] with_clones(run : async (Clones) -> T) -> T {
+  with_clones_on(@git.Branch("events"), run)
 }
 
 ///|
@@ -233,5 +240,55 @@ async test "the archive record is bound to a published prefix and survives a lat
     @expect.expect(latest.scan(after=base.history.cursor()).0.length()).to_equal(
       1,
     )
+  })
+}
+
+///|
+async test "a leading-underscore orphan branch publishes and synchronizes end to end" {
+  with_clones_on(@git.Branch("__mission-control__"), c => {
+    let remote = c.root + "/origin.git"
+    let west_dir = c.root + "/west"
+    let main_head = git(west_dir, ["rev-parse", "HEAD"])
+    @expect.expect(
+      git(west_dir, ["check-ref-format", "--branch", "__mission-control__"]),
+    ).to_equal("__mission-control__")
+    let first = proposal("mission/run-1", "mc-1")
+    @expect.expect(c.west.append(first)).to_equal(Queued(first))
+    let published = c.west.sync()
+    @expect.expect(published.outcome is Confirmed).to_be_true()
+    @expect.expect(published.pending.is_empty()).to_be_true()
+    guard published.revision.commit_id() is Some(root_commit) else {
+      fail("missing initial commit on __mission-control__")
+    }
+    let remote_tip = git(remote, [
+      "rev-parse", "--verify", "refs/heads/__mission-control__",
+    ])
+    let parents = git(remote, ["rev-list", "--parents", "-n", "1", remote_tip])
+    let synced = c.east.sync()
+    let observed = synced.revision.history.read(first.stream)
+    @expect.expect(observed.length()).to_equal(1)
+    let second = proposal(
+      "mission/run-1",
+      "mc-2",
+      base=synced.revision.history.tail(first.stream),
+    )
+    @expect.expect(c.east.append(second)).to_equal(Queued(second))
+    let updated = c.east.sync()
+    @expect.expect(updated.outcome is Confirmed).to_be_true()
+    let readback = c.west.sync()
+    let entries = readback.revision.history.read(first.stream)
+    @expect.expect(entries.length()).to_equal(2)
+    let head_after = git(west_dir, ["rev-parse", "HEAD"])
+    @expect.expect_all(s => {
+      s.expect(remote_tip).to_equal(root_commit)
+      s.expect(parents).to_equal(root_commit)
+      s.expect(head_after).to_equal(main_head)
+      s.expect(synced.revision.commit_id()).to_equal(Some(root_commit))
+      s.expect(observed[0].batch).to_equal(first)
+      s.expect(entries.map(e => e.batch)).to_equal([first, second])
+      s
+      .expect(entries[1].tail.version)
+      .to_equal(Some(@eventing.StreamVersion(4L)))
+    })
   })
 }

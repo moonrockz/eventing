@@ -17,14 +17,16 @@ pub struct Branch {
 
 ///|
 /// Use 1 to 128 ASCII letters, digits, hyphens and underscores. Start with
-/// a letter. Use a branch dedicated to journal data.
+/// a letter or underscore, and include at least one letter or digit. Use a
+/// branch dedicated to journal data.
 pub fn Branch::Branch(text : String) -> Branch raise GitError {
   guard text.length() >= 1 &&
     text.length() <= 128 &&
-    text[0] is ('a'..<='z' | 'A'..<='Z') &&
+    text[0] is ('a'..<='z' | 'A'..<='Z' | '_') &&
     text
     .iter()
-    .all(c => c is ('a'..<='z' | 'A'..<='Z' | '0'..<='9' | '-' | '_')) else {
+    .all(c => c is ('a'..<='z' | 'A'..<='Z' | '0'..<='9' | '-' | '_')) &&
+    text.iter().any(c => c is ('a'..<='z' | 'A'..<='Z' | '0'..<='9')) else {
     raise InvalidBranch(text)
   }
   { value: text, }
