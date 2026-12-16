@@ -1,10 +1,26 @@
 ///|
+let queue_lock_protocol : String = "os-flock"
+
+///|
 let queue_in_process_gate : @async.Mutex = @async.Mutex()
 
 ///|
 async fn queue_fs_mkdir_all(dir : String) -> Unit {
   @fs.mkdir(dir, recursive=true, allow_exist=true) catch {
     _ => raise GitError::CommandFailed("queue_mkdir", 1)
+  }
+}
+
+///|
+async fn queue_fs_create_exclusive(path : String, content : String) -> Bool {
+  try {
+    let file = @fs.open(path, mode=WriteOnly, create_mode=CreateNew, sync=Full)
+    defer file.close()
+    file.write(content)
+    true
+  } catch {
+    @os_error.OSError(_) as err if err.is_EEXIST() => false
+    _ => raise GitError::CommandFailed("queue_marker", 1)
   }
 }
 
@@ -27,7 +43,10 @@ async fn queue_fs_read(path : String) -> String? {
 /// Acquire in-process `@async.Mutex` + OS-level process-scoped advisory `File::lock(Exclusive)`
 /// on persistent never-unlinked `lock_path`. Because the OS kernel automatically releases
 /// `File::lock` on process exit or crash, abandoned lockfiles never wedge recovery.
-async fn[T] queue_fs_with_lock(lock_path : String, body : async () -> T) -> T {
+async fn[T] queue_fs_with_lock(
+  lock_path : String,
+  body : async (async (String, String, String) -> Unit) -> T,
+) -> T {
   let acquired_gate = @async.with_timeout_opt(2000, () => {
     queue_in_process_gate.acquire()
   }) catch {
@@ -47,7 +66,7 @@ async fn[T] queue_fs_with_lock(lock_path : String, body : async () -> T) -> T {
   guard locked is Some(_) else { raise GitError::LocalContention }
   defer lock_file.unlock()
 
-  body()
+  body(queue_fs_write_atomic)
 }
 
 ///|

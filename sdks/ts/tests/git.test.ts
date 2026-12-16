@@ -645,11 +645,119 @@ describe("@moonrockz/eventing-git", () => {
         );
       }
 
+      // Sync nodeWriter2 so its durable QueueDir caches both published commits/blobs.
+      const nodeSynced2 = unwrap(await nodeWriter2.sync());
+      assert.equal(nodeSynced2.revision.entries.length, 2);
+      const tail2 = nodeSynced2.revision.streams[0]?.tail;
+      assert.ok(tail2);
+
+      // 5. A lockfile owned by a live PID is NEVER reclaimed solely because of age.
+      const queueFiles = await fs.readdir(path.join(qRoot, "queue"));
+      const queueJsonName = queueFiles.find(
+        (f) => f.startsWith("q-") && f.endsWith(".json"),
+      );
+      assert.ok(queueJsonName);
+      const liveLockPath = path.join(
+        qRoot,
+        "queue",
+        queueJsonName.replace(/\.json$/, ".lock"),
+      );
+      await fs.writeFile(
+        liveLockPath,
+        JSON.stringify({
+          pid: process.pid,
+          acquired_at_ms: 1,
+          token: "live-writer-token",
+        }),
+        "utf8",
+      );
+      const batch3 = unwrap(
+        Batch.create({
+          id: unwrap(BatchId.parse("gh-3-offline")),
+          stream,
+          base: tail2,
+          events: [
+            JournalEvent.create({
+              id: unwrap(EventId.parse("gh-e3")),
+              payload: new TextEncoder().encode("deployed-v3-offline"),
+            }),
+          ],
+        }),
+      );
+      const contended = await nodeWriter2.append(batch3);
+      assert.equal(Result.isOk(contended), false);
+      if (!Result.isOk(contended)) {
+        assert.ok("localContention" in contended.err);
+      }
+      assert.equal(unwrap(await nodeWriter2.pending()).length, 0);
+      await fs.rm(liveLockPath, { force: true });
+
+      // 6. Mixed-runtime QueueDir marker ("os-flock") is rejected fail-closed on Node.js.
+      const mixedDirPath = path.join(qRoot, "mixed-os-flock");
+      await fs.mkdir(mixedDirPath, { recursive: true });
+      await fs.writeFile(
+        path.join(mixedDirPath, "queue-runtime.json"),
+        JSON.stringify({ format: 1, lock_protocol: "os-flock" }),
+        "utf8",
+      );
+      const mixedJournal = unwrap(
+        GitJournal.github({
+          branch,
+          github,
+          queueDir: unwrap(QueueDir.parse(mixedDirPath)),
+        }),
+      );
+      const mixedRes = await mixedJournal.append(batch1);
+      assert.equal(Result.isOk(mixedRes), false);
+      if (!Result.isOk(mixedRes)) {
+        assert.ok("invalidObject" in mixedRes.err);
+      }
+      assert.equal(unwrap(await mixedJournal.pending()).length, 0);
+
+      // 7. Stop the HTTP server completely and verify BOTH durable reopen and Edge subpath
+      // continue serving published(), pending(), preview(), and append() 100% offline.
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+
+      const edgeOfflinePub = unwrap(await edgeJournal.published());
+      assert.equal(edgeOfflinePub.entries.length, 2);
+      assert.equal(unwrap(await edgeJournal.preview(stream)).length, 2);
+      const edgeBatch3 = unwrap(
+        EdgeBatch.create({
+          id: unwrap(EdgeBatchId.parse("gh-3-edge-offline")),
+          stream,
+          base: tail2,
+          events: [
+            EdgeJournalEvent.create({
+              id: unwrap(EventId.parse("gh-e3-edge")),
+              payload: new TextEncoder().encode("edge-offline"),
+            }),
+          ],
+        }),
+      );
+      const edgeOfflineAppend = unwrap(await edgeJournal.append(edgeBatch3));
+      assert.ok("queued" in edgeOfflineAppend);
+      assert.equal(unwrap(await edgeJournal.preview(stream)).length, 3);
+
+      const nodeReopenedOffline = unwrap(
+        GitJournal.github({ branch, github, queueDir }),
+      );
+      const nodeOfflinePub = unwrap(await nodeReopenedOffline.published());
+      assert.equal(nodeOfflinePub.entries.length, 2);
+      assert.equal(unwrap(await nodeReopenedOffline.pending()).length, 0);
+      assert.equal(unwrap(await nodeReopenedOffline.preview(stream)).length, 2);
+      const nodeOfflineAppend = unwrap(await nodeReopenedOffline.append(batch3));
+      assert.ok("queued" in nodeOfflineAppend);
+      assert.equal(unwrap(await nodeReopenedOffline.pending()).length, 1);
+      assert.equal(unwrap(await nodeReopenedOffline.preview(stream)).length, 3);
+
       // Unused helper assertion to verify EdgePrefix works on the subpath.
       assert.equal(EdgePrefix.empty().version, null);
     } finally {
-      server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      if (server.listening) {
+        server.closeAllConnections();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
       await fs.rm(qRoot, { recursive: true, force: true });
     }
   });

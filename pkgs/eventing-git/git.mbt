@@ -338,15 +338,28 @@ pub fn Journal::with_backend(branch : Branch, backend : &GitBackend) -> Journal 
 
 ///|
 /// Construct a zero-CLI `Journal` backed by GitHub's Git Data REST API via `AsyncHttpTransport`.
-/// Uses `FileQueueStore(dir)` when `queue_dir` is supplied, or `MemoryQueueStore()` otherwise.
+/// Uses `FileQueueStore(dir)` + durable verified-object caching inside `dir` when `queue_dir` is
+/// supplied (preserving full offline reads and appends across restarts), or `MemoryQueueStore()`
+/// with in-memory object caching otherwise.
 pub fn Journal::github(
   branch~ : Branch,
   config~ : @github.GitHubConfig,
   queue_dir? : QueueDir,
 ) -> Journal {
   let inner = match queue_dir {
-    Some(dir) =>
-      @github_http.github_journal(branch~, config~, queue=FileQueueStore(dir))
+    Some(dir) => {
+      let remote = FileCachedRemoteStore::new(
+        dir,
+        @github.GitHubRemoteStore(
+          config~,
+          transport=@github_http.AsyncHttpTransport(),
+        ),
+      )
+      @journal.Journal::with_backend(
+        branch,
+        @journal.SplitGitBackend(queue=FileQueueStore(dir), remote~),
+      )
+    }
     None => @github_http.github_journal(branch~, config~)
   }
   { inner, }

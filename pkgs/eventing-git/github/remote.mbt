@@ -1,9 +1,20 @@
 ///|
+priv struct CachedGitHubCommit {
+  info : @journal.CommitInfo
+  msg_bytes : Int32
+  envelope_bytes : Int32
+}
+
+///|
 /// Four-target `GitRemoteStore` backed by the GitHub Git Data REST API (`2022-11-28`)
-/// over any `HttpTransport`.
+/// over any `HttpTransport`. Caches verified immutable commits and blobs in memory so
+/// offline `published()`, `pending()`, `preview()`, and `append()` succeed without
+/// network access after the first sync.
 pub struct GitHubRemoteStore {
   priv config : GitHubConfig
   priv transport : &HttpTransport
+  priv commits : Map[@journal.Oid, CachedGitHubCommit]
+  priv blobs : Map[@journal.Oid, String]
 }
 
 ///|
@@ -12,7 +23,7 @@ pub fn GitHubRemoteStore::GitHubRemoteStore(
   config~ : GitHubConfig,
   transport~ : &HttpTransport,
 ) -> GitHubRemoteStore {
-  { config, transport, }
+  { config, transport, commits: Map([]), blobs: Map([]), }
 }
 
 ///|
@@ -162,6 +173,32 @@ pub impl @journal.GitRemoteStore for GitHubRemoteStore with fn read_commit(
   max_tree_bytes~,
   max_files~,
 ) {
+  let max_commit_envelope = if max_commit_bytes > 2147483647 / 4 {
+    2147483647
+  } else {
+    max_commit_bytes * 4 + 4096
+  }
+  if self.commits.get(tip) is Some(cached) {
+    guard cached.envelope_bytes <= max_commit_envelope &&
+      cached.msg_bytes <= max_commit_bytes else {
+      raise @journal.JournalError::LimitExceeded("commit")
+    }
+    guard cached.info.entries().length() <= max_files else {
+      raise @journal.GitError::InvalidObject("tree entry")
+    }
+    let mut cached_tree_bytes = 0
+    for entry in cached.info.entries() {
+      let entry_bytes = 7 +
+        @utf8.encode(entry.path()).length() +
+        1 +
+        entry.oid().as_string().length() / 2
+      guard entry_bytes <= max_tree_bytes - cached_tree_bytes else {
+        raise @journal.JournalError::LimitExceeded("tree")
+      }
+      cached_tree_bytes += entry_bytes
+    }
+    return cached.info
+  }
   let commit_resp = self.send(
     "read_commit",
     Get,
@@ -173,19 +210,19 @@ pub impl @journal.GitRemoteStore for GitHubRemoteStore with fn read_commit(
   // Bound the commit JSON envelope generously relative to max_commit_bytes (default 64 KiB)
   // while still rejecting oversized commit payloads before parsing.
   let commit_json_bytes = @utf8.encode(commit_resp.body).length()
-  let max_commit_envelope = if max_commit_bytes > 2147483647 / 4 {
-    2147483647
-  } else {
-    max_commit_bytes * 4 + 4096
-  }
   guard commit_json_bytes <= max_commit_envelope else {
     raise @journal.JournalError::LimitExceeded("commit")
   }
   let commit_obj = parse_json_object(commit_resp.body, "commit")
-  if commit_obj.get("message") is Some(String(msg)) {
-    guard @utf8.encode(msg).length() <= max_commit_bytes else {
-      raise @journal.JournalError::LimitExceeded("commit")
+  let msg_bytes = match commit_obj.get("message") {
+    Some(String(msg)) => {
+      let len = @utf8.encode(msg).length()
+      guard len <= max_commit_bytes else {
+        raise @journal.JournalError::LimitExceeded("commit")
+      }
+      len
     }
+    _ => 0
   }
   let tree_ref = json_object(commit_obj, "tree", "commit")
   let tree_oid = @journal.Oid(json_string(tree_ref, "sha", "tree"))
@@ -247,7 +284,9 @@ pub impl @journal.GitRemoteStore for GitHubRemoteStore with fn read_commit(
     tree_bytes += entry_bytes
     entries.push(@journal.TreeEntry(path~, oid=blob_oid, size~))
   }
-  @journal.CommitInfo(oid=tip, parent~, entries~)
+  let info = @journal.CommitInfo(oid=tip, parent~, entries~)
+  self.commits[tip] = { info, msg_bytes, envelope_bytes: commit_json_bytes, }
+  info
 }
 
 ///|
@@ -256,6 +295,12 @@ pub impl @journal.GitRemoteStore for GitHubRemoteStore with fn read_blob(
   oid,
   max_bytes~,
 ) {
+  if self.blobs.get(oid) is Some(cached) {
+    guard @utf8.encode(cached).length() <= max_bytes else {
+      raise @journal.JournalError::LimitExceeded("blob")
+    }
+    return cached
+  }
   let resp = self.send("read_blob", Get, "/git/blobs/\{oid.as_string()}")
   guard resp.status == 200 else {
     raise @journal.GitError::CommandFailed("read_blob", resp.status)
@@ -285,9 +330,11 @@ pub impl @journal.GitRemoteStore for GitHubRemoteStore with fn read_blob(
   guard raw_bytes.length() == declared_size && raw_bytes.length() <= max_bytes else {
     raise @journal.GitError::InvalidObject("blob bytes")
   }
-  @utf8.decode(raw_bytes) catch {
+  let content = @utf8.decode(raw_bytes) catch {
     _ => raise @journal.GitError::InvalidObject("blob encoding")
   }
+  self.blobs[oid] = content
+  content
 }
 
 ///|

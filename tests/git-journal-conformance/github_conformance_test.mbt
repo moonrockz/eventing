@@ -111,7 +111,33 @@ test "GitHubRemoteStore enforces GitHub HTTP errors, redaction, empty repo 409, 
     @expect.expect(deferred.pending).to_equal([b1])
     server.set_reject_pushes(false)
     let trusted = west.sync().revision
-    guard trusted.commit_id() is Some(tip_sha) else { fail("missing tip") }
+    guard trusted.commit_id() is Some(tip_sha0) else { fail("missing tip") }
+
+    // 3b. Once synced, published(), pending(), preview(), and append() work 100% offline
+    // using GitHubRemoteStore's in-memory verified-object cache even when GitHub returns 503.
+    server.set_force_status(Some(503))
+    @expect.expect(west.published().commit_id()).to_equal(Some(tip_sha0))
+    @expect.expect(west.pending().is_empty()).to_be_true()
+    @expect.expect(west.preview(@eventing.StreamId("orders")).length()).to_equal(
+      1,
+    )
+    let b2 = @journal.Batch(
+      @journal.BatchId("b2-offline"),
+      @eventing.StreamId("orders"),
+      trusted.history.tail(@eventing.StreamId("orders")),
+      [@journal.Event(@eventing.EventId("e2"), b"two-offline")],
+    )
+    @expect.expect(west.append(b2)).to_equal(@journal.Receipt::Queued(b2))
+    @expect.expect(west.pending()).to_equal([b2])
+    @expect.expect(west.preview(@eventing.StreamId("orders")).length()).to_equal(
+      2,
+    )
+    server.set_force_status(None)
+    let synced2 = west.sync()
+    @expect.expect(synced2.outcome is Confirmed).to_be_true()
+    guard synced2.revision.commit_id() is Some(tip_sha) else {
+      fail("missing tip after offline append sync")
+    }
 
     // 4. Reject symlink (mode 120000), subtree (040000), truncated tree, merge commit, and oversized blob.
     let symlink_commit = server.inject_commit(
