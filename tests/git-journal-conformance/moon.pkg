@@ -15,5 +15,6 @@ import {
 import {
   "moonbitlang/core/debug",
   "moonrockz/eventing/testing",
+  "moonrockz/eventing-git/browser_core",
   "moonrockz/eventing-tests/git-journal-conformance" @conformance,
 } for "test"

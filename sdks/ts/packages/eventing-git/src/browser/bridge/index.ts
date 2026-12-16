@@ -1,0 +1,36 @@
+import * as raw from "./raw.js";
+
+export const WIRE_VERSION = 1 as const;
+
+export const gitBrowserBridge = {
+  wireVersion: WIRE_VERSION,
+  parseDbName: raw.gb_parse_db_name,
+  parseChannelName: raw.gb_parse_channel_name,
+  parseOwner: raw.gb_parse_owner,
+  parseRepo: raw.gb_parse_repo,
+  parseToken: raw.gb_parse_token,
+  parseApiBase: raw.gb_parse_api_base,
+  parseBranch: raw.gb_parse_branch,
+  parseAttempts: raw.gb_parse_attempts,
+  parseBatchId: raw.gb_parse_batch_id,
+  parseBatch: raw.gb_parse_batch,
+  parseCursor: raw.gb_parse_cursor,
+  prefixEmpty: raw.gb_prefix_empty,
+  cursorStart: raw.gb_cursor_start,
+  envGlobal: raw.gb_env_global,
+  envUnavailable: raw.gb_env_unavailable,
+  envCustom: raw.gb_env_custom,
+  journalOpen: raw.gb_journal_open,
+  journalAppend: raw.gb_journal_append,
+  journalPublished: raw.gb_journal_published,
+  journalPending: raw.gb_journal_pending,
+  journalPreview: raw.gb_journal_preview,
+  journalScan: raw.gb_journal_scan,
+  journalPrepare: raw.gb_journal_prepare,
+  publicationPush: raw.gb_publication_push,
+  journalSync: raw.gb_journal_sync,
+  journalSubscribe: raw.gb_journal_subscribe,
+  unsubscribe: raw.gb_unsubscribe,
+  journalClose: raw.gb_journal_close,
+  journalIsClosed: raw.gb_journal_is_closed,
+} as const;

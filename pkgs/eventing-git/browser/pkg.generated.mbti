@@ -1,0 +1,70 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing-git/browser"
+
+import {
+  "moonrockz/eventing",
+  "moonrockz/eventing-git/browser_core",
+  "moonrockz/eventing-git/core",
+  "moonrockz/eventing-git/github",
+  "moonrockz/eventing/archives",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+pub struct BrowserGitJournal {
+  // private fields
+}
+pub async fn BrowserGitJournal::append(Self, @core.Batch) -> @core.Receipt
+pub fn BrowserGitJournal::as_core(Self) -> @core.Journal
+pub fn BrowserGitJournal::branch(Self) -> @core.Branch
+pub fn BrowserGitJournal::close(Self) -> Unit
+pub fn BrowserGitJournal::database(Self) -> @browser_core.BrowserDbName
+pub fn BrowserGitJournal::is_closed(Self) -> Bool
+pub async fn BrowserGitJournal::open(branch~ : @core.Branch, config~ : @browser_core.BrowserJournalConfig, env? : BrowserIdbEnv) -> Self
+pub async fn BrowserGitJournal::open_with_transport(branch~ : @core.Branch, config~ : @browser_core.BrowserJournalConfig, transport~ : &@github.HttpTransport, env? : BrowserIdbEnv) -> Self
+pub async fn BrowserGitJournal::pending(Self) -> ReadOnlyArray[@core.Batch]
+pub async fn BrowserGitJournal::prepare(Self, replay? : (@core.Batch, ReadOnlyArray[@core.Entry]) -> @core.Decision raise, archives? : ReadOnlyArray[@archives.Archive]) -> @core.Publication
+pub async fn BrowserGitJournal::preview(Self, @eventing.StreamId) -> ReadOnlyArray[@core.Entry]
+pub async fn BrowserGitJournal::published(Self) -> @core.Revision
+pub fn BrowserGitJournal::subscribe(Self, (@browser_core.QueueNotification) -> Unit) -> () -> Unit
+pub async fn BrowserGitJournal::sync(Self, replay? : (@core.Batch, ReadOnlyArray[@core.Entry]) -> @core.Decision raise, attempts? : @core.Attempts, archives? : ReadOnlyArray[@archives.Archive]) -> @core.SyncResult
+
+#external
+pub type BrowserIdbEnv
+pub fn BrowserIdbEnv::global() -> Self
+pub fn BrowserIdbEnv::unavailable() -> Self
+
+pub struct IndexedDbQueueDb {
+  // private fields
+}
+pub fn IndexedDbQueueDb::database(Self) -> @browser_core.BrowserDbName
+pub async fn IndexedDbQueueDb::open(database~ : @browser_core.BrowserDbName, env? : BrowserIdbEnv) -> Self
+pub impl @browser_core.BrowserQueueDb for IndexedDbQueueDb
+
+// Type aliases
+pub using @browser_core {type BrowserCachedRemoteStore}
+
+pub using @browser_core {type BrowserChannelName}
+
+pub using @browser_core {type BrowserDbName}
+
+pub using @browser_core {type BrowserJournalConfig}
+
+pub using @browser_core {type BrowserQueueStore}
+
+pub using @browser_core {type BrowserStoreError}
+
+pub using @browser_core {type CallbackBrowserQueueDb}
+
+pub using @browser_core {type CallbackHttpTransport}
+
+pub using @browser_core {type InMemoryBrowserQueueDb}
+
+pub using @browser_core {type QueueNotification}
+
+pub using @browser_core {trait BrowserQueueDb}
+
+// Traits

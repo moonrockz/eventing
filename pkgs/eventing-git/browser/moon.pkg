@@ -1,0 +1,14 @@
+// Target gate: Browser / Web Platform IndexedDB + BroadcastChannel + Web fetch runtime
+// targets js only with zero node:* imports. Four-target queue/cache/callback core lives in
+// moonrockz/eventing-git/browser_core.
+import {
+  "moonbitlang/async/js_async",
+  "moonrockz/eventing",
+  "moonrockz/eventing/archives",
+  "moonrockz/eventing-git/browser_core",
+  "moonrockz/eventing-git/core" @journal,
+  "moonrockz/eventing-git/github",
+  "moonrockz/eventing-git/github_http",
+}
+
+supported_targets = "js"

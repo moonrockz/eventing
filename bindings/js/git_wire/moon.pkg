@@ -1,6 +1,7 @@
 // Pure four-target wire codecs for moonrockz/eventing-git JS bridge envelopes.
 import {
   "moonrockz/eventing",
+  "moonrockz/eventing-git/browser_core",
   "moonrockz/eventing-git/core" @journal,
   "moonrockz/eventing-git/github",
   "moonrockz/eventing-js-bridge/wire",

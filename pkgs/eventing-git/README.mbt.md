@@ -8,12 +8,17 @@ The server host (`moonrockz/eventing-git`) runs on `native`, `wasm`, and
 Node.js (`js`), offering both `CliGitBackend` (with Git on PATH and a local
 repository) and zero-CLI `Journal::github` (`FileQueueStore` or
 `MemoryQueueStore` paired with `moonrockz/eventing-git/github` and
-`moonrockz/eventing-git/github_http`). Import `moonrockz/eventing-git` as
-`@git`, `moonrockz/eventing-git/core` as `@journal`,
-`moonrockz/eventing-git/github` as `@github`, and `moonrockz/eventing` as
-`@eventing`. Both `core` (`Journal`, `GitBackend`, `InMemoryGitBackend`,
-`MemoryQueueStore`) and `github` (`GitHubRemoteStore`, `HttpTransport`,
-`GitHubConfig`) run on all four targets (`wasm`, `wasm-gc`, `js`, and
+`moonrockz/eventing-git/github_http`). Browser hosts use
+`moonrockz/eventing-git/browser` (`js` only, zero `node:*` imports) for durable
+IndexedDB queue + object caching and `BroadcastChannel` tab sync. Import
+`moonrockz/eventing-git` as `@git`, `moonrockz/eventing-git/core` as `@journal`,
+`moonrockz/eventing-git/github` as `@github`,
+`moonrockz/eventing-git/browser_core` as `@browser_core`, and
+`moonrockz/eventing` as `@eventing`. `core` (`Journal`, `GitBackend`,
+`InMemoryGitBackend`, `MemoryQueueStore`), `github` (`GitHubRemoteStore`,
+`HttpTransport`, `GitHubConfig`), and `browser_core` (`BrowserQueueDb`,
+`BrowserQueueStore`, `BrowserCachedRemoteStore`, `CallbackBrowserQueueDb`,
+`CallbackHttpTransport`) run on all four targets (`wasm`, `wasm-gc`, `js`, and
 `native`) with zero `moonbitlang/async` dependency.
 
 ## Queue two events and retry

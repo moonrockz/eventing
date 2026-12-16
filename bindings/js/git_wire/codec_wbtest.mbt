@@ -39,4 +39,23 @@ test "git_wire codecs round-trip batches, prefixes, receipts, conflicts, outcome
     "__mission-control__",
   )
   assert_eq(decode_attempts(@wire.encode_int32(5)).as_int32(), 5)
+  assert_eq(
+    encode_browser_store_error(
+      UnsupportedSchemaVersion(found=2, max_supported=1),
+    ).stringify(),
+    "{\"unsupportedSchemaVersion\":{\"found\":2,\"maxSupported\":1}}",
+  )
+  assert_eq(
+    encode_browser_store_error(Unavailable("no idb")).stringify(),
+    "{\"unavailable\":{\"reason\":\"no idb\"}}",
+  )
+  let notif = @browser_core.QueueNotification(
+    database=@browser_core.BrowserDbName("db-1"),
+    branch=@journal.Branch("__mission-control__"),
+    published=None,
+    version=3L,
+  )
+  let notif_json = encode_queue_notification(notif).stringify()
+  assert_true(notif_json.contains("\"database\":\"db-1\""))
+  assert_true(notif_json.contains("\"version\":\"3\""))
 }

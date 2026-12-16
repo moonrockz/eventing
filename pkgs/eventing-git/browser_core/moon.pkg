@@ -1,0 +1,17 @@
+// Pure four-target (wasm, wasm-gc, js, native) browser queue store, verified-object cache,
+// config/notification domain types, and %async.suspend callback host adapters with zero
+// moonbitlang/async dependency.
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+  "moonrockz/eventing/digest",
+  "moonrockz/eventing-git/core" @journal,
+  "moonrockz/eventing-git/github",
+}
+
+import {
+  "moonrockz/eventing",
+  "moonrockz/eventing-git/browser_core",
+} for "test"

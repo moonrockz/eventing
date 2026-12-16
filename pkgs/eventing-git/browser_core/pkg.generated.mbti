@@ -1,0 +1,107 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing-git/browser_core"
+
+import {
+  "moonbitlang/core/debug",
+  "moonrockz/eventing-git/core",
+  "moonrockz/eventing-git/github",
+}
+
+// Values
+pub let browser_schema_format_version : Int32
+
+pub fn[T] run_host_async(async () -> T, (Result[T, Error]) -> Unit) -> Unit
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror BrowserStoreError {
+  InvalidDatabaseName(String)
+  InvalidChannelName(String)
+  Unavailable(String)
+  UnsupportedSchemaVersion(found~ : Int32, max_supported~ : Int32)
+  Closed(String)
+  StorageError(String)
+}
+
+// Types and methods
+pub struct BrowserCachedRemoteStore {
+  // private fields
+}
+pub fn BrowserCachedRemoteStore::BrowserCachedRemoteStore(db~ : &BrowserQueueDb, inner~ : &@core.GitRemoteStore) -> Self
+pub impl @core.GitRemoteStore for BrowserCachedRemoteStore
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct BrowserChannelName {
+  // private fields
+}
+pub fn BrowserChannelName::BrowserChannelName(String) -> Self raise BrowserStoreError
+pub fn BrowserChannelName::as_string(Self) -> String
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct BrowserDbName {
+  // private fields
+}
+pub fn BrowserDbName::BrowserDbName(String) -> Self raise BrowserStoreError
+pub fn BrowserDbName::as_string(Self) -> String
+
+#derive(Eq)
+pub struct BrowserJournalConfig {
+  // private fields
+}
+pub fn BrowserJournalConfig::BrowserJournalConfig(database~ : BrowserDbName, github~ : @github.GitHubConfig, broadcast_channel? : BrowserChannelName) -> Self
+pub fn BrowserJournalConfig::broadcast_channel(Self) -> BrowserChannelName?
+pub fn BrowserJournalConfig::database(Self) -> BrowserDbName
+pub fn BrowserJournalConfig::github(Self) -> @github.GitHubConfig
+pub impl @debug.Debug for BrowserJournalConfig
+
+pub struct BrowserQueueStore {
+  // private fields
+}
+pub fn BrowserQueueStore::BrowserQueueStore(&BrowserQueueDb, database? : BrowserDbName, branch? : @core.Branch, on_commit? : (QueueNotification) -> Unit) -> Self
+pub impl @core.LocalQueueStore for BrowserQueueStore
+
+pub struct CallbackBrowserQueueDb {
+  // private fields
+}
+pub fn CallbackBrowserQueueDb::CallbackBrowserQueueDb(on_get_queue~ : (String, (Result[String?, @core.GitError]) -> Unit) -> Unit, on_cas_queue~ : (String, String?, String, (Result[Bool, @core.GitError]) -> Unit) -> Unit, on_get_commit~ : (String, (Result[String?, @core.GitError]) -> Unit) -> Unit, on_put_commit~ : (String, String, (Result[Unit, @core.GitError]) -> Unit) -> Unit, on_get_blob~ : (String, (Result[String?, @core.GitError]) -> Unit) -> Unit, on_put_blob~ : (String, String, (Result[Unit, @core.GitError]) -> Unit) -> Unit, on_close? : () -> Unit) -> Self
+pub impl BrowserQueueDb for CallbackBrowserQueueDb
+
+pub struct CallbackHttpTransport {
+  // private fields
+}
+pub fn CallbackHttpTransport::CallbackHttpTransport((@github.HttpRequest, (Result[@github.HttpResponse, @core.GitError]) -> Unit) -> Unit) -> Self
+pub impl @github.HttpTransport for CallbackHttpTransport
+
+pub struct InMemoryBrowserQueueDb {
+  // private fields
+}
+pub fn InMemoryBrowserQueueDb::InMemoryBrowserQueueDb() -> Self
+pub fn InMemoryBrowserQueueDb::share(Self) -> Self
+pub impl BrowserQueueDb for InMemoryBrowserQueueDb
+
+#derive(Eq, @debug.Debug)
+pub struct QueueNotification {
+  // private fields
+}
+pub fn QueueNotification::QueueNotification(database~ : BrowserDbName, branch~ : @core.Branch, published~ : @core.Oid?, version~ : Int64) -> Self raise BrowserStoreError
+pub fn QueueNotification::branch(Self) -> @core.Branch
+pub fn QueueNotification::database(Self) -> BrowserDbName
+pub fn QueueNotification::encode_json(Self) -> String
+pub fn QueueNotification::local_ref(Self) -> @core.LocalRef
+pub fn QueueNotification::parse_untrusted(String) -> Self?
+pub fn QueueNotification::published(Self) -> @core.Oid?
+pub fn QueueNotification::version(Self) -> Int64
+
+// Type aliases
+
+// Traits
+pub(open) trait BrowserQueueDb {
+  async fn get_queue(Self, String) -> String?
+  async fn cas_queue_raw(Self, String, expected_raw~ : String?, next_raw~ : String) -> Bool
+  async fn get_commit(Self, String) -> String?
+  async fn put_commit(Self, String, String) -> Unit
+  async fn get_blob(Self, String) -> String?
+  async fn put_blob(Self, String, String) -> Unit
+  fn is_closed(Self) -> Bool
+  fn close(Self) -> Unit
+}

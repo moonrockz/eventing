@@ -32,6 +32,61 @@ gitj:branch a skos:Concept ;
     skos:related gitj:git-remote-store, gitj:local-ref ;
     skos:scopeNote "Distinct from LocalRef: Branch identifies the shared remote ref under refs/heads/<branch>, whereas LocalRef identifies the clone-local queue ref."@en .
 
+gitj:browser-cached-remote-store a skos:Concept ;
+    skos:definition "A four-target GitRemoteStore decorator backed by BrowserQueueDb that persists verified immutable commits and blobs for offline reads and appends across browser reloads."@en ;
+    skos:prefLabel "BrowserCachedRemoteStore"@en ;
+    skos:related gitj:browser-queue-db, gitj:git-remote-store, gitj:github-remote-store .
+
+gitj:browser-channel-name a skos:Concept ;
+    skos:definition "A validated Web Platform BroadcastChannel name (1 to 128 printable non-whitespace characters) used to broadcast QueueNotification events across browser tabs."@en ;
+    skos:prefLabel "BrowserChannelName"@en ;
+    skos:related gitj:browser-journal-config, gitj:queue-notification .
+
+gitj:browser-db-name a skos:Concept ;
+    skos:definition "A validated IndexedDB database name (1 to 128 printable non-whitespace characters) identifying a browser Git journal persistence database."@en ;
+    skos:prefLabel "BrowserDbName"@en ;
+    skos:related gitj:browser-git-journal, gitj:browser-journal-config, gitj:indexed-db-queue-db .
+
+gitj:browser-git-journal a skos:Concept ;
+    skos:definition "A zero-Node-import browser Git journal composing IndexedDbQueueDb, BrowserQueueStore, BrowserCachedRemoteStore, GitHubRemoteStore, AsyncHttpTransport, and optional BroadcastChannel tab sync."@en ;
+    skos:prefLabel "BrowserGitJournal"@en ;
+    skos:related gitj:browser-db-name, gitj:browser-idb-env, gitj:indexed-db-queue-db, gitj:journal .
+
+gitj:browser-idb-env a skos:Concept ;
+    skos:definition "An opaque handle supplying Web Platform indexedDB and IDBKeyRange globals or test-injected factories without Node.js runtime imports."@en ;
+    skos:prefLabel "BrowserIdbEnv"@en ;
+    skos:related gitj:browser-git-journal, gitj:indexed-db-queue-db .
+
+gitj:browser-journal-config a skos:Concept ;
+    skos:definition "An immutable configuration pairing a BrowserDbName, optional BrowserChannelName, and GitHubConfig for BrowserGitJournal while always redacting secret tokens."@en ;
+    skos:prefLabel "BrowserJournalConfig"@en ;
+    skos:related gitj:browser-channel-name, gitj:browser-db-name, gitj:github-config .
+
+gitj:browser-queue-db a skos:Concept ;
+    skos:definition "An open four-target async key-value database port supporting single-transaction queue CAS and content-addressed verified commit and blob storage."@en ;
+    skos:prefLabel "BrowserQueueDb"@en ;
+    skos:related gitj:browser-cached-remote-store, gitj:browser-queue-store, gitj:in-memory-browser-queue-db, gitj:indexed-db-queue-db .
+
+gitj:browser-queue-store a skos:Concept ;
+    skos:definition "A four-target LocalQueueStore persisting canonical queue records over any BrowserQueueDb with atomic CAS tokens and optional post-commit QueueNotification callbacks."@en ;
+    skos:prefLabel "BrowserQueueStore"@en ;
+    skos:related gitj:browser-queue-db, gitj:local-queue-store, gitj:queue-notification .
+
+gitj:browser-store-error a skos:Concept ;
+    skos:definition "A typed browser persistence error covering InvalidDatabaseName, InvalidChannelName, Unavailable, UnsupportedSchemaVersion, Closed, and StorageError without leaking secrets."@en ;
+    skos:prefLabel "BrowserStoreError"@en ;
+    skos:related gitj:browser-db-name, gitj:browser-git-journal, gitj:git-error .
+
+gitj:callback-browser-queue-db a skos:Concept ;
+    skos:definition "A four-target callback-driven BrowserQueueDb adapter over MoonBit async suspension that lets wasm-gc browser hosts wire IndexedDB callbacks without moonbitlang/async."@en ;
+    skos:prefLabel "CallbackBrowserQueueDb"@en ;
+    skos:related gitj:browser-queue-db, gitj:callback-http-transport .
+
+gitj:callback-http-transport a skos:Concept ;
+    skos:definition "A four-target callback-driven HttpTransport adapter over MoonBit async suspension that lets wasm-gc browser hosts wire Web fetch callbacks into GitHubRemoteStore without moonbitlang/async."@en ;
+    skos:prefLabel "CallbackHttpTransport"@en ;
+    skos:related gitj:callback-browser-queue-db, gitj:github-remote-store, gitj:http-transport .
+
 gitj:cli-git-backend a skos:Concept ;
     skos:definition "A server GitBackend on native, wasm, and Node.js (js) that executes Git plumbing with scrubbed GIT_* variables, disabled hooks and signing, and zero working-tree or index modifications."@en ;
     skos:prefLabel "CliGitBackend"@en ;
@@ -138,6 +193,11 @@ gitj:http-transport a skos:Concept ;
     skos:prefLabel "HttpTransport"@en ;
     skos:related gitj:async-http-transport, gitj:git-hub-remote-store, gitj:http-request, gitj:http-response .
 
+gitj:in-memory-browser-queue-db a skos:Concept ;
+    skos:definition "A deterministic four-target in-memory BrowserQueueDb supporting shared multi-tab handles and close lifecycle testing across wasm, wasm-gc, js, and native."@en ;
+    skos:prefLabel "InMemoryBrowserQueueDb"@en ;
+    skos:related gitj:browser-queue-db, gitj:browser-queue-store .
+
 gitj:in-memory-git-backend a skos:Concept ;
     skos:definition "A deterministic four-target GitBackend connected to a shared InMemoryGitRemote for zero-subprocess testing, multi-clone conformance, and fault injection across wasm, wasm-gc, js, and native."@en ;
     skos:prefLabel "InMemoryGitBackend"@en ;
@@ -147,6 +207,11 @@ gitj:in-memory-git-remote a skos:Concept ;
     skos:definition "A shared in-memory remote repository simulator connecting multiple InMemoryGitBackend clones with deterministic branch tips, ancestry checks, lease-protected pushes, and fault injection."@en ;
     skos:prefLabel "InMemoryGitRemote"@en ;
     skos:related gitj:git-remote-store, gitj:in-memory-git-backend .
+
+gitj:indexed-db-queue-db a skos:Concept ;
+    skos:definition "A js-only Web Platform IndexedDB implementation of BrowserQueueDb using a four-store schema (meta, queues, commits, blobs) and single-transaction readwrite CAS."@en ;
+    skos:prefLabel "IndexedDbQueueDb"@en ;
+    skos:related gitj:browser-git-journal, gitj:browser-idb-env, gitj:browser-queue-db .
 
 gitj:journal a skos:Concept ;
     skos:definition "An offline-first stream journal that queues complete event batches locally and publishes verified linear revisions to a dedicated Git branch through an explicit GitBackend."@en ;
@@ -215,6 +280,11 @@ gitj:queue-dir a skos:Concept ;
     skos:definition "A validated non-empty local directory path free of NUL bytes used by FileQueueStore to persist atomic zero-CLI queue records."@en ;
     skos:prefLabel "QueueDir"@en ;
     skos:related gitj:file-queue-store .
+
+gitj:queue-notification a skos:Concept ;
+    skos:definition "An immutable cross-tab BroadcastChannel message naming the BrowserDbName, Branch, LocalRef, optional published Oid, and committed queue version without event payloads or tokens."@en ;
+    skos:prefLabel "QueueNotification"@en ;
+    skos:related gitj:branch, gitj:browser-channel-name, gitj:browser-queue-store, gitj:local-ref .
 
 gitj:queue-record a skos:Concept ;
     skos:definition "An atomic local queue snapshot combining a QueueToken, the optional pinned published commit Oid, and the canonical JSON encoding of pending batches."@en ;

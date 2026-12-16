@@ -3,7 +3,8 @@
 Offline-first Git journal adapter for `@moonrockz/eventing` supporting:
 - **Node.js Git CLI** (`@moonrockz/eventing-git`, `GitJournal.open`) — publishes to a dedicated orphan branch (such as `__mission-control__`) using Git plumbing without modifying the working tree or `.git/index`.
 - **Zero-CLI GitHub REST on Node.js** (`@moonrockz/eventing-git`, `GitJournal.github`) — syncs directly against GitHub's Git Data REST API with either an in-memory queue or a durable `QueueDir` (`FileQueueStore`), requiring no `git` binary.
-- **Zero-Node-dependency Edge / Workers / Browser** (`@moonrockz/eventing-git/github`, `GitHubJournal.open`) — pure ESM subpath with zero `node:*` imports running over standard Web `fetch`.
+- **Zero-Node-dependency Edge / Workers** (`@moonrockz/eventing-git/github`, `GitHubJournal.open`) — pure ESM subpath with zero `node:*` imports running over standard Web `fetch` with an in-memory queue.
+- **Offline-first Browser IndexedDB + `BroadcastChannel`** (`@moonrockz/eventing-git/browser`, `BrowserGitJournal.open`) — pure ESM subpath with zero `node:*` imports persisting pending queues and verified published objects in IndexedDB across page reloads and coordinating tabs over `BroadcastChannel`.
 
 ## Install
 
@@ -64,4 +65,39 @@ const branch = Branch.parse("__mission-control__");
 if (!Result.isOk(branch)) throw new Error("invalid branch");
 
 const journal = GitJournal.open({ directory: "/path/to/repo", branch: branch.ok });
+```
+
+## Example (Offline-First Browser IndexedDB + `BroadcastChannel`)
+
+```ts
+import { EventId, Result, StreamId } from "@moonrockz/eventing";
+import {
+  Batch,
+  BatchId,
+  Branch,
+  BrowserChannelName,
+  BrowserDbName,
+  BrowserGitJournal,
+  GitHubOwner,
+  GitHubRepo,
+  GitHubToken,
+  JournalEvent,
+  Prefix,
+} from "@moonrockz/eventing-git/browser";
+
+const opened = await BrowserGitJournal.open({
+  branch: Result.unwrap(Branch.parse("__mission-control__")),
+  database: Result.unwrap(BrowserDbName.parse("mission-control-git")),
+  broadcastChannel: Result.unwrap(BrowserChannelName.parse("mission-control-sync")),
+  github: {
+    owner: Result.unwrap(GitHubOwner.parse("moonrockz")),
+    repo: Result.unwrap(GitHubRepo.parse("eventing")),
+    token: Result.unwrap(GitHubToken.parse(tokenFromUser)),
+  },
+});
+if (!Result.isOk(opened)) throw new Error("open failed");
+const journal = opened.ok;
+const unsub = journal.subscribe((notif) => {
+  console.log("Queue updated:", notif.version, notif.published);
+});
 ```

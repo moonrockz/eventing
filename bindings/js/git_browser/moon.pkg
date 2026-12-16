@@ -1,0 +1,20 @@
+// JS-only foreign_library FFI shell wrapping moonrockz/eventing-git/browser
+// (IndexedDB + BroadcastChannel + Web fetch) with zero node:* imports.
+import {
+  "moonbitlang/async/js_async",
+  "moonrockz/eventing",
+  "moonrockz/eventing-git/browser",
+  "moonrockz/eventing-git/browser_core",
+  "moonrockz/eventing-git/core" @journal,
+  "moonrockz/eventing-git/github",
+  "moonrockz/eventing-js-bridge/git_wire",
+  "moonrockz/eventing-js-bridge/wire",
+}
+
+supported_targets = "js"
+
+pkgtype(kind: "foreign_library")
+
+options(
+  link: { "js": { "format": "esm" } },
+)

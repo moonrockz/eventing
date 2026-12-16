@@ -4,6 +4,7 @@ import {
   "moonbitlang/core/int64",
   "moonbitlang/core/quickcheck",
   "moonrockz/eventing",
+  "moonrockz/eventing-git/browser_core" @git_browser_core,
   "moonrockz/eventing-git/core" @git_core,
   "moonrockz/eventing-git/github" @git_github,
   "moonrockz/eventing-indexeddb/core" @idb_core,

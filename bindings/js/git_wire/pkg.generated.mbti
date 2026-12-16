@@ -3,6 +3,7 @@ package "moonrockz/eventing-js-bridge/git_wire"
 
 import {
   "moonbitlang/core/json",
+  "moonrockz/eventing-git/browser_core",
   "moonrockz/eventing-git/core",
   "moonrockz/eventing-git/github",
   "moonrockz/eventing-js-bridge/wire",
@@ -14,6 +15,12 @@ pub fn decode_attempts(@json.Json) -> @core.Attempts raise
 pub fn decode_batch(@json.Json, @wire.BlobTable) -> @core.Batch raise
 
 pub fn decode_branch(@json.Json) -> @core.Branch raise
+
+pub fn decode_browser_channel_name(@json.Json) -> @browser_core.BrowserChannelName raise
+
+pub fn decode_browser_db_name(@json.Json) -> @browser_core.BrowserDbName raise
+
+pub fn decode_browser_journal_config(@json.Json) -> @browser_core.BrowserJournalConfig raise
 
 pub fn decode_event(@json.Json, @wire.BlobTable) -> @core.Event raise
 
@@ -37,6 +44,8 @@ pub fn encode_batch(@core.Batch, @wire.BlobTable) -> @json.Json
 
 pub fn encode_block(@core.Block) -> @json.Json
 
+pub fn encode_browser_store_error(@browser_core.BrowserStoreError) -> @json.Json
+
 pub fn encode_conflict(@core.Conflict, @wire.BlobTable) -> @json.Json
 
 pub fn encode_entry(@core.Entry, @wire.BlobTable) -> @json.Json
@@ -54,6 +63,8 @@ pub fn encode_outcome(@core.Outcome, @wire.BlobTable) -> @json.Json
 pub fn encode_prefix(@core.Prefix) -> @json.Json
 
 pub fn encode_push(@core.Push) -> @json.Json
+
+pub fn encode_queue_notification(@browser_core.QueueNotification) -> @json.Json
 
 pub fn encode_receipt(@core.Receipt, @wire.BlobTable) -> @json.Json
 
