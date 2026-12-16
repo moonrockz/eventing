@@ -41,8 +41,9 @@ let version_files : Array[(String, String)] = [
 ///|
 /// The TypeScript npm package manifests kept in lockstep with `moon.mod`.
 let npm_package_files : Array[String] = [
-  "sdks/ts/packages/eventing/package.json", "sdks/ts/packages/eventing-indexeddb/package.json",
-  "sdks/ts/packages/eventing-jsonl/package.json", "sdks/ts/packages/eventing-sqlite/package.json",
+  "sdks/ts/packages/eventing/package.json", "sdks/ts/packages/eventing-git/package.json",
+  "sdks/ts/packages/eventing-indexeddb/package.json", "sdks/ts/packages/eventing-jsonl/package.json",
+  "sdks/ts/packages/eventing-sqlite/package.json",
 ]
 
 ///|

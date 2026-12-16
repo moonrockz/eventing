@@ -14,7 +14,27 @@ pub fn encode(ArrayView[Batch]) -> String
 
 pub fn file_name(@eventing.StreamId) -> String
 
+pub let max_blob_bytes : Int32
+
+pub let max_commit_bytes : Int32
+
+pub let max_tree_bytes : Int32
+
+pub let max_tree_files : Int32
+
+pub let max_tree_total_bytes : Int32
+
 // Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror GitError {
+  InvalidBranch(String)
+  InvalidAttempts(Int32)
+  CommandFailed(String, Int32)
+  InvalidObject(String)
+  LocalContention
+  HistoryReplaced
+}
+
 pub(all) suberror JournalError {
   EmptyBatch
   LimitExceeded(String)
@@ -25,6 +45,14 @@ pub(all) suberror JournalError {
 }
 
 // Types and methods
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct Attempts {
+  // private fields
+}
+pub fn Attempts::Attempts(Int32) -> Self raise GitError
+pub fn Attempts::as_int32(Self) -> Int32
+pub fn Attempts::default() -> Self
+
 #derive(Eq, @debug.Debug)
 pub struct Batch {
   id : BatchId
@@ -48,6 +76,23 @@ pub(all) enum Block {
   Identity(String)
   Dependency(BatchId)
 }
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct Branch {
+  // private fields
+}
+pub fn Branch::Branch(String) -> Self raise GitError
+pub fn Branch::as_string(Self) -> String
+pub fn Branch::remote_ref(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct CommitInfo {
+  // private fields
+}
+pub fn CommitInfo::CommitInfo(oid~ : Oid, parent~ : Oid?, entries~ : ArrayView[TreeEntry]) -> Self raise
+pub fn CommitInfo::entries(Self) -> ReadOnlyArray[TreeEntry]
+pub fn CommitInfo::oid(Self) -> Oid
+pub fn CommitInfo::parent(Self) -> Oid?
 
 #derive(Eq, @debug.Debug)
 pub struct Conflict {
@@ -95,6 +140,60 @@ pub fn History::since(Self, Cursor) -> ReadOnlyArray[Entry] raise JournalError
 pub fn History::streams(Self) -> ReadOnlyArray[@eventing.StreamId]
 pub fn History::tail(Self, @eventing.StreamId) -> Prefix
 
+pub struct InMemoryGitBackend {
+  // private fields
+}
+pub fn InMemoryGitBackend::connect(InMemoryGitRemote) -> Self
+pub fn InMemoryGitBackend::set_fail_next_queue_cas(Self, Int32) -> Unit
+pub fn InMemoryGitBackend::set_fail_queue_writes(Self, Bool) -> Unit
+pub fn InMemoryGitBackend::share_queue(Self) -> Self
+pub impl GitBackend for InMemoryGitBackend
+pub impl GitRemoteStore for InMemoryGitBackend
+pub impl LocalQueueStore for InMemoryGitBackend
+
+pub struct InMemoryGitRemote {
+  // private fields
+}
+pub fn InMemoryGitRemote::InMemoryGitRemote() -> Self
+pub fn InMemoryGitRemote::branch_tip(Self, Branch) -> Oid?
+pub fn InMemoryGitRemote::inject_commit(Self, files~ : Map[String, String], parents? : ArrayView[Oid], commit_bytes? : Int32, tree_bytes? : Int32) -> Oid
+pub fn InMemoryGitRemote::replace_branch(Self, Branch, Oid?) -> Unit
+pub fn InMemoryGitRemote::set_reject_pushes(Self, Bool) -> Unit
+
+pub struct Journal {
+  // private fields
+}
+pub fn Journal::Journal(Branch, &GitBackend) -> Self
+pub async fn Journal::append(Self, Batch) -> Receipt
+pub fn Journal::branch(Self) -> Branch
+pub fn Journal::local_ref(Self) -> LocalRef
+pub async fn Journal::pending(Self) -> ReadOnlyArray[Batch]
+pub async fn Journal::prepare(Self, replay? : (Batch, ReadOnlyArray[Entry]) -> Decision raise, archives? : ReadOnlyArray[@archives.Archive]) -> Publication
+pub async fn Journal::preview(Self, @eventing.StreamId) -> ReadOnlyArray[Entry]
+pub async fn Journal::published(Self) -> Revision
+pub async fn Journal::sync(Self, replay? : (Batch, ReadOnlyArray[Entry]) -> Decision raise, attempts? : Attempts, archives? : ReadOnlyArray[@archives.Archive]) -> SyncResult
+pub fn Journal::with_backend(Branch, &GitBackend) -> Self
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct LocalRef {
+  // private fields
+}
+pub fn LocalRef::as_string(Self) -> String
+pub fn LocalRef::for_branch(Branch) -> Self
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct Oid {
+  // private fields
+}
+pub fn Oid::Oid(String) -> Self raise GitError
+pub fn Oid::as_string(Self) -> String
+
+pub(all) enum Outcome {
+  Confirmed
+  Deferred
+  Conflicted(ReadOnlyArray[Conflict])
+}
+
 pub struct Plan {
   history : History
   additions : ReadOnlyArray[Batch]
@@ -106,8 +205,92 @@ pub struct Prefix {
   version : @eventing.StreamVersion?
   digest : String
 }
+pub fn Prefix::Prefix(version~ : @eventing.StreamVersion?, digest~ : String) -> Self raise JournalError
 pub fn Prefix::empty() -> Self
+
+pub struct Publication {
+  plan : Plan
+  // private fields
+}
+pub async fn Publication::push(Self) -> Push
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Push {
+  NoChange
+  Sent
+  Unconfirmed
+}
+
+#derive(Eq, @debug.Debug)
+pub struct QueueRecord {
+  token : QueueToken
+  published : Oid?
+  pending_json : String
+}
+pub fn QueueRecord::QueueRecord(token~ : QueueToken, published~ : Oid?, pending_json~ : String) -> Self
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct QueueToken {
+  // private fields
+}
+pub fn QueueToken::QueueToken(String) -> Self raise GitError
+pub fn QueueToken::as_string(Self) -> String
+pub fn QueueToken::from_oid(Oid) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Receipt {
+  Queued(Batch)
+  Published(Entry)
+}
+
+pub struct Revision {
+  history : History
+  archives : ReadOnlyArray[@archives.Archive]
+  // private fields
+}
+pub fn Revision::commit_id(Self) -> String?
+pub fn Revision::scan(Self, after? : Cursor) -> (ReadOnlyArray[Entry], Cursor) raise JournalError
+pub fn Revision::tip_oid(Self) -> Oid?
+
+pub struct SplitGitBackend[Q, R] {
+  // private fields
+}
+pub fn[Q, R] SplitGitBackend::SplitGitBackend(queue~ : Q, remote~ : R) -> Self[Q, R]
+pub impl[Q : LocalQueueStore, R : GitRemoteStore] GitBackend for SplitGitBackend[Q, R]
+pub impl[Q, R : GitRemoteStore] GitRemoteStore for SplitGitBackend[Q, R]
+pub impl[Q : LocalQueueStore, R] LocalQueueStore for SplitGitBackend[Q, R]
+
+pub struct SyncResult {
+  revision : Revision
+  pending : ReadOnlyArray[Batch]
+  outcome : Outcome
+}
+
+#derive(Eq, @debug.Debug)
+pub struct TreeEntry {
+  // private fields
+}
+pub fn TreeEntry::TreeEntry(path~ : String, oid~ : Oid, size~ : Int32) -> Self raise
+pub fn TreeEntry::oid(Self) -> Oid
+pub fn TreeEntry::path(Self) -> String
+pub fn TreeEntry::size(Self) -> Int32
 
 // Type aliases
 
 // Traits
+pub(open) trait GitBackend : LocalQueueStore + GitRemoteStore {
+}
+
+pub(open) trait GitRemoteStore {
+  async fn fetch_remote_tip(Self, Branch) -> Oid?
+  async fn read_commit(Self, Oid, max_commit_bytes~ : Int32, max_tree_bytes~ : Int32, max_files~ : Int32) -> CommitInfo
+  async fn read_blob(Self, Oid, max_bytes~ : Int32) -> String
+  async fn is_ancestor(Self, older~ : Oid, newer~ : Oid) -> Bool
+  async fn create_commit(Self, files~ : Map[String, String], parent~ : Oid?) -> Oid
+  async fn cas_push(Self, Branch, tip~ : Oid, expected~ : Oid?) -> Bool
+}
+
+pub(open) trait LocalQueueStore {
+  async fn load_queue(Self, LocalRef) -> QueueRecord?
+  async fn cas_queue(Self, LocalRef, expected~ : QueueToken?, published~ : Oid?, pending_json~ : String) -> Bool
+}

@@ -8,6 +8,7 @@
   ],
   "devDependencies": {
     "@moonrockz/eventing": "workspace:*",
+    "@moonrockz/eventing-git": "workspace:*",
     "@moonrockz/eventing-indexeddb": "workspace:*",
     "@moonrockz/eventing-jsonl": "workspace:*",
     "@moonrockz/eventing-sqlite": "workspace:*",

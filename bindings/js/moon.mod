@@ -8,6 +8,7 @@ preferred_target = "js"
 
 import {
   "moonrockz/eventing@0.6.1",
+  "moonrockz/eventing-git@0.6.1",
   "moonrockz/eventing-indexeddb@0.6.1",
   "moonrockz/eventing-jsonl@0.6.1",
   "moonrockz/eventing-sqlite@0.6.1",

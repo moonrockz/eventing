@@ -6,6 +6,7 @@
       "name": "@moonrockz/eventing-ts-workspace",
       "devDependencies": {
         "@moonrockz/eventing": "workspace:*",
+        "@moonrockz/eventing-git": "workspace:*",
         "@moonrockz/eventing-indexeddb": "workspace:*",
         "@moonrockz/eventing-jsonl": "workspace:*",
         "@moonrockz/eventing-sqlite": "workspace:*",
@@ -19,6 +20,16 @@
     "packages/eventing": {
       "name": "@moonrockz/eventing",
       "version": "0.6.1",
+    },
+    "packages/eventing-git": {
+      "name": "@moonrockz/eventing-git",
+      "version": "0.6.1",
+      "devDependencies": {
+        "@moonrockz/eventing": "workspace:*",
+      },
+      "peerDependencies": {
+        "@moonrockz/eventing": "0.6.1",
+      },
     },
     "packages/eventing-indexeddb": {
       "name": "@moonrockz/eventing-indexeddb",
@@ -54,6 +65,8 @@
   },
   "packages": {
     "@moonrockz/eventing": ["@moonrockz/eventing@workspace:packages/eventing"],
+
+    "@moonrockz/eventing-git": ["@moonrockz/eventing-git@workspace:packages/eventing-git"],
 
     "@moonrockz/eventing-indexeddb": ["@moonrockz/eventing-indexeddb@workspace:packages/eventing-indexeddb"],
 

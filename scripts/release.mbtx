@@ -28,8 +28,8 @@ let public_modules : Array[String] = [
 ///|
 /// The TypeScript npm packages published in lockstep. Keep in sync with scripts/ts.mbtx.
 let public_npm_packages : Array[String] = [
-  "@moonrockz/eventing", "@moonrockz/eventing-indexeddb", "@moonrockz/eventing-jsonl",
-  "@moonrockz/eventing-sqlite",
+  "@moonrockz/eventing", "@moonrockz/eventing-git", "@moonrockz/eventing-indexeddb",
+  "@moonrockz/eventing-jsonl", "@moonrockz/eventing-sqlite",
 ]
 
 ///|
@@ -420,5 +420,5 @@ test "parse_release_flags parses --include-npm alongside asset paths" {
 ///|
 test "the Git journal is a MoonBit-only module in release notes" {
   assert_true(public_modules.contains("moonrockz/eventing-git"))
-  assert_false(public_npm_packages.contains("@moonrockz/eventing-git"))
+  assert_true(public_npm_packages.contains("@moonrockz/eventing-git"))
 }

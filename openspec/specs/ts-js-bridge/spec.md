@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the private MoonBit JavaScript foreign-library bridge module (`bindings/js/`, `moonrockz/eventing-js-bridge`) that exposes `moonrockz/eventing`, `moonrockz/eventing-indexeddb`, `moonrockz/eventing-jsonl`, and `moonrockz/eventing-sqlite` to JavaScript hosts (TypeScript npm packages) through versioned externally tagged camelCase JSON + binary sidecar `BridgeReply` envelopes, kind-tagged handles, guarded JS callback trampolines, and native JavaScript `Promise` boundaries, while keeping `pkgs/eventing/` zero-dependency and four-target.
+Defines the private MoonBit JavaScript foreign-library bridge module (`bindings/js/`, `moonrockz/eventing-js-bridge`) that exposes `moonrockz/eventing`, `moonrockz/eventing-git`, `moonrockz/eventing-indexeddb`, `moonrockz/eventing-jsonl`, and `moonrockz/eventing-sqlite` to JavaScript hosts (TypeScript npm packages) through versioned externally tagged camelCase JSON + binary sidecar `BridgeReply` envelopes, kind-tagged handles, guarded JS callback trampolines, and native JavaScript `Promise` boundaries, while keeping `pkgs/eventing/` zero-dependency and four-target.
 
 ## Requirements
 
@@ -18,15 +18,15 @@ The repository SHALL include a private MoonBit workspace module `bindings/js/` (
 - **THEN** `moonrockz/eventing-js-bridge` is excluded from the mooncakes publication list
 
 ### Requirement: Separate wire and foreign-library packages isolate target and runtime dependencies
-`bindings/js/` SHALL split pure wire codecs (`wire/`, `indexeddb_wire/`, `jsonl_wire/` on all four targets; `sqlite_wire/` on `+native+js`) from four `js`-only `foreign_library` packages (`core_bridge/`, `indexeddb/`, `jsonl/`, `sqlite/`). `core_bridge/` SHALL use synchronous in-memory APIs with zero Node.js or browser globals, `indexeddb/` and `jsonl/` SHALL emit ESM, and `sqlite/` SHALL emit CJS.
+`bindings/js/` SHALL split pure wire codecs (`wire/`, `indexeddb_wire/`, `jsonl_wire/`, `git_wire/` on all four targets; `sqlite_wire/` on `+native+js`) from five `js`-only `foreign_library` packages (`core_bridge/`, `indexeddb/`, `jsonl/`, `sqlite/`, `git/`). `core_bridge/` SHALL use synchronous in-memory APIs with zero Node.js or browser globals, `indexeddb/`, `jsonl/`, and `git/` SHALL emit ESM, and `sqlite/` SHALL emit CJS.
 
 #### Scenario: Core JS bridge bundle executes with zero Node.js or browser globals
 - **WHEN** `bindings/js/core_bridge/` compiles with `moon build --target js --release` (`format: "esm"`)
-- **THEN** the emitted bundle runs without `node:fs`, `indexedDB`, `BroadcastChannel`, or `@sqlite.org/sqlite-wasm` imports and exposes `@eventing.version()` without hardcoding
+- **THEN** the emitted bundle runs without `node:fs`, `indexedDB`, `BroadcastChannel`, `node:child_process`, or `@sqlite.org/sqlite-wasm` imports and exposes `@eventing.version()` without hardcoding
 
 #### Scenario: Adapter bridges emit target-compatible module formats
-- **WHEN** `bindings/js/indexeddb/`, `bindings/js/jsonl/`, and `bindings/js/sqlite/` compile with `moon build --target js --release`
-- **THEN** `indexeddb` and `jsonl` emit ESM bundles and `sqlite` emits a CJS bundle compatible with `moonbitstack/moonsqlite` `require(...)` without patching `globalThis.require`
+- **WHEN** `bindings/js/indexeddb/`, `bindings/js/jsonl/`, `bindings/js/sqlite/`, and `bindings/js/git/` compile with `moon build --target js --release`
+- **THEN** `indexeddb`, `jsonl`, and `git` emit ESM bundles and `sqlite` emits a CJS bundle compatible with `moonbitstack/moonsqlite` `require(...)` without patching `globalThis.require`
 
 ### Requirement: Versioned BridgeReply envelopes and externally tagged camelCase wire DTOs
 Every `#export_name` function in `bindings/js/` SHALL return a `BridgeReply` object (`{ wireVersion: 1, json, blobs, handle? }`) directly or inside a native `Promise`, where `json` encodes an externally tagged camelCase `{"ok": ...}` (`{"ok": null}` for unit) or `{"err": ...}` result and every unit enum variant encodes as `{"variant": {}}`. No uncaught MoonBit error SHALL cross the FFI boundary, and committed golden wire vectors SHALL verify both MoonBit and TypeScript codecs.
@@ -49,3 +49,14 @@ The `bindings/js/` bridge SHALL defensively copy binary `Bytes` on ingress and e
 #### Scenario: Throwing or async JS callback inside a transaction fails closed without hanging
 - **WHEN** a JS callback passed to IndexedDB inline projection (`keysToRead` or `project`), SQLite inline projection, or `subscribe` throws an error or returns a thenable where synchronous return is required
 - **THEN** the trampoline catches the failure, aborts or rolls back the transaction cleanly, releases any mutex or gate, and returns a typed `storageError` reply so subsequent store calls succeed
+
+### Requirement: Git journal JS bridge envelopes and guarded replay callbacks
+WHEN a JavaScript host invokes `bindings/js/git/` exports, the bridge SHALL exchange `Branch`, `Attempts`, `Batch`, `Prefix`, `Cursor`, `Revision`, `Publication`, `SyncResult`, and `GitError` through versioned `BridgeReply` envelopes (`wireVersion: 1`) with binary payload sidecars, SHALL validate handle kind tags and integer bounds inside MoonBit, and SHALL wrap synchronous `replay` callbacks in a try/catch trampoline that rejects throws and unexpected thenables as typed errors.
+
+#### Scenario: Git journal wire codecs round-trip golden vectors on all four targets
+- **WHEN** four-target MoonBit tests in `tests/ts-bridge-laws/` and TypeScript bridge tests validate the `git_wire` golden vectors
+- **THEN** every Git journal request, receipt, conflict, cursor, and error value encodes and decodes identically with `wireVersion === 1`
+
+#### Scenario: Throwing or async JS replay callback fails closed during sync
+- **WHEN** a JS caller supplies a `replay` callback to `journal.sync` that throws an error or returns a `Promise`
+- **THEN** the bridge catches the failure, preserves pending proposals in the local ref, and resolves to a structured `{"err": ...}` `BridgeReply` without hanging or corrupting journal state

@@ -1,38 +1,4 @@
 ///|
-/// Strip hook `GIT_*` variables so pre-push (and similar) does not redirect
-/// these commands into the product worktree via an inherited `GIT_DIR`.
-fn test_git_environment() -> Map[String, String] {
-  let env = @env.get_env_vars()
-  for key in env.keys().collect() {
-    if key.to_upper().has_prefix("GIT_") {
-      env.remove(key)
-    }
-  }
-  env["GIT_AUTHOR_NAME"] = "Eventing Test"
-  env["GIT_AUTHOR_EMAIL"] = "test@localhost"
-  env["GIT_COMMITTER_NAME"] = "Eventing Test"
-  env["GIT_COMMITTER_EMAIL"] = "test@localhost"
-  env["GIT_TERMINAL_PROMPT"] = "0"
-  env
-}
-
-///|
-async fn git(dir : String, args : Array[String]) -> String {
-  let (code, out, err) = @process.collect_output(
-    "git",
-    [
-      "-c", "user.name=Eventing Test", "-c", "user.email=test@localhost", "-c", "commit.gpgSign=false",
-      "-c", "core.hooksPath=/dev/null", ..args,
-    ],
-    cwd=dir,
-    inherit_env=false,
-    extra_env=test_git_environment(),
-  )
-  guard code == 0 else { fail("git \{args[0]} failed: \{err.text()}") }
-  out.text().trim_end(chars="\r\n").to_owned()
-}
-
-///|
 priv struct Clones {
   root : String
   west : @git.Journal
@@ -40,47 +6,11 @@ priv struct Clones {
 }
 
 ///|
-async fn remove_tree(root : String) -> Unit nocancel {
-  @async.protect_from_cancel(() => {
-    @fs.rmdir(root, recursive=true) catch {
-      _ =>
-        if @env.get_env_var("OS") == Some("Windows_NT") {
-          let pattern = root.replace_all(old="/", new="\\") + "\\*"
-          ignore(
-            @process.collect_output("attrib", [
-              "-R", "-H", "-S", pattern, "/S", "/D",
-            ]) catch {
-              _ => (0, "", "")
-            },
-          )
-          for attempt in 0..<5 {
-            try {
-              @fs.rmdir(root, recursive=true)
-              return
-            } catch {
-              err => if attempt == 4 { raise err } else { @async.sleep(50) }
-            }
-          }
-        } else {
-          ignore(
-            @process.collect_output("chmod", ["-R", "u+rwX", root]) catch {
-              _ => (0, "", "")
-            },
-          )
-          @fs.rmdir(root, recursive=true)
-        }
-    }
-  }) catch {
-    _ => ()
-  }
-}
-
-///|
 async fn[T] with_clones_on(
   branch : @git.Branch,
   run : async (Clones) -> T,
 ) -> T {
-  let root = @fs.tmpdir(prefix="eventing-journal")
+  let root = make_temp_dir("eventing-journal")
   defer remove_tree(root)
   ignore(git(root, ["init", "--bare", "-b", "main", "origin.git"]))
   ignore(git(root, ["clone", "origin.git", "west"]))
@@ -124,9 +54,9 @@ priv struct Product {
 async fn product(dir : String) -> Product {
   {
     head: git(dir, ["rev-parse", "HEAD"]),
-    index: @fs.read_file(dir + "/.git/index").binary(),
+    index: read_file_bytes(dir + "/.git/index"),
     files: git(dir, ["ls-files", "-s"]),
-    text: @fs.read_file(dir + "/product.txt").text(),
+    text: read_file_text(dir + "/product.txt"),
   }
 }
 
@@ -172,13 +102,9 @@ impl @moonspec.World for PublicationWorld with fn configure(self, setup) {
 async test "publish two events and recover a lost acknowledgment" {
   let trace = with_clones(c => {
     let dir = c.root + "/east"
-    @fs.write_file(dir + "/product.txt", b"staged")
+    write_file_bytes(dir + "/product.txt", b"staged")
     ignore(git(dir, ["add", "product.txt"]))
-    @fs.write_file(
-      dir + "/product.txt",
-      b"working",
-      create_mode=CreateOrTruncate,
-    )
+    write_file_bytes(dir + "/product.txt", b"working")
     let before = product(dir)
     let expected = proposal("team/../A", "west")
     @expect.expect(c.west.append(expected)).to_equal(Queued(expected))

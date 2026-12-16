@@ -2,7 +2,6 @@
 package "moonrockz/eventing-git"
 
 import {
-  "moonbitlang/core/debug",
   "moonrockz/eventing",
   "moonrockz/eventing-git/core",
   "moonrockz/eventing/archives",
@@ -11,76 +10,70 @@ import {
 // Values
 
 // Errors
-pub(all) suberror GitError {
-  InvalidBranch(String)
-  InvalidAttempts(Int32)
-  CommandFailed(String, Int32)
-  InvalidObject(String)
-  LocalContention
-  HistoryReplaced
-}
 
 // Types and methods
-pub struct Attempts {
+pub struct CliGitBackend {
   // private fields
 }
-pub fn Attempts::Attempts(Int32) -> Self raise GitError
-pub fn Attempts::default() -> Self
-
-pub struct Branch {
-  // private fields
-}
-pub fn Branch::Branch(String) -> Self raise GitError
+pub fn CliGitBackend::CliGitBackend(String) -> Self
+pub impl @core.GitBackend for CliGitBackend
+pub impl @core.GitRemoteStore for CliGitBackend
+pub impl @core.LocalQueueStore for CliGitBackend
 
 pub struct Journal {
   // private fields
 }
-pub fn Journal::Journal(String, Branch) -> Self
-pub async fn Journal::append(Self, @core.Batch) -> Receipt
+pub fn Journal::Journal(String, @core.Branch) -> Self
+pub async fn Journal::append(Self, @core.Batch) -> @core.Receipt
+pub fn Journal::as_core(Self) -> @core.Journal
 pub async fn Journal::pending(Self) -> ReadOnlyArray[@core.Batch]
-pub async fn Journal::prepare(Self, replay? : (@core.Batch, ReadOnlyArray[@core.Entry]) -> @core.Decision, archives? : ReadOnlyArray[@archives.Archive]) -> Publication
+pub async fn Journal::prepare(Self, replay? : (@core.Batch, ReadOnlyArray[@core.Entry]) -> @core.Decision raise, archives? : ReadOnlyArray[@archives.Archive]) -> @core.Publication
 pub async fn Journal::preview(Self, @eventing.StreamId) -> ReadOnlyArray[@core.Entry]
-pub async fn Journal::published(Self) -> Revision
-pub async fn Journal::sync(Self, replay? : (@core.Batch, ReadOnlyArray[@core.Entry]) -> @core.Decision, attempts? : Attempts, archives? : ReadOnlyArray[@archives.Archive]) -> SyncResult
-
-pub(all) enum Outcome {
-  Confirmed
-  Deferred
-  Conflicted(ReadOnlyArray[@core.Conflict])
-}
-
-pub struct Publication {
-  plan : @core.Plan
-  // private fields
-}
-pub async fn Publication::push(Self) -> Push
-
-pub(all) enum Push {
-  NoChange
-  Sent
-  Unconfirmed
-}
-
-#derive(Eq, @debug.Debug)
-pub(all) enum Receipt {
-  Queued(@core.Batch)
-  Published(@core.Entry)
-}
-
-pub struct Revision {
-  history : @core.History
-  archives : ReadOnlyArray[@archives.Archive]
-  // private fields
-}
-pub fn Revision::commit_id(Self) -> String?
-pub fn Revision::scan(Self, after? : @core.Cursor) -> (ReadOnlyArray[@core.Entry], @core.Cursor) raise @core.JournalError
-
-pub struct SyncResult {
-  revision : Revision
-  pending : ReadOnlyArray[@core.Batch]
-  outcome : Outcome
-}
+pub async fn Journal::published(Self) -> @core.Revision
+pub async fn Journal::sync(Self, replay? : (@core.Batch, ReadOnlyArray[@core.Entry]) -> @core.Decision raise, attempts? : @core.Attempts, archives? : ReadOnlyArray[@archives.Archive]) -> @core.SyncResult
+pub fn Journal::with_backend(@core.Branch, &@core.GitBackend) -> Self
 
 // Type aliases
+pub using @core {type Attempts}
+
+pub using @core {type Branch}
+
+pub using @core {type CommitInfo}
+
+pub using @core {type GitError}
+
+pub using @core {type InMemoryGitBackend}
+
+pub using @core {type InMemoryGitRemote}
+
+pub using @core {type LocalRef}
+
+pub using @core {type Oid}
+
+pub using @core {type Outcome}
+
+pub using @core {type Publication}
+
+pub using @core {type Push}
+
+pub using @core {type QueueRecord}
+
+pub using @core {type QueueToken}
+
+pub using @core {type Receipt}
+
+pub using @core {type Revision}
+
+pub using @core {type SplitGitBackend}
+
+pub using @core {type SyncResult}
+
+pub using @core {type TreeEntry}
+
+pub using @core {trait GitBackend}
+
+pub using @core {trait GitRemoteStore}
+
+pub using @core {trait LocalQueueStore}
 
 // Traits

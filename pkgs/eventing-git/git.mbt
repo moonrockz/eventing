@@ -1,134 +1,52 @@
 ///|
-/// A Git journal transport error. Git stderr can contain private remote URLs.
-pub(all) suberror GitError {
-  InvalidBranch(String)
-  InvalidAttempts(Int32)
-  CommandFailed(String, Int32)
-  InvalidObject(String)
-  LocalContention
-  HistoryReplaced
+pub using @journal {
+  type Attempts,
+  type Branch,
+  type CommitInfo,
+  type GitError,
+  type InMemoryGitBackend,
+  type InMemoryGitRemote,
+  type LocalRef,
+  type Oid,
+  type Outcome,
+  type Publication,
+  type Push,
+  type QueueRecord,
+  type QueueToken,
+  type Receipt,
+  type Revision,
+  type SplitGitBackend,
+  type SyncResult,
+  type TreeEntry,
+  trait GitBackend,
+  trait GitRemoteStore,
+  trait LocalQueueStore,
 }
 
 ///|
-/// Named branch for this journal on origin. Permit simple portable names.
-pub struct Branch {
-  priv value : String
-}
-
-///|
-/// Use 1 to 128 ASCII letters, digits, hyphens and underscores. Start with
-/// a letter or underscore, and include at least one letter or digit. Use a
-/// branch dedicated to journal data.
-pub fn Branch::Branch(text : String) -> Branch raise GitError {
-  guard text.length() >= 1 &&
-    text.length() <= 128 &&
-    text[0] is ('a'..<='z' | 'A'..<='Z' | '_') &&
-    text
-    .iter()
-    .all(c => c is ('a'..<='z' | 'A'..<='Z' | '0'..<='9' | '-' | '_')) &&
-    text.iter().any(c => c is ('a'..<='z' | 'A'..<='Z' | '0'..<='9')) else {
-    raise InvalidBranch(text)
-  }
-  { value: text, }
-}
-
-///|
-/// Repository location and journal branch. Linked worktrees share the local ref.
-pub struct Journal {
+/// Server `GitBackend` executing Git plumbing against a local repository on `native`, `wasm`, and `js`.
+pub struct CliGitBackend {
   priv repo : String
-  priv branch : Branch
 }
 
 ///|
-/// Bind to a local Git repository. Git resolves the supplied working directory.
-pub fn Journal::Journal(directory : String, branch : Branch) -> Journal {
-  { repo: directory, branch, }
+/// Bind a `CliGitBackend` to a local Git repository working directory.
+pub fn CliGitBackend::CliGitBackend(directory : String) -> CliGitBackend {
+  { repo: directory, }
 }
 
 ///|
-fn Journal::remote(self : Journal) -> String {
-  "refs/heads/" + self.branch.value
-}
-
-///|
-fn Journal::local_ref(self : Journal) -> String {
-  "refs/eventing/journals/" + @digest.sha256_hex(@utf8.encode(self.remote()))
-}
-
-///|
-/// All Git object names are full SHA-1 or SHA-256 object names.
-#derive(Eq)
-priv struct Oid(String)
-
-///|
-fn oid(text : String) -> Oid raise GitError {
-  guard (text.length() == 40 || text.length() == 64) &&
-    text.iter().all(c => c is ('0'..<='9' | 'a'..<='f')) else {
-    raise InvalidObject("object name")
-  }
-  Oid(text)
-}
-
-///|
-fn git_environment() -> Map[String, String] {
-  let env = @env.get_env_vars()
-  for key in env.keys().collect() {
-    if key.to_upper().has_prefix("GIT_") {
-      env.remove(key)
-    }
-  }
-  env["GIT_AUTHOR_NAME"] = "Eventing Journal"
-  env["GIT_AUTHOR_EMAIL"] = "journal@localhost"
-  env["GIT_COMMITTER_NAME"] = "Eventing Journal"
-  env["GIT_COMMITTER_EMAIL"] = "journal@localhost"
-  env["GIT_TERMINAL_PROMPT"] = "0"
-  env["GIT_NO_REPLACE_OBJECTS"] = "1"
-  env
-}
-
-///|
-/// Use plumbing and object names throughout. Never check out remote files.
-async fn Journal::run(
-  self : Journal,
+async fn CliGitBackend::run(
+  self : CliGitBackend,
   args : Array[String],
   input? : String,
 ) -> (Int32, String) {
-  let argv = [
-    "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false", ..args,
-  ]
-  let env = git_environment()
-  let (code, out, _) = match input {
-    None =>
-      @process.collect_output(
-        "git",
-        argv,
-        cwd=self.repo,
-        inherit_env=false,
-        extra_env=env,
-      )
-    Some(data) =>
-      @async.with_task_group(group => {
-        let (stdin, writer) = @process.write_to_process()
-        group.spawn_bg(() => {
-          defer writer.close()
-          writer.write(data)
-        })
-        @process.collect_output(
-          "git",
-          argv,
-          stdin~,
-          cwd=self.repo,
-          inherit_env=false,
-          extra_env=env,
-        )
-      })
-  }
-  (code, out.text())
+  run_git_process(self.repo, args, input?)
 }
 
 ///|
-async fn Journal::git(
-  self : Journal,
+async fn CliGitBackend::git(
+  self : CliGitBackend,
   args : Array[String],
   input? : String,
 ) -> String {
@@ -140,23 +58,126 @@ async fn Journal::git(
 }
 
 ///|
-async fn Journal::head(self : Journal) -> Oid? {
+async fn CliGitBackend::read_ref_oid(
+  self : CliGitBackend,
+  local_ref : LocalRef,
+) -> Oid? {
   let (code, result) = self.run([
     "rev-parse",
     "--verify",
     "--quiet",
-    self.local_ref(),
+    local_ref.as_string(),
   ])
   match code {
-    0 => Some(oid(result.trim().to_owned()))
+    0 => Some(Oid(result.trim().to_owned()))
     1 => None
     _ => raise GitError::CommandFailed("rev-parse", code)
   }
 }
 
 ///|
-async fn Journal::fetch(self : Journal) -> Oid? {
-  let branch_name = self.remote()
+async fn CliGitBackend::check_object(
+  self : CliGitBackend,
+  id : Oid,
+  kind : String,
+  limit : Int32,
+) -> Int32 {
+  guard self.git(["cat-file", "-t", id.as_string()]) == kind else {
+    raise GitError::InvalidObject(kind)
+  }
+  let raw = self.git(["cat-file", "-s", id.as_string()])
+  let size = @string.parse_int(raw) catch {
+    _ => raise GitError::InvalidObject("object size")
+  }
+  guard size >= 0 && size <= limit else {
+    raise @journal.JournalError::LimitExceeded(kind)
+  }
+  size
+}
+
+///|
+async fn CliGitBackend::commit_parent(
+  self : CliGitBackend,
+  tip : Oid,
+  max_commit_bytes : Int32,
+) -> Oid? {
+  ignore(self.check_object(tip, "commit", max_commit_bytes))
+  let line = self.git(["rev-list", "--parents", "-n", "1", tip.as_string()])
+  match line.split(" ").collect() {
+    [_] => None
+    [_, parent] => Some(Oid(parent.to_owned()))
+    _ => raise GitError::InvalidObject("merge commit")
+  }
+}
+
+///|
+pub impl LocalQueueStore for CliGitBackend with fn load_queue(self, local_ref) {
+  let observed = self.read_ref_oid(local_ref)
+  guard observed is Some(tip) else { return None }
+  let info = GitRemoteStore::read_commit(
+    self,
+    tip,
+    max_commit_bytes=@journal.max_commit_bytes,
+    max_tree_bytes=@journal.max_tree_bytes,
+    max_files=@journal.max_tree_files,
+  )
+  let entries = info.entries()
+  guard entries.length() == 1 && entries[0].path() == "pending.json" else {
+    raise GitError::InvalidObject("pending manifest")
+  }
+  let pending_json = GitRemoteStore::read_blob(
+    self,
+    entries[0].oid(),
+    max_bytes=@journal.max_blob_bytes,
+  )
+  guard @utf8.encode(pending_json).length() == entries[0].size() else {
+    raise GitError::InvalidObject("blob bytes")
+  }
+  Some(
+    QueueRecord(
+      token=QueueToken::from_oid(tip),
+      published=info.parent(),
+      pending_json~,
+    ),
+  )
+}
+
+///|
+pub impl LocalQueueStore for CliGitBackend with fn cas_queue(
+  self,
+  local_ref,
+  expected~,
+  published~,
+  pending_json~,
+) {
+  let tip = GitRemoteStore::create_commit(
+    self,
+    files={ "pending.json": pending_json },
+    parent=published,
+  )
+  let old = match expected {
+    Some(token) => token.as_string()
+    None => ""
+  }
+  let (code, _) = self.run([
+    "update-ref",
+    local_ref.as_string(),
+    tip.as_string(),
+    old,
+  ])
+  if code == 0 {
+    return true
+  }
+  let current = self.read_ref_oid(local_ref).map(QueueToken::from_oid)
+  if current == expected {
+    raise GitError::CommandFailed("update-ref", code)
+  }
+  false
+}
+
+///|
+pub impl GitRemoteStore for CliGitBackend with fn fetch_remote_tip(self, branch) {
+  let branch_name = branch.remote_ref()
   let line = self.git(["ls-remote", "--refs", "origin", branch_name])
   if line == "" {
     return None
@@ -164,7 +185,7 @@ async fn Journal::fetch(self : Journal) -> Oid? {
   guard line.split("\t").collect() is [name, found] && found == branch_name else {
     raise GitError::InvalidObject("remote ref")
   }
-  let tip = oid(name.to_owned())
+  let tip = Oid(name.to_owned())
   ignore(
     self.git([
       "fetch",
@@ -173,55 +194,203 @@ async fn Journal::fetch(self : Journal) -> Oid? {
       "--no-recurse-submodules",
       "--refmap=",
       "origin",
-      tip.0,
+      tip.as_string(),
     ]),
   )
   Some(tip)
 }
 
 ///|
-async fn Journal::commit(
-  self : Journal,
-  files : Map[String, String],
-  parent : Oid?,
-) -> Oid {
-  let tree = StringBuilder()
-  for name, content in files {
-    let blob = oid(self.git(["hash-object", "-w", "--stdin"], input=content))
-    tree.write_string("100644 blob \{blob.0}\t\{name}\n")
+pub impl GitRemoteStore for CliGitBackend with fn read_commit(
+  self,
+  oid,
+  max_commit_bytes~,
+  max_tree_bytes~,
+  max_files~,
+) {
+  let parent = self.commit_parent(oid, max_commit_bytes)
+  let root = Oid(
+    self.git(["rev-parse", "--verify", oid.as_string() + "^{tree}"]),
+  )
+  ignore(self.check_object(root, "tree", max_tree_bytes))
+  let listing = self.git(["ls-tree", "-z", root.as_string()])
+  let entries : Array[TreeEntry] = []
+  let seen : Map[String, Bool] = Map([])
+  let mut remaining = @journal.max_tree_total_bytes
+  for line in listing.split("\u0000") {
+    if line.is_empty() {
+      continue
+    }
+    guard entries.length() < max_files &&
+      line.split_once("\t") is Some((head, path)) &&
+      head.split(" ").collect() is ["100644", "blob", raw] &&
+      !seen.contains(path.to_owned()) else {
+      raise GitError::InvalidObject("tree entry")
+    }
+    let blob_oid = Oid(raw.to_owned())
+    let size = self.check_object(
+      blob_oid,
+      "blob",
+      @journal.max_blob_bytes.min(remaining),
+    )
+    remaining -= size
+    let entry = TreeEntry(path=path.to_owned(), oid=blob_oid, size~)
+    seen[entry.path()] = true
+    entries.push(entry)
   }
-  let root = oid(self.git(["mktree"], input=tree.to_string()))
-  let args = ["commit-tree", root.0, "-m", "Record journal batches"]
-  if parent is Some(tip) {
-    args.push("-p")
-    args.push(tip.0)
-  }
-  oid(self.git(args))
+  CommitInfo(oid~, parent~, entries~)
 }
 
 ///|
-/// Compare and swap the shared ref. Another writer can safely win the race.
-async fn Journal::save(
-  self : Journal,
-  observed : Oid?,
-  published : Oid?,
-  pending : Array[@journal.Batch],
-) -> Bool {
-  let encoded = @journal.encode(pending)
-  guard @utf8.encode(encoded).length() <= max_blob else {
-    raise @journal.JournalError::LimitExceeded("pending batches")
+pub impl GitRemoteStore for CliGitBackend with fn read_blob(
+  self,
+  oid,
+  max_bytes~,
+) {
+  let size = self.check_object(oid, "blob", max_bytes)
+  let (status, content) = self.run(["cat-file", "blob", oid.as_string()])
+  guard status == 0 && @utf8.encode(content).length() == size else {
+    raise GitError::InvalidObject("blob bytes")
   }
-  let tip = self.commit({ "pending.json": encoded }, published)
-  let old = match observed {
-    Some(value) => value.0
+  content
+}
+
+///|
+pub impl GitRemoteStore for CliGitBackend with fn is_ancestor(
+  self,
+  older~,
+  newer~,
+) {
+  let (status, _) = self.run([
+    "merge-base",
+    "--is-ancestor",
+    older.as_string(),
+    newer.as_string(),
+  ])
+  status == 0
+}
+
+///|
+pub impl GitRemoteStore for CliGitBackend with fn create_commit(
+  self,
+  files~,
+  parent~,
+) {
+  let tree = StringBuilder()
+  for name, content in files {
+    let blob = Oid(self.git(["hash-object", "-w", "--stdin"], input=content))
+    tree.write_string("100644 blob \{blob.as_string()}\t\{name}\n")
+  }
+  let root = Oid(self.git(["mktree"], input=tree.to_string()))
+  let args = ["commit-tree", root.as_string(), "-m", "Record journal batches"]
+  if parent is Some(tip) {
+    args.push("-p")
+    args.push(tip.as_string())
+  }
+  Oid(self.git(args))
+}
+
+///|
+pub impl GitRemoteStore for CliGitBackend with fn cas_push(
+  self,
+  branch,
+  tip~,
+  expected~,
+) {
+  let remote_branch = branch.remote_ref()
+  let expected_str = match expected {
+    Some(id) => id.as_string()
     None => ""
   }
-  let (code, _) = self.run(["update-ref", self.local_ref(), tip.0, old])
-  if code == 0 {
-    return true
-  }
-  if self.head() == observed {
-    raise GitError::CommandFailed("update-ref", code)
-  }
-  false
+  let (code, _) = self.run([
+    "push",
+    "--porcelain",
+    "--no-follow-tags",
+    "--recurse-submodules=no",
+    "--force-with-lease=" + remote_branch + ":" + expected_str,
+    "origin",
+    tip.as_string() + ":" + remote_branch,
+  ])
+  code == 0
+}
+
+///|
+pub impl GitBackend for CliGitBackend
+
+///|
+/// Repository location and journal branch. Linked worktrees share the local ref.
+pub struct Journal {
+  priv inner : @journal.Journal
+}
+
+///|
+/// Bind to a local Git repository using `CliGitBackend`. Git resolves the supplied working directory.
+pub fn Journal::Journal(directory : String, branch : Branch) -> Journal {
+  { inner: @journal.Journal(branch, CliGitBackend(directory)), }
+}
+
+///|
+/// Construct a `Journal` backed by an explicit `GitBackend` (such as `InMemoryGitBackend` or a custom host).
+pub fn Journal::with_backend(branch : Branch, backend : &GitBackend) -> Journal {
+  { inner: @journal.Journal(branch, backend), }
+}
+
+///|
+/// Return the underlying portable `@journal.Journal`.
+pub fn Journal::as_core(self : Journal) -> @journal.Journal {
+  self.inner
+}
+
+///|
+/// Read the last published revision observed by this clone without network access.
+pub async fn Journal::published(self : Journal) -> Revision {
+  self.inner.published()
+}
+
+///|
+/// Read every unacknowledged proposal in local acceptance order, including conflicts.
+pub async fn Journal::pending(self : Journal) -> ReadOnlyArray[@journal.Batch] {
+  self.inner.pending()
+}
+
+///|
+/// Read a local stream with its pending proposals.
+pub async fn Journal::preview(
+  self : Journal,
+  stream : @eventing.StreamId,
+) -> ReadOnlyArray[@journal.Entry] {
+  self.inner.preview(stream)
+}
+
+///|
+/// Record a complete proposal offline.
+pub async fn Journal::append(self : Journal, batch : @journal.Batch) -> Receipt {
+  self.inner.append(batch)
+}
+
+///|
+/// Capture a local queue before network I/O.
+pub async fn Journal::prepare(
+  self : Journal,
+  replay~ : (@journal.Batch, ReadOnlyArray[@journal.Entry]) -> @journal.Decision raise = (
+    _,
+    _,
+  ) => RejectReplay,
+  archives~ : ReadOnlyArray[@archives.Archive] = [],
+) -> Publication {
+  self.inner.prepare(replay~, archives~)
+}
+
+///|
+/// Reconcile and publish pending proposals to the remote branch.
+pub async fn Journal::sync(
+  self : Journal,
+  replay~ : (@journal.Batch, ReadOnlyArray[@journal.Entry]) -> @journal.Decision raise = (
+    _,
+    _,
+  ) => RejectReplay,
+  attempts~ : Attempts = Attempts::default(),
+  archives~ : ReadOnlyArray[@archives.Archive] = [],
+) -> SyncResult {
+  self.inner.sync(replay~, attempts~, archives~)
 }

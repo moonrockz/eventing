@@ -1,0 +1,189 @@
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix gitj: <https://moonrockz.github.io/eventing/dict/git-journal/> .
+
+gitj:attempts a skos:Concept ;
+    skos:definition "A validated bounded retry budget (1 to 16, default 3) limiting remote push retries inside one Journal::sync call."@en ;
+    skos:prefLabel "Attempts"@en ;
+    skos:related gitj:outcome, gitj:sync-result .
+
+gitj:batch a skos:Concept ;
+    skos:definition "A nonempty immutable proposal (1 to 4096 events, up to 4 MiB raw payload) identified by a stable BatchId, target StreamId, expected base Prefix, and ordered binary events."@en ;
+    skos:prefLabel "Batch"@en ;
+    skos:related gitj:prefix, gitj:queue-record, gitj:receipt .
+
+gitj:batch-id a skos:Concept ;
+    skos:definition "A validated stable batch identifier constructed with EventId rules to detect duplicate proposals and idempotent re-submission across offline clones."@en ;
+    skos:prefLabel "BatchId"@en ;
+    skos:related gitj:batch, gitj:block .
+
+gitj:block a skos:Concept ;
+    skos:definition "The explicit reason a pending Batch could not be placed during reconciliation: Incompatible prefix, Capacity exceeded, Identity mismatch, or unresolved Dependency."@en ;
+    skos:prefLabel "Block"@en ;
+    skos:related gitj:batch-id, gitj:conflict, gitj:plan .
+
+gitj:branch a skos:Concept ;
+    skos:definition "A validated portable Git branch name of 1 to 128 ASCII letters, digits, hyphens, and underscores starting with a letter or underscore and containing at least one letter or digit (for example __mission-control__)."@en ;
+    skos:prefLabel "Branch"@en ;
+    skos:related gitj:git-remote-store, gitj:local-ref ;
+    skos:scopeNote "Distinct from LocalRef: Branch identifies the shared remote ref under refs/heads/<branch>, whereas LocalRef identifies the clone-local queue ref."@en .
+
+gitj:cli-git-backend a skos:Concept ;
+    skos:definition "A server GitBackend on native, wasm, and Node.js (js) that executes Git plumbing with scrubbed GIT_* variables, disabled hooks and signing, and zero working-tree or index modifications."@en ;
+    skos:prefLabel "CliGitBackend"@en ;
+    skos:related gitj:git-backend, gitj:local-ref .
+
+gitj:commit-info a skos:Concept ;
+    skos:definition "Verified single-parent Git commit metadata carrying its Oid, optional single parent Oid, and deduplicated flat TreeEntry list bounded by max_tree_files and max_tree_total_bytes."@en ;
+    skos:prefLabel "CommitInfo"@en ;
+    skos:related gitj:git-remote-store, gitj:oid, gitj:tree-entry ;
+    skos:scopeNote "Merge commits with two or more parents are rejected before CommitInfo construction."@en .
+
+gitj:conflict a skos:Concept ;
+    skos:definition "A structured reconciliation conflict pairing a blocked pending Batch proposal, the observed published Prefix on its stream, and the Block reason."@en ;
+    skos:prefLabel "Conflict"@en ;
+    skos:related gitj:batch, gitj:block, gitj:outcome, gitj:prefix .
+
+gitj:entry a skos:Concept ;
+    skos:definition "A committed journal placement pairing an immutable Batch with the resulting stream tail Prefix after its events are applied."@en ;
+    skos:prefLabel "Entry"@en ;
+    skos:related gitj:batch, gitj:history, gitj:prefix, gitj:receipt .
+
+gitj:event a skos:Concept ;
+    skos:definition "An immutable journal event record carrying a validated EventId and opaque binary payload bytes inside a Batch."@en ;
+    skos:prefLabel "Event"@en ;
+    skos:related gitj:batch .
+
+gitj:git-backend a skos:Concept ;
+    skos:definition "The composite four-target async port combining LocalQueueStore and GitRemoteStore behind which the portable Journal engine operates without depending on a specific Git runtime."@en ;
+    skos:prefLabel "GitBackend"@en ;
+    skos:related gitj:cli-git-backend, gitj:git-remote-store, gitj:in-memory-git-backend, gitj:local-queue-store .
+
+gitj:git-error a skos:Concept ;
+    skos:definition "A typed transport, parsing, or backend failure raised by GitBackend implementations or smart constructors: InvalidBranch, InvalidAttempts, CommandFailed, InvalidObject, LocalContention, or HistoryReplaced."@en ;
+    skos:prefLabel "GitError"@en ;
+    skos:related gitj:git-backend, gitj:journal-error .
+
+gitj:git-remote-store a skos:Concept ;
+    skos:definition "An open four-target async port for fetching a Branch tip, inspecting size-bounded CommitInfo and blob text, checking linear ancestry, creating flat commits, and executing lease-protected remote pushes."@en ;
+    skos:prefLabel "GitRemoteStore"@en ;
+    skos:related gitj:commit-info, gitj:git-backend, gitj:split-git-backend .
+
+gitj:history a skos:Concept ;
+    skos:definition "An immutable verified per-stream log of committed journal entries supporting tail inspection, incremental cursor scans, archive entry projection, and deterministic reconciliation planning."@en ;
+    skos:prefLabel "History"@en ;
+    skos:related gitj:entry, gitj:journal-cursor, gitj:plan, gitj:revision .
+
+gitj:in-memory-git-backend a skos:Concept ;
+    skos:definition "A deterministic four-target GitBackend connected to a shared InMemoryGitRemote for zero-subprocess testing, multi-clone conformance, and fault injection across wasm, wasm-gc, js, and native."@en ;
+    skos:prefLabel "InMemoryGitBackend"@en ;
+    skos:related gitj:git-backend .
+
+gitj:in-memory-git-remote a skos:Concept ;
+    skos:definition "A shared in-memory remote repository simulator connecting multiple InMemoryGitBackend clones with deterministic branch tips, ancestry checks, lease-protected pushes, and fault injection."@en ;
+    skos:prefLabel "InMemoryGitRemote"@en ;
+    skos:related gitj:git-remote-store, gitj:in-memory-git-backend .
+
+gitj:journal a skos:Concept ;
+    skos:definition "An offline-first stream journal that queues complete event batches locally and publishes verified linear revisions to a dedicated Git branch through an explicit GitBackend."@en ;
+    skos:prefLabel "Journal"@en ;
+    skos:related gitj:branch, gitj:git-backend, gitj:receipt, gitj:revision ;
+    skos:scopeNote "Distinct from an EventStore: a Journal orders events per stream and does not provide a global append position across offline clones."@en .
+
+gitj:journal-cursor a skos:Concept ;
+    skos:definition "An encodeable per-stream checkpoint map of StreamVersion and Prefix digest used by Revision::scan to resume incremental reads and detect prefix divergence."@en ;
+    skos:prefLabel "JournalCursor"@en ;
+    skos:related gitj:prefix, gitj:revision .
+
+gitj:journal-error a skos:Concept ;
+    skos:definition "A typed domain or wire-format error raised by pure journal validation and decoding: EmptyBatch, LimitExceeded, InvalidRecord, IdentityConflict, ChangedPrefix, or Diverged."@en ;
+    skos:prefLabel "JournalError"@en ;
+    skos:related gitj:batch, gitj:git-error, gitj:history .
+
+gitj:local-queue-store a skos:Concept ;
+    skos:definition "An open four-target async port that loads and compare-and-swaps a LocalRef QueueRecord atomically across concurrent local writers or linked worktrees."@en ;
+    skos:prefLabel "LocalQueueStore"@en ;
+    skos:related gitj:git-backend, gitj:queue-record, gitj:split-git-backend .
+
+gitj:local-ref a skos:Concept ;
+    skos:definition "A canonical clone-local Git reference under refs/eventing/journals/<sha256> derived deterministically from a Branch remote ref and shared across linked worktrees."@en ;
+    skos:prefLabel "LocalRef"@en ;
+    skos:related gitj:branch, gitj:local-queue-store ;
+    skos:scopeNote "Distinct from Branch: LocalRef stores local pending proposals and pins the last verified published commit without touching product branches or .git/index."@en .
+
+gitj:oid a skos:Concept ;
+    skos:definition "A validated full lowercase hexadecimal SHA-1 (40 characters) or SHA-256 (64 characters) Git object identifier for a commit, tree, or blob."@en ;
+    skos:prefLabel "Oid"@en ;
+    skos:related gitj:commit-info, gitj:revision, gitj:tree-entry .
+
+gitj:outcome a skos:Concept ;
+    skos:definition "The synchronization disposition: Confirmed when all planned additions published, Deferred when remote contention exhausted Attempts, or Conflicted when one or more pending batches require domain resolution."@en ;
+    skos:prefLabel "Outcome"@en ;
+    skos:related gitj:attempts, gitj:replay-decision, gitj:sync-result .
+
+gitj:plan a skos:Concept ;
+    skos:definition "The deterministic result of History::plan containing the projected History, accepted pending Batch additions, and any structured Conflicts."@en ;
+    skos:prefLabel "Plan"@en ;
+    skos:related gitj:conflict, gitj:history, gitj:publication .
+
+gitj:prefix a skos:Concept ;
+    skos:definition "The ordered length (optional StreamVersion) and canonical SHA-256 digest identifying an exact prefix of one journal stream."@en ;
+    skos:prefLabel "Prefix"@en ;
+    skos:related gitj:batch, gitj:journal-cursor, gitj:replay-decision .
+
+gitj:publication a skos:Concept ;
+    skos:definition "A prepared remote publication candidate pairing the observed parent Revision, the candidate child Revision, and the fixed reconciliation Plan ready for one lease-protected push."@en ;
+    skos:prefLabel "Publication"@en ;
+    skos:related gitj:push, gitj:receipt, gitj:sync-result ;
+    skos:scopeNote "Distinct from Receipt: Publication represents an in-flight remote push attempt, whereas Receipt reports the local acceptance or confirmed publication of one Batch."@en .
+
+gitj:push a skos:Concept ;
+    skos:definition "The outcome of one prepared Publication::push attempt: NoChange when nothing needed publishing, Sent when the remote lease accepted the child commit, or Unconfirmed when contested or interrupted."@en ;
+    skos:prefLabel "Push"@en ;
+    skos:related gitj:publication, gitj:sync-result .
+
+gitj:queue-record a skos:Concept ;
+    skos:definition "An atomic local queue snapshot combining a QueueToken, the optional pinned published commit Oid, and the canonical JSON encoding of pending batches."@en ;
+    skos:prefLabel "QueueRecord"@en ;
+    skos:related gitj:batch, gitj:local-queue-store, gitj:queue-token .
+
+gitj:queue-token a skos:Concept ;
+    skos:definition "An opaque non-empty compare-and-swap concurrency token representing the observed version of a local pending queue record."@en ;
+    skos:prefLabel "QueueToken"@en ;
+    skos:related gitj:local-queue-store, gitj:queue-record .
+
+gitj:receipt a skos:Concept ;
+    skos:definition "The return value of Journal::append distinguishing provisional local acceptance (Queued) from an already published placement (Published)."@en ;
+    skos:prefLabel "Receipt"@en ;
+    skos:related gitj:batch, gitj:revision .
+
+gitj:replay-decision a skos:Concept ;
+    skos:definition "An explicit domain callback decision (AcceptReplay or RejectReplay) determining whether a pending Batch whose base Prefix changed may be re-placed after the observed published stream tail."@en ;
+    skos:prefLabel "ReplayDecision"@en ;
+    skos:related gitj:batch, gitj:outcome, gitj:prefix .
+
+gitj:revision a skos:Concept ;
+    skos:definition "A verified immutable published journal view pinned to an optional Git commit Oid, carrying the committed per-stream History and verified stream archives."@en ;
+    skos:prefLabel "Revision"@en ;
+    skos:related gitj:journal-cursor, gitj:oid, gitj:stream-archive ;
+    skos:scopeNote "Distinct from StreamVersion: Revision names a whole-journal verified commit snapshot across all streams, whereas StreamVersion numbers events within one stream."@en .
+
+gitj:split-git-backend a skos:Concept ;
+    skos:definition "A combinator that composes any independent LocalQueueStore implementation with any GitRemoteStore implementation into one GitBackend."@en ;
+    skos:prefLabel "SplitGitBackend"@en ;
+    skos:related gitj:git-backend, gitj:git-remote-store, gitj:local-queue-store .
+
+gitj:stream-archive a skos:Concept ;
+    skos:definition "A verifiable sealed archive record binding a schema-versioned summary to an exact published stream prefix and ancestor commit locator on the journal Branch."@en ;
+    skos:prefLabel "StreamArchive"@en ;
+    skos:related gitj:branch, gitj:oid, gitj:revision .
+
+gitj:sync-result a skos:Concept ;
+    skos:definition "The immutable result of Journal::sync pairing the verified Revision used for acknowledgment, any remaining unacknowledged pending batches, and the Outcome."@en ;
+    skos:prefLabel "SyncResult"@en ;
+    skos:related gitj:attempts, gitj:outcome, gitj:revision .
+
+gitj:tree-entry a skos:Concept ;
+    skos:definition "A validated flat 100644 blob entry inside a journal commit root tree pairing a portable file name (1 to 80 lowercase ASCII characters, digits, hyphens, or dots), its Oid, and its checked byte size."@en ;
+    skos:prefLabel "TreeEntry"@en ;
+    skos:related gitj:commit-info, gitj:oid ;
+    skos:scopeNote "Symlinks, nested subtrees, submodules, and oversized blobs are rejected before TreeEntry construction."@en .

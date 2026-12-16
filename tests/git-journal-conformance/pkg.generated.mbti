@@ -1,0 +1,42 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing-tests/git-journal-conformance"
+
+import {
+  "moonrockz/eventing-git/core",
+}
+
+// Values
+pub async fn check_archive_sealing_and_restore(GitJournalHarness) -> Unit
+
+pub async fn check_capacity_limits_and_isolation(GitJournalHarness) -> Unit
+
+pub async fn check_concurrent_roots_and_lease_race(GitJournalHarness) -> Unit
+
+pub async fn check_conflict_and_replay_approval(GitJournalHarness) -> Unit
+
+pub async fn check_offline_queue_and_linked_worktree(GitJournalHarness) -> Unit
+
+pub async fn check_orphan_branch_and_lost_ack(GitJournalHarness) -> Unit
+
+pub async fn run_all_conformance_checks(GitJournalHarness) -> Unit
+
+// Errors
+
+// Types and methods
+pub struct GitJournalFixture {
+  branch : @core.Branch
+  west : @core.Journal
+  east : @core.Journal
+  linked : @core.Journal
+  // private fields
+}
+pub fn GitJournalFixture::GitJournalFixture(branch~ : @core.Branch, west~ : @core.Journal, east~ : @core.Journal, linked~ : @core.Journal, cleanup? : async () -> Unit) -> Self
+
+pub struct GitJournalHarness {
+  // private fields
+}
+pub fn GitJournalHarness::GitJournalHarness(create_fixture~ : async (@core.Branch) -> GitJournalFixture) -> Self
+
+// Type aliases
+
+// Traits

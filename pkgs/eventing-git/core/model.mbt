@@ -57,6 +57,26 @@ pub fn Prefix::empty() -> Prefix {
 }
 
 ///|
+/// Construct a checked stream `Prefix` from an optional `StreamVersion` and SHA-256 hex digest.
+pub fn Prefix::Prefix(
+  version~ : @eventing.StreamVersion?,
+  digest~ : String,
+) -> Prefix raise JournalError {
+  match version {
+    None =>
+      if digest != Prefix::empty().digest {
+        raise InvalidRecord("prefix digest")
+      }
+    Some(_) =>
+      if digest.length() != 64 ||
+        !digest.iter().all(c => c is ('0'..<='9' | 'a'..<='f')) {
+        raise InvalidRecord("prefix digest")
+      }
+  }
+  { version, digest, }
+}
+
+///|
 fn Prefix::count(self : Prefix) -> Int64 {
   match self.version {
     None => 0L
