@@ -66,7 +66,11 @@ fn InMemoryGitRemote::store_commit(
     let (blob_oid, size) = self.store_blob(content)
     entries[path] = (blob_oid, size)
     let line = "100644 blob \{blob_oid.as_string()}\t\{path}\n"
-    computed_tree += @utf8.encode(line).length()
+    // Match Git's binary tree entry format: `"100644 " + filename + NUL + raw OID bytes`.
+    computed_tree += 7 +
+      @utf8.encode(path).length() +
+      1 +
+      blob_oid.as_string().length() / 2
     header.write_string(line)
   }
   let digest = @digest.sha256_hex(@utf8.encode(header.to_string()))

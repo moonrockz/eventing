@@ -150,3 +150,61 @@ test "InMemoryGitBackend handles local CAS contention, Deferred pushes, HistoryR
     @expect.expect(huge_rejected).to_be_true()
   })
 }
+
+///|
+test "Journal::sync propagates IdentityConflict from replay callback without pushing unrelated streams" {
+  @testing.run_async_now(() => {
+    let remote = @journal.InMemoryGitRemote()
+    let branch = @journal.Branch("__mission-control__")
+    let west = @journal.Journal(
+      branch,
+      @journal.InMemoryGitBackend::connect(remote),
+    )
+    let east = @journal.Journal(
+      branch,
+      @journal.InMemoryGitBackend::connect(remote),
+    )
+    let stream_a = @eventing.StreamId("orders")
+    let stream_b = @eventing.StreamId("invoices")
+    let east_b = @journal.Batch(
+      @journal.BatchId("east-1"),
+      stream_a,
+      @journal.Prefix::empty(),
+      [@journal.Event(@eventing.EventId("e-east-1"), b"east")],
+    )
+    ignore(east.append(east_b))
+    ignore(east.sync())
+
+    let unrelated = @journal.Batch(
+      @journal.BatchId("west-inv"),
+      stream_b,
+      @journal.Prefix::empty(),
+      [@journal.Event(@eventing.EventId("e-inv-1"), b"inv")],
+    )
+    let conflicting = @journal.Batch(
+      @journal.BatchId("west-ord"),
+      stream_a,
+      @journal.Prefix::empty(),
+      [@journal.Event(@eventing.EventId("e-ord-1"), b"west")],
+    )
+    ignore(west.append(unrelated))
+    ignore(west.append(conflicting))
+
+    let propagated = try {
+      ignore(
+        west.sync(replay=(_, _) => {
+          raise @journal.JournalError::IdentityConflict("callback-identity")
+        }),
+      )
+      false
+    } catch {
+      @journal.JournalError::IdentityConflict("callback-identity") => true
+      err => raise err
+    }
+    @expect.expect(propagated).to_be_true()
+    // Neither stream_b nor stream_a was pushed; remote still only has east_b.
+    let remote_rev = east.sync().revision
+    @expect.expect(remote_rev.history.read(stream_b).length()).to_equal(0)
+    @expect.expect(west.pending().length()).to_equal(2)
+  })
+}

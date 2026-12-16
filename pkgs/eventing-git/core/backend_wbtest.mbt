@@ -164,3 +164,43 @@ test "an exact readback drops stale conflicts without hiding independent pending
   assert_true(remaining_conflicts(plan, [second])[0].proposal == second)
   assert_true(remaining_conflicts(plan, []).is_empty())
 }
+
+///|
+test "plan_checked propagates IdentityConflict raised by replay callback instead of converting to conflict" {
+  let make_batch = (name : String, stream : String) => {
+    Batch(BatchId(name), @eventing.StreamId(stream), Prefix::empty(), [
+      Event(@eventing.EventId(name), b"item"),
+    ])
+  }
+  let history = History::from_committed([make_batch("remote1", "a")])
+  let pending = [make_batch("unrelated", "b"), make_batch("local-a", "a")]
+  let propagated = try {
+    ignore(
+      history.plan_checked(pending, replay=(_, _) => {
+        raise JournalError::IdentityConflict("from-replay")
+      }),
+    )
+    false
+  } catch {
+    JournalError::IdentityConflict("from-replay") => true
+    _ => false
+  }
+  assert_true(propagated)
+}
+
+///|
+test "InMemoryGitRemote computes binary Git tree byte length so 950 streams stay below max_tree_bytes" {
+  let remote = InMemoryGitRemote()
+  let files : Map[String, String] = Map([])
+  files["manifest.json"] = "{}"
+  for i in 0..<950 {
+    let stream = @eventing.StreamId("stream-\{i}")
+    files[file_name(stream)] = "[]"
+  }
+  let oid = remote.store_commit(files, [])
+  let commit = remote.commits[oid]
+  assert_true(commit.tree_bytes <= max_tree_bytes)
+  // Verify exact formula: each entry is 7 ("100644 ") + utf8(path) + 1 (NUL) + 32 (raw SHA-256)
+  // manifest.json: 7 + 13 + 1 + 32 = 53; 950 stream files ("s-<64>.json", 71 bytes): 950 * (7 + 71 + 1 + 32) = 105450
+  assert_eq(commit.tree_bytes, 53 + 950 * 111)
+}

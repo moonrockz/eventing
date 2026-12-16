@@ -108,23 +108,24 @@ fn History::plan_checked(
   for batch in pending {
     let stream = batch.stream
     let observed = draft.tail(stream)
-    let decision : Block? = try {
-      if draft.find(batch) is Some(_) {
-        continue
-      }
-      if blocked.get(stream) is Some(id) {
-        Some(Dependency(id))
-      } else if batch.base == observed {
-        None
-      } else if batch.base.count() < observed.count() &&
-        replay(batch, draft.read(stream)) is AcceptReplay {
-        None
-      } else {
-        Some(Incompatible)
-      }
-    } catch {
-      JournalError::IdentityConflict(id) => Some(Identity(id))
+    let found : Result[Entry?, Block] = Ok(draft.find(batch)) catch {
+      JournalError::IdentityConflict(id) => Err(Identity(id))
       error => raise error
+    }
+    let decision : Block? = match found {
+      Ok(Some(_)) => continue
+      Err(conflict) => Some(conflict)
+      Ok(None) =>
+        if blocked.get(stream) is Some(id) {
+          Some(Dependency(id))
+        } else if batch.base == observed {
+          None
+        } else if batch.base.count() < observed.count() &&
+          replay(batch, draft.read(stream)) is AcceptReplay {
+          None
+        } else {
+          Some(Incompatible)
+        }
     }
     let reason = if decision is None && !reserve(batch) {
       Some(Block::Capacity)
