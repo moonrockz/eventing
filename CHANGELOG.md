@@ -7,6 +7,26 @@ is 0.x, a minor release can contain breaking changes.
 <!-- git-cliff: end of header -->
 
 
+## [0.7.0] - 2026-12-16
+
+Adds a portable four-target Git backend seam in `moonrockz/eventing-git`, expands the CLI Git host to `native`, `wasm`, and `js`, launches the `@moonrockz/eventing-git` Node.js ESM package, and ships version-aligned `0.7.0` workspace releases with the `0.7` documentation site (`site-0.7.tar.gz`):
+
+- **Portable four-target Git backend seam (`moonrockz/eventing-git/core`):** Moves core Git journal domain types, the `Journal` state machine, open async ports (`GitBackend`, `LocalQueueStore`, `GitRemoteStore`, `SplitGitBackend`), and the deterministic `InMemoryGitBackend` into `moonrockz/eventing-git/core` across `wasm`, `wasm-gc`, `js`, and `native` with zero `moonbitlang/async` dependency.
+- **Multi-target CLI host (`moonrockz/eventing-git@0.7.0`):** Refactors `CliGitBackend` to support `+native+wasm+js` targets (`moonbitlang/async/process` on `native` and `wasm`, `node:child_process` on `js`). Preserves `Journal(directory, branch)` and adds `Journal::with_backend(branch, backend)` for custom backends.
+- **TypeScript Git journal package (`@moonrockz/eventing-git@0.7.0`):** Adds the pure ESM Node.js (`>=22.12.0`) `@moonrockz/eventing-git` package (exports `.` and `./bridge`) backed by private MoonBit JS bridge codecs (`bindings/js/git_wire/`, `bindings/js/git/`) with defensive byte copying and synchronous `replay` validation.
+- **Shared conformance suite (`tests/git-journal-conformance`):** Adds a shared four-target Git journal conformance suite executed against both `InMemoryGitBackend` and `CliGitBackend`, plus `+native+wasm+js` acceptance tests in `tests/git-journal-acceptance`.
+- **Mission Control dictionary and knowledge bundle:** Adds the SKOS data dictionary (`.mission-control/dictionary/git-journal.ttl`) and linked OKF v0.3 knowledge bundle (`knowledge/`).
+- **Version-aligned `0.7.0` workspace release:** Publishes `moonrockz/eventing@0.7.0`, `moonrockz/eventing-sqlite@0.7.0`, `moonrockz/eventing-postgres@0.7.0`, `moonrockz/eventing-jsonl@0.7.0`, `moonrockz/eventing-git@0.7.0`, `moonrockz/eventing-indexeddb@0.7.0`, and all five lockstep npm packages (`@moonrockz/eventing`, `@moonrockz/eventing-git`, `@moonrockz/eventing-indexeddb`, `@moonrockz/eventing-jsonl`, `@moonrockz/eventing-sqlite`). `moonrockz/eventing` keeps zero external dependencies and four-target portability.
+
+### 🚀 Features
+
+- *(eventing-git)* Add portable GitBackend seam, multi-target CLI, and TS SDK ([#38](https://github.com/moonrockz/eventing/pull/38)) by @DamianReeves
+
+**Full changelog**: https://github.com/moonrockz/eventing/compare/v0.6.1...v0.7.0
+
+
+
+
 ## [0.6.1] - 2026-12-16
 
 Expands `moonrockz/eventing-git` branch name parsing so out-of-band orphan branches with leading underscores (such as `__mission-control__`) are accepted, and ships version-aligned `0.6.1` workspace modules:
