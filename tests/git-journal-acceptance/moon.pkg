@@ -2,8 +2,10 @@
 // in temporary directories. Excludes wasm-gc, which has no standard subprocess/socket host ABI.
 import {
   "moonbitlang/async",
+  "moonbitlang/core/encoding/utf8",
   "moonrockz/eventing",
   "moonrockz/eventing/archives",
+  "moonrockz/eventing/digest",
   "moonrockz/eventing-git/core" @journal,
   "moonrockz/eventing-git/github",
   "moonrockz/eventing-git/github_http",

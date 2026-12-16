@@ -1,4 +1,7 @@
 ///|
+let queue_in_process_gate : @async.Mutex = @async.Mutex()
+
+///|
 async fn queue_fs_mkdir_all(dir : String) -> Unit {
   @fs.mkdir(dir, recursive=true, allow_exist=true) catch {
     _ => raise GitError::CommandFailed("queue_mkdir", 1)
@@ -21,36 +24,30 @@ async fn queue_fs_read(path : String) -> String? {
 }
 
 ///|
-async fn queue_fs_acquire_lock(lock_path : String) -> Unit {
-  for attempt in 0..<50 {
-    let created = try {
-      let f = @fs.open(
-        lock_path,
-        mode=WriteOnly,
-        create_mode=CreateNew,
-        sync=NoSync,
-      )
-      f.close()
-      true
-    } catch {
-      @os_error.OSError(_) as err if err.is_EEXIST() => false
-      _ => raise GitError::CommandFailed("queue_lock", 1)
-    }
-    if created {
-      return
-    }
-    if attempt == 49 {
-      raise GitError::LocalContention
-    }
-    @async.sleep(10)
+/// Acquire in-process `@async.Mutex` + OS-level process-scoped advisory `File::lock(Exclusive)`
+/// on persistent never-unlinked `lock_path`. Because the OS kernel automatically releases
+/// `File::lock` on process exit or crash, abandoned lockfiles never wedge recovery.
+async fn[T] queue_fs_with_lock(lock_path : String, body : async () -> T) -> T {
+  let acquired_gate = @async.with_timeout_opt(2000, () => {
+    queue_in_process_gate.acquire()
+  }) catch {
+    _ => raise GitError::CommandFailed("queue_lock", 1)
   }
-}
+  guard acquired_gate is Some(_) else { raise GitError::LocalContention }
+  defer queue_in_process_gate.release()
 
-///|
-async fn queue_fs_release_lock(lock_path : String) -> Unit nocancel {
-  @async.protect_from_cancel(() => @fs.remove(lock_path) catch { _ => () }) catch {
-    _ => ()
+  let lock_file = @fs.open(lock_path, mode=ReadWrite, create_mode=OpenOrCreate) catch {
+    _ => raise GitError::CommandFailed("queue_lock", 1)
   }
+  defer lock_file.close()
+
+  let locked = @async.with_timeout_opt(2000, () => lock_file.lock(Exclusive)) catch {
+    _ => raise GitError::CommandFailed("queue_lock", 1)
+  }
+  guard locked is Some(_) else { raise GitError::LocalContention }
+  defer lock_file.unlock()
+
+  body()
 }
 
 ///|

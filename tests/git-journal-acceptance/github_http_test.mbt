@@ -53,12 +53,31 @@ async test "AsyncHttpTransport + GitHubRemoteStore + FileQueueStore pass full co
     @expect.expect(synced.outcome is Confirmed).to_be_true()
     @expect.expect(synced.pending.is_empty()).to_be_true()
 
-    // A stateless MemoryQueueStore reader via @github_http.github_journal sees the published revision over live HTTP.
+    // 3. Simulate an abandoned lockfile left behind by a crashed writer (dead PID + stale timestamp)
+    // and verify FileQueueStore recovers automatically without manual lockfile deletion.
+    let lref = @git.LocalRef::for_branch(branch)
+    let lock_hash = @digest.sha256_hex(@utf8.encode(lref.as_string()))
+    let lock_path = root + "/durable/q-" + lock_hash + ".lock"
+    write_file_text(
+      lock_path, "{\"pid\":99999999,\"acquired_at_ms\":1,\"token\":\"crashed-writer\"}",
+    )
+    let b2 = @journal.Batch(
+      @journal.BatchId("durable-2"),
+      stream,
+      synced.revision.history.tail(stream),
+      [@journal.Event(@eventing.EventId("de-2"), b"recovered-after-crash")],
+    )
+    let writer3 = @git.Journal::github(branch~, config~, queue_dir=qdir)
+    @expect.expect(writer3.append(b2)).to_equal(@git.Receipt::Queued(b2))
+    let synced2 = writer3.sync()
+    @expect.expect(synced2.outcome is Confirmed).to_be_true()
+
+    // A stateless MemoryQueueStore reader via @github_http.github_journal sees both published revisions over live HTTP.
     let edge_reader = @github_http.github_journal(branch~, config~)
     let edge_sync = edge_reader.sync()
-    @expect.expect(edge_sync.revision.history.read(stream).length()).to_equal(1)
+    @expect.expect(edge_sync.revision.history.read(stream).length()).to_equal(2)
     @expect.expect(edge_sync.revision.commit_id()).to_equal(
-      synced.revision.commit_id(),
+      synced2.revision.commit_id(),
     )
   })
 }

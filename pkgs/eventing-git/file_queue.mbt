@@ -108,28 +108,28 @@ pub impl @journal.LocalQueueStore for FileQueueStore with fn cas_queue(
 ) {
   queue_fs_mkdir_all(self.dir.as_string())
   let (data_path, lock_path) = self.queue_paths(local_ref)
-  queue_fs_acquire_lock(lock_path)
-  defer queue_fs_release_lock(lock_path)
-  let current = match queue_fs_read(data_path) {
-    None => None
-    Some(raw) => Some(FileQueueStore::parse_envelope(raw))
-  }
-  let (current_token, next_version) : (QueueToken?, Int64) = match current {
-    None => (None, 1L)
-    Some((tok, ver, _, _)) => (Some(tok), ver + 1L)
-  }
-  if current_token != expected {
-    return false
-  }
-  let envelope : FileQueueEnvelope = {
-    format: 1,
-    version: next_version,
-    published: published.map(o => o.as_string()),
-    pending_json,
-  }
-  let encoded = ToJson::to_json(envelope).stringify()
-  self.next_tmp += 1L
-  let tmp_path = "\{data_path}.tmp.\{next_version}.\{self.next_tmp}"
-  queue_fs_write_atomic(tmp_path, data_path, encoded)
-  true
+  queue_fs_with_lock(lock_path, () => {
+    let current = match queue_fs_read(data_path) {
+      None => None
+      Some(raw) => Some(FileQueueStore::parse_envelope(raw))
+    }
+    let (current_token, next_version) : (QueueToken?, Int64) = match current {
+      None => (None, 1L)
+      Some((tok, ver, _, _)) => (Some(tok), ver + 1L)
+    }
+    if current_token != expected {
+      return false
+    }
+    let envelope : FileQueueEnvelope = {
+      format: 1,
+      version: next_version,
+      published: published.map(o => o.as_string()),
+      pending_json,
+    }
+    let encoded = ToJson::to_json(envelope).stringify()
+    self.next_tmp += 1L
+    let tmp_path = "\{data_path}.tmp.\{next_version}.\{self.next_tmp}"
+    queue_fs_write_atomic(tmp_path, data_path, encoded)
+    true
+  })
 }
