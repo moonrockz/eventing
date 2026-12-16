@@ -4,7 +4,7 @@ name = "moonrockz/eventing-workspace"
 
 private = true
 
-version = "0.6.0"
+version = "0.6.1"
 
 description = "Eventing for MoonBit: workspace root"
 
