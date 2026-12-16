@@ -1,4 +1,4 @@
 ///|
 test "version is the workspace version" {
-  inspect(@eventing.version(), content="0.6.1")
+  inspect(@eventing.version(), content="0.7.0")
 }

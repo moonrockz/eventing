@@ -1,6 +1,6 @@
 {
   "name": "@moonrockz/eventing-jsonl",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Node.js filesystem JSONL EventStore, CheckpointStore, and SnapshotStore adapter for @moonrockz/eventing",
   "type": "module",
   "sideEffects": false,
@@ -20,7 +20,7 @@
     "LICENSE"
   ],
   "peerDependencies": {
-    "@moonrockz/eventing": "0.6.1"
+    "@moonrockz/eventing": "0.7.0"
   },
   "devDependencies": {
     "@moonrockz/eventing": "workspace:*"

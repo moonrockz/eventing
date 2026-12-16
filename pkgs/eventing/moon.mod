@@ -1,6 +1,6 @@
 name = "moonrockz/eventing"
 
-version = "0.6.1"
+version = "0.7.0"
 
 description = "Pure functional Event Sourcing, Decider, View, Reactor, and EventStore primitives for MoonBit across wasm, wasm-gc, js, and native"
 
