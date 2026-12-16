@@ -261,19 +261,23 @@ priv struct CachedCommitWire {
   oid : String
   parent : String?
   entries : Array[CachedTreeEntryWire]
+  verified_max_commit_bytes : Int32
 }
 
 ///|
 fn parse_cached_commit(
   expected_oid : @journal.Oid,
   raw : String,
+  max_commit_bytes : Int32,
   max_tree_bytes : Int32,
   max_files : Int32,
 ) -> @journal.CommitInfo? {
   try {
     let wire : CachedCommitWire = @json.from_json(@json.parse(raw))
     guard wire.format == browser_schema_format_version &&
-      wire.oid == expected_oid.as_string() else {
+      wire.oid == expected_oid.as_string() &&
+      wire.verified_max_commit_bytes >= 0 &&
+      wire.verified_max_commit_bytes <= max_commit_bytes else {
       return None
     }
     guard wire.entries.length() <= max_files else { return None }
@@ -300,7 +304,10 @@ fn parse_cached_commit(
 }
 
 ///|
-fn encode_cached_commit(info : @journal.CommitInfo) -> String {
+fn encode_cached_commit(
+  info : @journal.CommitInfo,
+  verified_max_commit_bytes : Int32,
+) -> String {
   let entries : Array[CachedTreeEntryWire] = []
   for e in info.entries() {
     entries.push({ path: e.path(), oid: e.oid().as_string(), size: e.size(), })
@@ -310,6 +317,7 @@ fn encode_cached_commit(info : @journal.CommitInfo) -> String {
     oid: info.oid().as_string(),
     parent: info.parent().map(p => p.as_string()),
     entries,
+    verified_max_commit_bytes,
   }).stringify()
 }
 
@@ -349,7 +357,10 @@ pub impl @journal.GitRemoteStore for BrowserCachedRemoteStore with fn read_commi
   let oid_str = tip.as_string()
   let cached : @journal.CommitInfo? = if !BrowserQueueDb::is_closed(self.db) {
     match (BrowserQueueDb::get_commit(self.db, oid_str) catch { _ => None }) {
-      Some(raw) => parse_cached_commit(tip, raw, max_tree_bytes, max_files)
+      Some(raw) =>
+        parse_cached_commit(
+          tip, raw, max_commit_bytes, max_tree_bytes, max_files,
+        )
       None => None
     }
   } else {
@@ -366,7 +377,11 @@ pub impl @journal.GitRemoteStore for BrowserCachedRemoteStore with fn read_commi
     max_files~,
   )
   if !BrowserQueueDb::is_closed(self.db) {
-    BrowserQueueDb::put_commit(self.db, oid_str, encode_cached_commit(info)) catch {
+    BrowserQueueDb::put_commit(
+      self.db,
+      oid_str,
+      encode_cached_commit(info, max_commit_bytes),
+    ) catch {
       _ => ()
     }
   }

@@ -187,3 +187,91 @@ test "CallbackBrowserQueueDb and CallbackHttpTransport drive async Journal throu
     is Some(Err(@journal.GitError::CommandFailed("idb_closed", 1))),
   )
 }
+
+///|
+test "BrowserCachedRemoteStore treats stricter max_commit_bytes as cache miss and enforces limit" {
+  let inner_calls : Ref[Int32] = Ref(0)
+  let commit_oid = @journal.Oid("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+  let tree_oid = @journal.Oid("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+  let blob_oid = @journal.Oid("cccccccccccccccccccccccccccccccccccccccc")
+  let long_msg = "m".repeat(200)
+  let transport = @browser_core.CallbackHttpTransport((req, resolve) => {
+    inner_calls.val += 1
+    if req.url.contains("/git/commits/") {
+      let body = "{\"sha\":\"\{commit_oid.as_string()}\",\"message\":\"\{long_msg}\",\"tree\":{\"sha\":\"\{tree_oid.as_string()}\"},\"parents\":[]}"
+      resolve(Ok(@github.HttpResponse(status=200, body~)))
+    } else if req.url.contains("/git/trees/") {
+      let body = "{\"sha\":\"\{tree_oid.as_string()}\",\"truncated\":false,\"tree\":[{\"path\":\"manifest.json\",\"mode\":\"100644\",\"type\":\"blob\",\"sha\":\"\{blob_oid.as_string()}\",\"size\":2}]}"
+      resolve(Ok(@github.HttpResponse(status=200, body~)))
+    } else {
+      resolve(Ok(@github.HttpResponse(status=404, body="{}")))
+    }
+  })
+  let gh = @github.GitHubConfig(
+    owner=@github.GitHubOwner("moonrockz"),
+    repo=@github.GitHubRepo("eventing"),
+    token=@github.GitHubToken("ghp_cache_limit_token"),
+  )
+  let db = @browser_core.InMemoryBrowserQueueDb()
+  let cached1 = @browser_core.BrowserCachedRemoteStore(
+    db~,
+    inner=@github.GitHubRemoteStore(config=gh, transport~),
+  )
+
+  // First read under a generous max_commit_bytes populates the persistent cache.
+  let res1 : Ref[Result[@journal.CommitInfo, Error]?] = Ref(None)
+  @browser_core.run_host_async(
+    () => {
+      @journal.GitRemoteStore::read_commit(
+        cached1,
+        commit_oid,
+        max_commit_bytes=1024,
+        max_tree_bytes=4096,
+        max_files=16,
+      )
+    },
+    r => res1.val = Some(r),
+  )
+  assert_true(res1.val is Some(Ok(_)))
+  assert_eq(inner_calls.val, 2)
+
+  // Second read on a fresh handle with same/larger limit hits persistent cache (0 HTTP calls).
+  let cached2 = @browser_core.BrowserCachedRemoteStore(
+    db=db.share(),
+    inner=@github.GitHubRemoteStore(config=gh, transport~),
+  )
+  let res2 : Ref[Result[@journal.CommitInfo, Error]?] = Ref(None)
+  @browser_core.run_host_async(
+    () => {
+      @journal.GitRemoteStore::read_commit(
+        cached2,
+        commit_oid,
+        max_commit_bytes=1024,
+        max_tree_bytes=4096,
+        max_files=16,
+      )
+    },
+    r => res2.val = Some(r),
+  )
+  assert_true(res2.val is Some(Ok(_)))
+  assert_eq(inner_calls.val, 2)
+
+  // Reading the same cached OID with a stricter max_commit_bytes bypasses the cache
+  // and delegates to inner, which rejects the 200-byte commit message with LimitExceeded.
+  let res3 : Ref[Result[@journal.CommitInfo, Error]?] = Ref(None)
+  @browser_core.run_host_async(
+    () => {
+      @journal.GitRemoteStore::read_commit(
+        cached2,
+        commit_oid,
+        max_commit_bytes=50,
+        max_tree_bytes=4096,
+        max_files=16,
+      )
+    },
+    r => res3.val = Some(r),
+  )
+  assert_true(
+    res3.val is Some(Err(@journal.JournalError::LimitExceeded("commit"))),
+  )
+}
