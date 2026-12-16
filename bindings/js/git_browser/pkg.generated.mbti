@@ -1,0 +1,90 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing-js-bridge/git_browser"
+
+import {
+  "moonbitlang/async/js_async",
+}
+
+// Values
+pub fn gb_cursor_start() -> JsBridgeReply
+
+pub fn gb_env_custom(JsRawEnv) -> JsBridgeReply
+
+pub fn gb_env_global() -> JsBridgeReply
+
+pub fn gb_env_unavailable() -> JsBridgeReply
+
+pub fn gb_journal_append(JsHandle, String, JsBlobs) -> @js_async.Promise[JsBridgeReply]
+
+pub fn gb_journal_close(JsHandle) -> JsBridgeReply
+
+pub fn gb_journal_is_closed(JsHandle) -> JsBridgeReply
+
+pub fn gb_journal_open(String, JsHandle, Bool) -> @js_async.Promise[JsBridgeReply]
+
+pub fn gb_journal_pending(JsHandle) -> @js_async.Promise[JsBridgeReply]
+
+pub fn gb_journal_prepare(JsHandle, JsReplayCallback, Bool) -> @js_async.Promise[JsBridgeReply]
+
+pub fn gb_journal_preview(JsHandle, String) -> @js_async.Promise[JsBridgeReply]
+
+pub fn gb_journal_published(JsHandle) -> @js_async.Promise[JsBridgeReply]
+
+pub fn gb_journal_scan(JsHandle, String) -> @js_async.Promise[JsBridgeReply]
+
+pub fn gb_journal_subscribe(JsHandle, JsSubscribeCallback) -> JsBridgeReply
+
+pub fn gb_journal_sync(JsHandle, String, JsReplayCallback, Bool) -> @js_async.Promise[JsBridgeReply]
+
+pub fn gb_parse_api_base(String) -> JsBridgeReply
+
+pub fn gb_parse_attempts(String) -> JsBridgeReply
+
+pub fn gb_parse_batch(String, JsBlobs) -> JsBridgeReply
+
+pub fn gb_parse_batch_id(String) -> JsBridgeReply
+
+pub fn gb_parse_branch(String) -> JsBridgeReply
+
+pub fn gb_parse_channel_name(String) -> JsBridgeReply
+
+pub fn gb_parse_cursor(String) -> JsBridgeReply
+
+pub fn gb_parse_db_name(String) -> JsBridgeReply
+
+pub fn gb_parse_owner(String) -> JsBridgeReply
+
+pub fn gb_parse_repo(String) -> JsBridgeReply
+
+pub fn gb_parse_token(String) -> JsBridgeReply
+
+pub fn gb_prefix_empty() -> JsBridgeReply
+
+pub fn gb_publication_push(JsHandle) -> @js_async.Promise[JsBridgeReply]
+
+pub fn gb_unsubscribe(JsHandle) -> JsBridgeReply
+
+// Errors
+
+// Types and methods
+#external
+pub type JsBlobs
+
+#external
+pub type JsBridgeReply
+
+#external
+pub type JsHandle
+
+#external
+pub type JsRawEnv
+
+#external
+pub type JsReplayCallback
+
+#external
+pub type JsSubscribeCallback
+
+// Type aliases
+
+// Traits

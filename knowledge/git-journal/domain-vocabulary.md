@@ -7,10 +7,11 @@ description: Canonical domain terms and boundary invariants for moonrockz/eventi
 # Git Journal Domain Vocabulary
 
 This document aligns the public MoonBit API (`moonrockz/eventing-git/core`,
-`moonrockz/eventing-git/github`, `moonrockz/eventing-git/github_http`, and
-`moonrockz/eventing-git`), the TypeScript SDK (`@moonrockz/eventing-git` and
-`@moonrockz/eventing-git/github`), and the SKOS data dictionary in
-`.mission-control/dictionary/git-journal.ttl`.
+`moonrockz/eventing-git/github`, `moonrockz/eventing-git/github_http`,
+`moonrockz/eventing-git/browser_core`, `moonrockz/eventing-git/browser`, and
+`moonrockz/eventing-git`), the TypeScript SDK (`@moonrockz/eventing-git`,
+`@moonrockz/eventing-git/github`, and `@moonrockz/eventing-git/browser`), and
+the SKOS data dictionary in `.mission-control/dictionary/git-journal.ttl`.
 
 ## Identity and addressing
 
@@ -45,6 +46,22 @@ This document aligns the public MoonBit API (`moonrockz/eventing-git/core`,
 - **HttpTransport**, **HttpMethod**, **HttpRequest**, **HttpResponse**, and
   **AsyncHttpTransport**: Four-target async HTTP port separating pure GitHub
   Git Data REST protocol logic from runtime sockets, TLS, and Web `fetch`.
+
+## Browser IndexedDB and `wasm-gc` host adapters
+
+- **BrowserDbName**, **BrowserChannelName**, **BrowserJournalConfig**, and
+  **BrowserStoreError**: Validated smart constructors and typed errors for
+  browser persistence without leaking `GitHubToken` values.
+- **BrowserQueueDb**, **InMemoryBrowserQueueDb**, **BrowserQueueStore**,
+  **BrowserCachedRemoteStore**, **IndexedDbQueueDb**, **BrowserIdbEnv**, and
+  **BrowserGitJournal**: Four-target queue/object-cache abstractions paired with
+  single-transaction IndexedDB persistence (`meta`, `queues`, `commits`,
+  `blobs`, format `1`) on `js`.
+- **QueueNotification**: Cross-tab `BroadcastChannel` message emitted on
+  committed queue transitions, parsed defensively via `parse_untrusted`.
+- **CallbackBrowserQueueDb** and **CallbackHttpTransport**: Four-target
+  `%async.suspend` callback adapters allowing `wasm-gc` browser hosts to drive
+  IndexedDB and `fetch` without `moonbitlang/async`.
 
 ## Proposals, synchronization, and read progress
 

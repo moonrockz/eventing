@@ -119,9 +119,65 @@ pub fn encode_github_error(err : @github.GitHubError) -> Json {
 }
 
 ///|
-/// Encode any Git journal, GitHub config, core primitive, or wire decode error into an externally tagged JSON error.
+/// Encode a `@browser_core.BrowserStoreError` as an externally tagged camelCase JSON object.
+pub fn encode_browser_store_error(
+  err : @browser_core.BrowserStoreError,
+) -> Json {
+  match err {
+    InvalidDatabaseName(value) =>
+      @wire.tag_value(
+        "invalidDatabaseName",
+        @wire.obj([("value", Json::string(value))]),
+      )
+    InvalidChannelName(value) =>
+      @wire.tag_value(
+        "invalidChannelName",
+        @wire.obj([("value", Json::string(value))]),
+      )
+    Unavailable(reason) =>
+      @wire.tag_value(
+        "unavailable",
+        @wire.obj([("reason", Json::string(reason))]),
+      )
+    UnsupportedSchemaVersion(found~, max_supported~) =>
+      @wire.tag_value(
+        "unsupportedSchemaVersion",
+        @wire.obj([
+          ("found", @wire.encode_int32(found)),
+          ("maxSupported", @wire.encode_int32(max_supported)),
+        ]),
+      )
+    Closed(reason) =>
+      @wire.tag_value("closed", @wire.obj([("reason", Json::string(reason))]))
+    StorageError(reason) =>
+      @wire.tag_value(
+        "storageError",
+        @wire.obj([("reason", Json::string(reason))]),
+      )
+  }
+}
+
+///|
+/// Encode any Git journal, GitHub config, browser store, core primitive, or wire decode error into an externally tagged JSON error.
 pub fn encode_any_error(err : Error) -> Json {
   match err {
+    @browser_core.BrowserStoreError::InvalidDatabaseName(value) =>
+      encode_browser_store_error(InvalidDatabaseName(value))
+    @browser_core.BrowserStoreError::InvalidChannelName(value) =>
+      encode_browser_store_error(InvalidChannelName(value))
+    @browser_core.BrowserStoreError::Unavailable(reason) =>
+      encode_browser_store_error(Unavailable(reason))
+    @browser_core.BrowserStoreError::UnsupportedSchemaVersion(
+      found~,
+      max_supported~,
+    ) =>
+      encode_browser_store_error(
+        UnsupportedSchemaVersion(found~, max_supported~),
+      )
+    @browser_core.BrowserStoreError::Closed(reason) =>
+      encode_browser_store_error(Closed(reason))
+    @browser_core.BrowserStoreError::StorageError(reason) =>
+      encode_browser_store_error(StorageError(reason))
     @github.GitHubError::InvalidOwner(value) =>
       encode_github_error(InvalidOwner(value))
     @github.GitHubError::InvalidRepo(value) =>
@@ -505,4 +561,55 @@ pub fn decode_github_config(json : Json) -> @github.GitHubConfig raise {
       @github.GitHubConfig(owner~, repo~, token~, api_base~, user_agent~)
     }
   }
+}
+
+///|
+/// Parse `@browser_core.BrowserDbName` from a JSON string value.
+pub fn decode_browser_db_name(json : Json) -> @browser_core.BrowserDbName raise {
+  let text = @wire.expect_string(json, field="database")
+  @browser_core.BrowserDbName(text)
+}
+
+///|
+/// Parse `@browser_core.BrowserChannelName` from a JSON string value.
+pub fn decode_browser_channel_name(
+  json : Json,
+) -> @browser_core.BrowserChannelName raise {
+  let text = @wire.expect_string(json, field="broadcastChannel")
+  @browser_core.BrowserChannelName(text)
+}
+
+///|
+/// Parse `@browser_core.BrowserJournalConfig` from `{ database, broadcastChannel?, github }`.
+pub fn decode_browser_journal_config(
+  json : Json,
+) -> @browser_core.BrowserJournalConfig raise {
+  let map = @wire.expect_object(json, context="BrowserJournalConfig")
+  let database = decode_browser_db_name(@wire.require_field(map, "database"))
+  let github = decode_github_config(@wire.require_field(map, "github"))
+  match map.get("broadcastChannel") {
+    None | Some(Null) => @browser_core.BrowserJournalConfig(database~, github~)
+    Some(other) => {
+      let broadcast_channel = decode_browser_channel_name(other)
+      @browser_core.BrowserJournalConfig(database~, github~, broadcast_channel~)
+    }
+  }
+}
+
+///|
+/// Encode `@browser_core.QueueNotification` into externally tagged camelCase wire JSON.
+pub fn encode_queue_notification(
+  notif : @browser_core.QueueNotification,
+) -> Json {
+  let published_json = match notif.published() {
+    Some(oid) => Json::string(oid.as_string())
+    None => Json::null()
+  }
+  @wire.obj([
+    ("database", Json::string(notif.database().as_string())),
+    ("branch", Json::string(notif.branch().as_string())),
+    ("localRef", Json::string(notif.local_ref().as_string())),
+    ("published", published_json),
+    ("version", @wire.encode_int64(notif.version())),
+  ])
 }

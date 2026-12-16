@@ -27,6 +27,8 @@ import {
 #cfg(target="js")
 import {
   "moonbitlang/async/js_async",
+  "moonrockz/eventing-git/browser",
+  "moonrockz/eventing-git/browser_core",
 } for "test"
 
 supported_targets = "+native+wasm+js"
@@ -37,5 +39,6 @@ options(
     "harness_js_test.mbt": [ "js" ],
     "http_server_native_wasm_test.mbt": [ "native", "wasm" ],
     "http_server_js_test.mbt": [ "js" ],
+    "browser_idb_js_test.mbt": [ "js" ],
   },
 )

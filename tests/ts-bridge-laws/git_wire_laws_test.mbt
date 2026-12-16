@@ -57,3 +57,45 @@ test "git_wire GitHubError and GitHubConfig codecs preserve tagged JSON and reda
   @expect.expect(cfg.repo().as_string()).to_equal("eventing")
   @expect.expect(cfg.api_base().as_string()).to_equal("http://127.0.0.1:8787")
 }
+
+///|
+test "git_wire BrowserStoreError, BrowserJournalConfig, and QueueNotification codecs preserve externally tagged JSON across all four targets" {
+  let err_unavail = @git_wire.encode_any_error(
+    @git_browser_core.BrowserStoreError::Unavailable("missing idb"),
+  ).stringify()
+  @expect.expect(err_unavail).to_equal(
+    "{\"unavailable\":{\"reason\":\"missing idb\"}}",
+  )
+
+  let err_schema = @git_wire.encode_any_error(
+    @git_browser_core.BrowserStoreError::UnsupportedSchemaVersion(
+      found=2,
+      max_supported=1,
+    ),
+  ).stringify()
+  @expect.expect(err_schema).to_equal(
+    "{\"unsupportedSchemaVersion\":{\"found\":2,\"maxSupported\":1}}",
+  )
+
+  let raw_cfg = @wire.parse_json(
+    "{\"database\":\"mc-browser\",\"broadcastChannel\":\"mc-ch\",\"github\":{\"owner\":\"moonrockz\",\"repo\":\"eventing\",\"token\":\"ghp_browser_law_secret\"}}",
+  )
+  let cfg = @git_wire.decode_browser_journal_config(raw_cfg)
+  @expect.expect(cfg.database().as_string()).to_equal("mc-browser")
+  @expect.expect(cfg.broadcast_channel().map(c => c.as_string())).to_equal(
+    Some("mc-ch"),
+  )
+
+  let tip = @git_core.Oid("1111111111111111111111111111111111111111")
+  let notif = @git_browser_core.QueueNotification(
+    database=cfg.database(),
+    branch=@git_core.Branch("__mission-control__"),
+    published=Some(tip),
+    version=42L,
+  )
+  let encoded = @git_wire.encode_queue_notification(notif).stringify()
+  @expect.expect(encoded.contains("\"database\":\"mc-browser\"")).to_be_true()
+  @expect.expect(encoded.contains("\"branch\":\"__mission-control__\"")).to_be_true()
+  @expect.expect(encoded.contains("\"version\":\"42\"")).to_be_true()
+  @expect.expect(encoded.contains(tip.as_string())).to_be_true()
+}

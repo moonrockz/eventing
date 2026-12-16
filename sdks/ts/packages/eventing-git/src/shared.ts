@@ -16,6 +16,8 @@ declare const ownerBrand: unique symbol;
 declare const repoBrand: unique symbol;
 declare const apiBaseBrand: unique symbol;
 declare const queueDirBrand: unique symbol;
+declare const browserDbNameBrand: unique symbol;
+declare const browserChannelNameBrand: unique symbol;
 
 export type Branch = string & { readonly [branchBrand]: "Branch" };
 export type Attempts = number & { readonly [attemptsBrand]: "Attempts" };
@@ -27,6 +29,12 @@ export type GitHubApiBase = string & {
   readonly [apiBaseBrand]: "GitHubApiBase";
 };
 export type QueueDir = string & { readonly [queueDirBrand]: "QueueDir" };
+export type BrowserDbName = string & {
+  readonly [browserDbNameBrand]: "BrowserDbName";
+};
+export type BrowserChannelName = string & {
+  readonly [browserChannelNameBrand]: "BrowserChannelName";
+};
 
 export class GitHubToken {
   readonly #secret: string;
@@ -82,9 +90,28 @@ export type GitJournalError =
   | { readonly invalidToken: Record<string, never> }
   | { readonly invalidApiBase: { readonly value: string } }
   | { readonly invalidUserAgent: { readonly value: string } }
+  | { readonly invalidDatabaseName: { readonly value: string } }
+  | { readonly invalidChannelName: { readonly value: string } }
+  | { readonly unavailable: { readonly reason: string } }
+  | {
+      readonly unsupportedSchemaVersion: {
+        readonly found: number;
+        readonly maxSupported: number;
+      };
+    }
+  | { readonly closed: { readonly reason: string } }
+  | { readonly storageError: { readonly reason: string } }
   | { readonly callbackError: { readonly reason: string } }
   | { readonly invalidHandle: { readonly reason: string } }
   | { readonly wireError: { readonly raw: unknown } };
+
+export interface QueueNotification {
+  readonly database: BrowserDbName;
+  readonly branch: Branch;
+  readonly localRef: string;
+  readonly published: string | null;
+  readonly version: bigint;
+}
 
 export interface Prefix {
   readonly version: StreamVersion | null;
@@ -228,6 +255,12 @@ export function decodeWireError(raw: unknown): GitJournalError {
       "invalidToken" in obj ||
       "invalidApiBase" in obj ||
       "invalidUserAgent" in obj ||
+      "invalidDatabaseName" in obj ||
+      "invalidChannelName" in obj ||
+      "unavailable" in obj ||
+      "unsupportedSchemaVersion" in obj ||
+      "closed" in obj ||
+      "storageError" in obj ||
       "callbackError" in obj ||
       "invalidHandle" in obj
     ) {
@@ -235,6 +268,23 @@ export function decodeWireError(raw: unknown): GitJournalError {
     }
   }
   return { wireError: { raw } };
+}
+
+export function decodeQueueNotificationWire(raw: unknown): QueueNotification {
+  const obj = raw as {
+    database: string;
+    branch: string;
+    localRef: string;
+    published: string | null;
+    version: string;
+  };
+  return Object.freeze({
+    database: obj.database as BrowserDbName,
+    branch: obj.branch as Branch,
+    localRef: obj.localRef,
+    published: obj.published,
+    version: BigInt(obj.version),
+  });
 }
 
 export function encodeGitHubConfigWire(config: GitHubConfig): {

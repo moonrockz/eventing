@@ -41,6 +41,14 @@
     "./github/bridge": {
       "types": "./dist/github/bridge/index.d.ts",
       "import": "./dist/github/bridge/index.js"
+    },
+    "./browser": {
+      "types": "./dist/browser/index.d.ts",
+      "import": "./dist/browser/index.js"
+    },
+    "./browser/bridge": {
+      "types": "./dist/browser/bridge/index.d.ts",
+      "import": "./dist/browser/bridge/index.js"
     }
   },
   "keywords": [

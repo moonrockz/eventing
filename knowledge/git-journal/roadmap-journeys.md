@@ -27,14 +27,17 @@ on top of the stable [GitBackend ports](/git-journal/backend-ports.md).
   (`moonbitlang/async/http`), or import zero-Node-dependency
   `@moonrockz/eventing-git/github` on Node.js, Bun, Deno, or Cloudflare Workers.
 
-## Journey 3 — Offline-First Browser and `wasm-gc` (Next)
+## Journey 3 — Offline-First Browser and `wasm-gc` (Implemented)
 
-- **Targets:** Browser `js` (`@moonrockz/eventing-git/browser`) and `wasm-gc`.
-- **Unlocked experience:** Queue batches offline in browser IndexedDB and sync
-  directly to GitHub over `fetch` (or a thin auth proxy) reusing
-  `GitHubRemoteStore` with full conflict and replay handling.
+- **Targets:** Browser `js` (`moonrockz/eventing-git/browser`,
+  `@moonrockz/eventing-git/browser`) and four-target `wasm-gc`
+  (`moonrockz/eventing-git/browser_core`).
+- **Unlocked experience:** Queue batches offline in browser IndexedDB with
+  single-transaction CAS, survive page reloads via IndexedDB verified-object
+  caching, coordinate tabs over `BroadcastChannel`, sync directly to GitHub over
+  browser `fetch`, and wire `wasm-gc` host callbacks via `%async.suspend`.
 
-## Journey 4 — Pure `.git/` ODB and Universal Smart HTTP
+## Journey 4 — Pure `.git/` ODB and Universal Smart HTTP (Next)
 
 - **Targets:** Self-hosted GitLab, Gitea, Forgejo, air-gapped repos, and
   high-throughput local writers.

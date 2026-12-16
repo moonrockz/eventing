@@ -205,7 +205,8 @@ async fn cmd_build() -> Unit {
   println("🔨 Building MoonBit JS bridge bundles...")
   run_checked("moon", [
     "build", "--target", "js", "--release", "bindings/js/core_bridge", "bindings/js/git",
-    "bindings/js/git_github", "bindings/js/indexeddb", "bindings/js/jsonl", "bindings/js/sqlite",
+    "bindings/js/git_github", "bindings/js/git_browser", "bindings/js/indexeddb",
+    "bindings/js/jsonl", "bindings/js/sqlite",
   ])
   println("🧹 Cleaning stale TypeScript dist outputs...")
   for entry in npm_packages_ordered {
@@ -237,6 +238,11 @@ async fn cmd_build() -> Unit {
       "_build/js/release/build/moonrockz/eventing-js-bridge/git_github/git_github.js",
       "sdks/ts/packages/eventing-git/dist/github/bridge/raw.js", "sdks/ts/packages/eventing-git/src/github/bridge/raw.d.ts",
       "sdks/ts/packages/eventing-git/dist/github/bridge/raw.d.ts",
+    ),
+    (
+      "_build/js/release/build/moonrockz/eventing-js-bridge/git_browser/git_browser.js",
+      "sdks/ts/packages/eventing-git/dist/browser/bridge/raw.js", "sdks/ts/packages/eventing-git/src/browser/bridge/raw.d.ts",
+      "sdks/ts/packages/eventing-git/dist/browser/bridge/raw.d.ts",
     ),
     (
       "_build/js/release/build/moonrockz/eventing-js-bridge/indexeddb/indexeddb.js",
@@ -295,7 +301,8 @@ async fn cmd_lint() -> Unit {
     "sdks/ts/packages/eventing/dist/bridge/raw.js", "sdks/ts/packages/eventing/dist/index.js",
     "sdks/ts/packages/eventing/dist/memory/index.js", "sdks/ts/packages/eventing/dist/testing/index.js",
     "sdks/ts/packages/eventing-git/dist/shared.js", "sdks/ts/packages/eventing-git/dist/github/bridge/raw.js",
-    "sdks/ts/packages/eventing-git/dist/github/index.js", "sdks/ts/packages/eventing-indexeddb/dist/bridge/raw.js",
+    "sdks/ts/packages/eventing-git/dist/github/index.js", "sdks/ts/packages/eventing-git/dist/browser/bridge/raw.js",
+    "sdks/ts/packages/eventing-git/dist/browser/index.js", "sdks/ts/packages/eventing-indexeddb/dist/bridge/raw.js",
     "sdks/ts/packages/eventing-indexeddb/dist/index.js",
   ]
   for bundle in browser_bundles {
@@ -323,8 +330,9 @@ async fn cmd_test() -> Unit {
   )
   run_checked("node", [
     "--test", "sdks/ts/tests/dist/core.test.js", "sdks/ts/tests/dist/parity.test.js",
-    "sdks/ts/tests/dist/git.test.js", "sdks/ts/tests/dist/indexeddb.test.js", "sdks/ts/tests/dist/indexeddb-browser.test.js",
-    "sdks/ts/tests/dist/jsonl.test.js", "sdks/ts/tests/dist/sqlite.test.js", "sdks/ts/tests/dist/conformance.test.js",
+    "sdks/ts/tests/dist/git.test.js", "sdks/ts/tests/dist/git-browser.test.js", "sdks/ts/tests/dist/indexeddb.test.js",
+    "sdks/ts/tests/dist/indexeddb-browser.test.js", "sdks/ts/tests/dist/jsonl.test.js",
+    "sdks/ts/tests/dist/sqlite.test.js", "sdks/ts/tests/dist/conformance.test.js",
   ])
   println("✅ TypeScript test suite passed")
 }
@@ -459,6 +467,12 @@ async fn cmd_pack(out_dir_opt : String?) -> Unit {
     #|  GitHubToken,
     #|} from "@moonrockz/eventing-git/github";
     #|import {
+    #|  BrowserChannelName,
+    #|  BrowserDbName,
+    #|  BrowserGitJournal,
+    #|  BrowserIdbEnv,
+    #|} from "@moonrockz/eventing-git/browser";
+    #|import {
     #|  IdbEnvironment,
     #|  IndexedDbConfig,
     #|  IndexedDbName,
@@ -540,6 +554,10 @@ async fn cmd_pack(out_dir_opt : String?) -> Unit {
     #|if (Result.isOk(tok)) {
     #|  assert.equal(tok.ok.toString().includes("ghp_smoke_secret"), false);
     #|  assert.equal(typeof GitHubJournal.open, "function");
+    #|  assert.equal(Result.isOk(BrowserDbName.parse("pack-browser-db")), true);
+    #|  assert.equal(Result.isOk(BrowserChannelName.parse("pack-browser-ch")), true);
+    #|  assert.equal(typeof BrowserGitJournal.open, "function");
+    #|  assert.equal(typeof BrowserIdbEnv.unavailable, "function");
     #|}
     #|console.log("pack consumer smoke passed");
     #|
