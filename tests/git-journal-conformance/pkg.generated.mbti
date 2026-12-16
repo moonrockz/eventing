@@ -3,6 +3,7 @@ package "moonrockz/eventing-tests/git-journal-conformance"
 
 import {
   "moonrockz/eventing-git/core",
+  "moonrockz/eventing-git/github",
 }
 
 // Values
@@ -23,6 +24,18 @@ pub async fn run_all_conformance_checks(GitJournalHarness) -> Unit
 // Errors
 
 // Types and methods
+pub struct FakeGitHubServer {
+  // private fields
+}
+pub fn FakeGitHubServer::FakeGitHubServer(owner? : String, repo? : String, token? : String) -> Self
+pub fn FakeGitHubServer::handle(Self, String, String, String?, String?) -> (Int32, String)
+pub fn FakeGitHubServer::inject_commit(Self, entries~ : Array[(String, String, String, String, Int32)], parents? : Array[String], message? : String, truncated? : Bool) -> String
+pub fn FakeGitHubServer::replace_branch(Self, @core.Branch, String?) -> Unit
+pub fn FakeGitHubServer::set_empty_repo(Self, Bool) -> Unit
+pub fn FakeGitHubServer::set_force_status(Self, Int32?) -> Unit
+pub fn FakeGitHubServer::set_reject_pushes(Self, Bool) -> Unit
+pub impl @github.HttpTransport for FakeGitHubServer
+
 pub struct GitJournalFixture {
   branch : @core.Branch
   west : @core.Journal

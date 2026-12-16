@@ -1,0 +1,66 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing-js-bridge/git_github"
+
+import {
+  "moonbitlang/async/js_async",
+}
+
+// Values
+pub fn gh_cursor_start() -> JsBridgeReply
+
+pub fn gh_journal_append(JsHandle, String, JsBlobs) -> @js_async.Promise[JsBridgeReply]
+
+pub fn gh_journal_open(String) -> JsBridgeReply
+
+pub fn gh_journal_pending(JsHandle) -> @js_async.Promise[JsBridgeReply]
+
+pub fn gh_journal_prepare(JsHandle, JsReplayCallback, Bool) -> @js_async.Promise[JsBridgeReply]
+
+pub fn gh_journal_preview(JsHandle, String) -> @js_async.Promise[JsBridgeReply]
+
+pub fn gh_journal_published(JsHandle) -> @js_async.Promise[JsBridgeReply]
+
+pub fn gh_journal_scan(JsHandle, String) -> @js_async.Promise[JsBridgeReply]
+
+pub fn gh_journal_sync(JsHandle, String, JsReplayCallback, Bool) -> @js_async.Promise[JsBridgeReply]
+
+pub fn gh_parse_api_base(String) -> JsBridgeReply
+
+pub fn gh_parse_attempts(String) -> JsBridgeReply
+
+pub fn gh_parse_batch(String, JsBlobs) -> JsBridgeReply
+
+pub fn gh_parse_batch_id(String) -> JsBridgeReply
+
+pub fn gh_parse_branch(String) -> JsBridgeReply
+
+pub fn gh_parse_cursor(String) -> JsBridgeReply
+
+pub fn gh_parse_owner(String) -> JsBridgeReply
+
+pub fn gh_parse_repo(String) -> JsBridgeReply
+
+pub fn gh_parse_token(String) -> JsBridgeReply
+
+pub fn gh_prefix_empty() -> JsBridgeReply
+
+pub fn gh_publication_push(JsHandle) -> @js_async.Promise[JsBridgeReply]
+
+// Errors
+
+// Types and methods
+#external
+pub type JsBlobs
+
+#external
+pub type JsBridgeReply
+
+#external
+pub type JsHandle
+
+#external
+pub type JsReplayCallback
+
+// Type aliases
+
+// Traits

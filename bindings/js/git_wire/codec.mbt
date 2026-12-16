@@ -90,9 +90,47 @@ fn encode_id_err(
 }
 
 ///|
-/// Encode any Git journal, core primitive, or wire decode error into an externally tagged JSON error.
+/// Encode a `@github.GitHubError` as an externally tagged camelCase JSON object.
+/// Never includes secret token text.
+pub fn encode_github_error(err : @github.GitHubError) -> Json {
+  match err {
+    InvalidOwner(value) =>
+      @wire.tag_value(
+        "invalidOwner",
+        @wire.obj([("value", Json::string(value))]),
+      )
+    InvalidRepo(value) =>
+      @wire.tag_value(
+        "invalidRepo",
+        @wire.obj([("value", Json::string(value))]),
+      )
+    InvalidToken => @wire.tag_unit("invalidToken")
+    InvalidApiBase(value) =>
+      @wire.tag_value(
+        "invalidApiBase",
+        @wire.obj([("value", Json::string(value))]),
+      )
+    InvalidUserAgent(value) =>
+      @wire.tag_value(
+        "invalidUserAgent",
+        @wire.obj([("value", Json::string(value))]),
+      )
+  }
+}
+
+///|
+/// Encode any Git journal, GitHub config, core primitive, or wire decode error into an externally tagged JSON error.
 pub fn encode_any_error(err : Error) -> Json {
   match err {
+    @github.GitHubError::InvalidOwner(value) =>
+      encode_github_error(InvalidOwner(value))
+    @github.GitHubError::InvalidRepo(value) =>
+      encode_github_error(InvalidRepo(value))
+    @github.GitHubError::InvalidToken => encode_github_error(InvalidToken)
+    @github.GitHubError::InvalidApiBase(value) =>
+      encode_github_error(InvalidApiBase(value))
+    @github.GitHubError::InvalidUserAgent(value) =>
+      encode_github_error(InvalidUserAgent(value))
     @journal.GitError::InvalidBranch(value) =>
       encode_git_error(InvalidBranch(value))
     @journal.GitError::InvalidAttempts(count) =>
@@ -419,4 +457,52 @@ pub fn decode_branch(json : Json) -> @journal.Branch raise {
 pub fn decode_attempts(json : Json) -> @journal.Attempts raise {
   let count = @wire.expect_int32(json, field="attempts")
   @journal.Attempts(count)
+}
+
+///|
+/// Parse `@github.GitHubOwner` from a JSON string value.
+pub fn decode_github_owner(json : Json) -> @github.GitHubOwner raise {
+  let text = @wire.expect_string(json, field="owner")
+  @github.GitHubOwner(text)
+}
+
+///|
+/// Parse `@github.GitHubRepo` from a JSON string value.
+pub fn decode_github_repo(json : Json) -> @github.GitHubRepo raise {
+  let text = @wire.expect_string(json, field="repo")
+  @github.GitHubRepo(text)
+}
+
+///|
+/// Parse `@github.GitHubToken` from a JSON string value.
+pub fn decode_github_token(json : Json) -> @github.GitHubToken raise {
+  let text = @wire.expect_string(json, field="token")
+  @github.GitHubToken(text)
+}
+
+///|
+/// Parse `@github.GitHubApiBase` from a JSON string value.
+pub fn decode_github_api_base(json : Json) -> @github.GitHubApiBase raise {
+  let text = @wire.expect_string(json, field="apiBase")
+  @github.GitHubApiBase(text)
+}
+
+///|
+/// Parse `@github.GitHubConfig` from a JSON object (`{ owner, repo, token, apiBase?, userAgent? }`).
+pub fn decode_github_config(json : Json) -> @github.GitHubConfig raise {
+  let map = @wire.expect_object(json, context="GitHubConfig")
+  let owner = decode_github_owner(@wire.require_field(map, "owner"))
+  let repo = decode_github_repo(@wire.require_field(map, "repo"))
+  let token = decode_github_token(@wire.require_field(map, "token"))
+  let api_base = match map.get("apiBase") {
+    None | Some(Null) => @github.GitHubApiBase::default()
+    Some(other) => decode_github_api_base(other)
+  }
+  match map.get("userAgent") {
+    None | Some(Null) => @github.GitHubConfig(owner~, repo~, token~, api_base~)
+    Some(other) => {
+      let user_agent = @wire.expect_string(other, field="userAgent")
+      @github.GitHubConfig(owner~, repo~, token~, api_base~, user_agent~)
+    }
+  }
 }

@@ -10,6 +10,8 @@ pub fn git_cursor_start() -> JsBridgeReply
 
 pub fn git_journal_append(JsHandle, String, JsBlobs) -> @js_async.Promise[JsBridgeReply]
 
+pub fn git_journal_github(String) -> JsBridgeReply
+
 pub fn git_journal_in_memory(JsHandle, String) -> JsBridgeReply
 
 pub fn git_journal_open(String) -> JsBridgeReply
@@ -35,6 +37,16 @@ pub fn git_parse_batch_id(String) -> JsBridgeReply
 pub fn git_parse_branch(String) -> JsBridgeReply
 
 pub fn git_parse_cursor(String) -> JsBridgeReply
+
+pub fn git_parse_github_api_base(String) -> JsBridgeReply
+
+pub fn git_parse_github_owner(String) -> JsBridgeReply
+
+pub fn git_parse_github_repo(String) -> JsBridgeReply
+
+pub fn git_parse_github_token(String) -> JsBridgeReply
+
+pub fn git_parse_queue_dir(String) -> JsBridgeReply
 
 pub fn git_prefix_empty() -> JsBridgeReply
 

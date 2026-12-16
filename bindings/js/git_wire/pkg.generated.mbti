@@ -4,6 +4,7 @@ package "moonrockz/eventing-js-bridge/git_wire"
 import {
   "moonbitlang/core/json",
   "moonrockz/eventing-git/core",
+  "moonrockz/eventing-git/github",
   "moonrockz/eventing-js-bridge/wire",
 }
 
@@ -15,6 +16,16 @@ pub fn decode_batch(@json.Json, @wire.BlobTable) -> @core.Batch raise
 pub fn decode_branch(@json.Json) -> @core.Branch raise
 
 pub fn decode_event(@json.Json, @wire.BlobTable) -> @core.Event raise
+
+pub fn decode_github_api_base(@json.Json) -> @github.GitHubApiBase raise
+
+pub fn decode_github_config(@json.Json) -> @github.GitHubConfig raise
+
+pub fn decode_github_owner(@json.Json) -> @github.GitHubOwner raise
+
+pub fn decode_github_repo(@json.Json) -> @github.GitHubRepo raise
+
+pub fn decode_github_token(@json.Json) -> @github.GitHubToken raise
 
 pub fn decode_prefix(@json.Json) -> @core.Prefix raise
 
@@ -33,6 +44,8 @@ pub fn encode_entry(@core.Entry, @wire.BlobTable) -> @json.Json
 pub fn encode_event(@core.Event, @wire.BlobTable) -> @json.Json
 
 pub fn encode_git_error(@core.GitError) -> @json.Json
+
+pub fn encode_github_error(@github.GitHubError) -> @json.Json
 
 pub fn encode_journal_error(@core.JournalError) -> @json.Json
 

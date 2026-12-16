@@ -33,6 +33,14 @@
     "./bridge": {
       "types": "./dist/bridge/index.d.ts",
       "import": "./dist/bridge/index.js"
+    },
+    "./github": {
+      "types": "./dist/github/index.d.ts",
+      "import": "./dist/github/index.js"
+    },
+    "./github/bridge": {
+      "types": "./dist/github/bridge/index.d.ts",
+      "import": "./dist/github/bridge/index.js"
     }
   },
   "keywords": [

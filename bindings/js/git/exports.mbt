@@ -495,3 +495,124 @@ pub fn git_journal_sync(
     }
   })
 }
+
+///|
+/// Validate a `GitHubOwner` string.
+#export_name("git_parse_github_owner")
+pub fn git_parse_github_owner(json_str : String) -> JsBridgeReply {
+  let result : Result[@github.GitHubOwner, Error] = try {
+    let parsed = @wire.parse_json(json_str)
+    let map = @wire.expect_object(parsed, context="parseGitHubOwner")
+    Ok(@git_wire.decode_github_owner(@wire.require_field(map, "value")))
+  } catch {
+    err => Err(err)
+  }
+  match result {
+    Ok(v) => reply_of(@wire.WireReply::ok(Json::string(v.as_string())))
+    Err(err) => any_err_reply(err)
+  }
+}
+
+///|
+/// Validate a `GitHubRepo` string.
+#export_name("git_parse_github_repo")
+pub fn git_parse_github_repo(json_str : String) -> JsBridgeReply {
+  let result : Result[@github.GitHubRepo, Error] = try {
+    let parsed = @wire.parse_json(json_str)
+    let map = @wire.expect_object(parsed, context="parseGitHubRepo")
+    Ok(@git_wire.decode_github_repo(@wire.require_field(map, "value")))
+  } catch {
+    err => Err(err)
+  }
+  match result {
+    Ok(v) => reply_of(@wire.WireReply::ok(Json::string(v.as_string())))
+    Err(err) => any_err_reply(err)
+  }
+}
+
+///|
+/// Validate a `GitHubToken` string without echoing the secret back.
+#export_name("git_parse_github_token")
+pub fn git_parse_github_token(json_str : String) -> JsBridgeReply {
+  let result : Result[@github.GitHubToken, Error] = try {
+    let parsed = @wire.parse_json(json_str)
+    let map = @wire.expect_object(parsed, context="parseGitHubToken")
+    Ok(@git_wire.decode_github_token(@wire.require_field(map, "value")))
+  } catch {
+    err => Err(err)
+  }
+  match result {
+    Ok(_) => reply_of(@wire.WireReply::ok_unit())
+    Err(err) => any_err_reply(err)
+  }
+}
+
+///|
+/// Validate a `GitHubApiBase` URL string.
+#export_name("git_parse_github_api_base")
+pub fn git_parse_github_api_base(json_str : String) -> JsBridgeReply {
+  let result : Result[@github.GitHubApiBase, Error] = try {
+    let parsed = @wire.parse_json(json_str)
+    let map = @wire.expect_object(parsed, context="parseGitHubApiBase")
+    Ok(@git_wire.decode_github_api_base(@wire.require_field(map, "value")))
+  } catch {
+    err => Err(err)
+  }
+  match result {
+    Ok(v) => reply_of(@wire.WireReply::ok(Json::string(v.as_string())))
+    Err(err) => any_err_reply(err)
+  }
+}
+
+///|
+/// Validate a `QueueDir` path string for durable zero-CLI `FileQueueStore` persistence.
+#export_name("git_parse_queue_dir")
+pub fn git_parse_queue_dir(json_str : String) -> JsBridgeReply {
+  let result : Result[@eventing_git.QueueDir, Error] = try {
+    let parsed = @wire.parse_json(json_str)
+    let map = @wire.expect_object(parsed, context="parseQueueDir")
+    let raw = @wire.expect_string(
+      @wire.require_field(map, "value"),
+      field="value",
+    )
+    Ok(@eventing_git.QueueDir(raw))
+  } catch {
+    err => Err(err)
+  }
+  match result {
+    Ok(dir) => reply_of(@wire.WireReply::ok(Json::string(dir.as_string())))
+    Err(err) => any_err_reply(err)
+  }
+}
+
+///|
+/// Open a zero-CLI GitHub REST `Journal` using `AsyncHttpTransport` and optional durable `FileQueueStore`.
+#export_name("git_journal_github")
+pub fn git_journal_github(json_str : String) -> JsBridgeReply {
+  let result : Result[@eventing_git.Journal, Error] = try {
+    let parsed = @wire.parse_json(json_str)
+    let map = @wire.expect_object(parsed, context="githubJournal")
+    let branch = @git_wire.decode_branch(@wire.require_field(map, "branch"))
+    let config = @git_wire.decode_github_config(
+      @wire.require_field(map, "github"),
+    )
+    let queue_dir : @eventing_git.QueueDir? = match map.get("queueDir") {
+      None | Some(Null) => None
+      Some(other) =>
+        Some(
+          @eventing_git.QueueDir(@wire.expect_string(other, field="queueDir")),
+        )
+    }
+    Ok(@eventing_git.Journal::github(branch~, config~, queue_dir?))
+  } catch {
+    err => Err(err)
+  }
+  match result {
+    Ok(journal) =>
+      reply_with_handle(
+        @wire.WireReply::ok_unit(),
+        wrap_handle(journal_kind, journal),
+      )
+    Err(err) => any_err_reply(err)
+  }
+}

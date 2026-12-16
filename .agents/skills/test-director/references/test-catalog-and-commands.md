@@ -28,8 +28,10 @@ commands to run it. Update this file and `tests/README.md` whenever a new suite 
 | `pkgs/eventing-sqlite` | Embedded SQLite adapter unit tests + `README.mbt.md` doc checks (`moondb` + `moonsqlite`) | `native`, `js` (`+native+js`) | Isolated from `wasm` and `wasm-gc`; `js` uses `MOONSQLITE_ENGINE` |
 | `pkgs/eventing-postgres/sql` | Pure PostgreSQL SQL, config, and sequence-gap subpackage unit tests + `README.mbt.md` doc checks | `wasm`, `wasm-gc`, `js`, `native` | Imports `moonrockz/eventing` only |
 | `pkgs/eventing-postgres` | PostgreSQL adapter driver, listener, catch-up, and leader unit tests + `README.mbt.md` doc checks | `native`, `wasm` (`+native+wasm`) | Isolated from `wasm-gc` and `js` |
-| `pkgs/eventing-git/core` | Canonical batch, payload size and cursor checks | All four | Portable journal model |
-| `pkgs/eventing-git` | Branch, object ID, retry and documentation checks | Native | Requires Git for integration |
+| `pkgs/eventing-git/core` | Canonical batch, payload size, cursor, `MemoryQueueStore`, and portable `Journal` checks | All four | Portable journal model |
+| `pkgs/eventing-git/github` | Pure GitHub Git Data REST `GitRemoteStore`, `HttpTransport`, and redacted config checks | All four | Zero `moonbitlang/async` dependency |
+| `pkgs/eventing-git/github_http` | `AsyncHttpTransport` over `moonbitlang/async/http` (TLS sockets on native/wasm, Web `fetch` on js) | `native`, `wasm`, `js` (`+native+wasm+js`) | Zero `node:*` imports on `js` |
+| `pkgs/eventing-git` | `CliGitBackend`, `FileQueueStore`, `Journal::github`, and documentation checks | `native`, `wasm`, `js` (`+native+wasm+js`) | Server CLI + zero-CLI GitHub + file queue |
 | `pkgs/eventing/{archives,digest}` | Archive constructors, verified cache, documentation and SHA-256 vectors | All four | Pure core |
 | `pkgs/eventing-jsonl/core` | Pure four-target JSONL engine, codecs, scanner, and `InMemoryFileSystem` unit tests | `wasm`, `wasm-gc`, `js`, `native` | Imports `moonrockz/eventing` only |
 | `pkgs/eventing-jsonl` | OS filesystem JSONL adapter unit tests (`native`, `wasm`, `js`) + `README.mbt.md` doc checks | `native`, `wasm`, `js` (`+native+wasm+js`) | Isolated from `wasm-gc` |
@@ -45,8 +47,8 @@ commands to run it. Update this file and `tests/README.md` whenever a new suite 
 | `tests/postgres-conformance` | Real PostgreSQL Phase 1 `EventStore`, `CheckpointStore`, and `SnapshotStore` conformance and store integration suite (`moonrockz/testcontainers-postgres` + `moonpostgres`) | `native` (`mise run test:docker`) | Marked `// Needs a Docker Engine`; skips explicitly when Docker is unavailable locally, fails under `EVENTING_REQUIRE_DOCKER=true` |
 | `tests/postgres-acceptance` | Real PostgreSQL Gherkin acceptance scenarios (`moonrockz/moonspec` + `moonrockz/expect`) for inline transactional projections, typed `PgTx` handle, JSONB `?` operators, atomic checkpoints, concurrent race recovery, dedicated `LISTEN`/`NOTIFY`, sequence-gap catch-up, and dedicated-session advisory lock leader coordination | `native` (`mise run test:docker`) | Marked `// Needs a Docker Engine`; skips explicitly when Docker is unavailable locally, fails under `EVENTING_REQUIRE_DOCKER=true` |
 | `tests/git-journal-laws` | Binary proposals, identity, replay and cursor laws | All four | Seeded QuickCheck |
-| `tests/git-journal-conformance` | Shared `GitBackend` conformance suite (`InMemoryGitBackend` and `SplitGitBackend` on all four targets; reused by `CliGitBackend`) | All four | Portable async conformance |
-| `tests/git-journal-acceptance` | Two-clone reconciliation, contention, invalid tree, interrupted write, and `CliGitBackend` conformance cases | `native`, `wasm`, `js` (`+native+wasm+js`) | Temporary bare origin, Git on PATH |
+| `tests/git-journal-conformance` | Shared `GitBackend` conformance suite (`InMemoryGitBackend`, `SplitGitBackend`, and `GitHubRemoteStore` + `FakeGitHubServer` on all four targets; reused by `CliGitBackend` and `AsyncHttpTransport`) | All four | Portable async conformance |
+| `tests/git-journal-acceptance` | Two-clone reconciliation, contention, invalid tree, interrupted write, `CliGitBackend` conformance, and live local HTTP `AsyncHttpTransport` + `FileQueueStore` conformance | `native`, `wasm`, `js` (`+native+wasm+js`) | Temporary bare origin + local HTTP mock server |
 | `tests/stream-archives-laws` | Seal, prefix and summary identity laws | All four | Seeded QuickCheck |
 | `tests/stream-archives-acceptance` | Restore, holds, report comparison, eviction and tail replay | All four | In-memory history |
 | `tests/jsonl-laws` | Four-target property-based QuickCheck laws for JSONL config, `SafeFileStem`, codecs, and scanner | `wasm`, `wasm-gc`, `js`, `native` | Fixed seeds, case counts, and size limits |

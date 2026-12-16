@@ -1,0 +1,101 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing-git/github"
+
+import {
+  "moonbitlang/core/debug",
+  "moonrockz/eventing-git/core",
+}
+
+// Values
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror GitHubError {
+  InvalidOwner(String)
+  InvalidRepo(String)
+  InvalidToken
+  InvalidApiBase(String)
+  InvalidUserAgent(String)
+}
+
+// Types and methods
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct GitHubApiBase {
+  // private fields
+}
+pub fn GitHubApiBase::GitHubApiBase(String) -> Self raise GitHubError
+pub fn GitHubApiBase::as_string(Self) -> String
+pub fn GitHubApiBase::default() -> Self
+
+#derive(Eq)
+pub struct GitHubConfig {
+  // private fields
+}
+pub fn GitHubConfig::GitHubConfig(owner~ : GitHubOwner, repo~ : GitHubRepo, token~ : GitHubToken, api_base? : GitHubApiBase, user_agent? : String) -> Self raise GitHubError
+pub fn GitHubConfig::api_base(Self) -> GitHubApiBase
+pub fn GitHubConfig::owner(Self) -> GitHubOwner
+pub fn GitHubConfig::repo(Self) -> GitHubRepo
+pub fn GitHubConfig::repo_url(Self, String) -> String
+pub fn GitHubConfig::token(Self) -> GitHubToken
+pub fn GitHubConfig::user_agent(Self) -> String
+pub impl @debug.Debug for GitHubConfig
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct GitHubOwner {
+  // private fields
+}
+pub fn GitHubOwner::GitHubOwner(String) -> Self raise GitHubError
+pub fn GitHubOwner::as_string(Self) -> String
+
+pub struct GitHubRemoteStore {
+  // private fields
+}
+pub fn GitHubRemoteStore::GitHubRemoteStore(config~ : GitHubConfig, transport~ : &HttpTransport) -> Self
+pub fn GitHubRemoteStore::config(Self) -> GitHubConfig
+pub impl @core.GitRemoteStore for GitHubRemoteStore
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct GitHubRepo {
+  // private fields
+}
+pub fn GitHubRepo::GitHubRepo(String) -> Self raise GitHubError
+pub fn GitHubRepo::as_string(Self) -> String
+
+#derive(Eq)
+pub struct GitHubToken {
+  // private fields
+}
+pub fn GitHubToken::GitHubToken(String) -> Self raise GitHubError
+pub fn GitHubToken::authorization_header(Self) -> String
+pub impl @debug.Debug for GitHubToken
+
+#derive(Eq, @debug.Debug)
+pub(all) enum HttpMethod {
+  Get
+  Post
+  Patch
+}
+
+#derive(Eq)
+pub struct HttpRequest {
+  meth : HttpMethod
+  url : String
+  headers : ReadOnlyArray[(String, String)]
+  body : String?
+}
+pub fn HttpRequest::HttpRequest(meth~ : HttpMethod, url~ : String, headers? : ArrayView[(String, String)], body? : String) -> Self
+pub impl @debug.Debug for HttpRequest
+
+#derive(Eq, @debug.Debug)
+pub struct HttpResponse {
+  status : Int32
+  body : String
+}
+pub fn HttpResponse::HttpResponse(status~ : Int32, body~ : String) -> Self
+
+// Type aliases
+
+// Traits
+pub(open) trait HttpTransport {
+  async fn send(Self, HttpRequest) -> HttpResponse
+}

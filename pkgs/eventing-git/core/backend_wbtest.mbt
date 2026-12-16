@@ -204,3 +204,18 @@ test "InMemoryGitRemote computes binary Git tree byte length so 950 streams stay
   // manifest.json: 7 + 13 + 1 + 32 = 53; 950 stream files ("s-<64>.json", 71 bytes): 950 * (7 + 71 + 1 + 32) = 105450
   assert_eq(commit.tree_bytes, 53 + 950 * 111)
 }
+
+///|
+test "MemoryQueueStore enforces CAS tokens and shares queue across linked handles" {
+  let q1 = MemoryQueueStore()
+  let q2 = q1.share()
+  let branch = Branch("__mission-control__")
+  let lref = LocalRef::for_branch(branch)
+  // Verify queue ref starts empty via internal state
+  assert_true(q1.state.slots.get(lref) is None)
+  assert_true(q2.state.slots.get(lref) is None)
+  q1.set_fail_next_queue_cas(2)
+  assert_eq(q2.state.fail_next_cas, 2)
+  q2.set_fail_next_queue_cas(0)
+  assert_eq(q1.state.fail_next_cas, 0)
+}

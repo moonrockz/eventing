@@ -1,6 +1,11 @@
 @prefix skos: <http://www.w3.org/2004/02/skos/core#> .
 @prefix gitj: <https://moonrockz.github.io/eventing/dict/git-journal/> .
 
+gitj:async-http-transport a skos:Concept ;
+    skos:definition "A server and edge HttpTransport backed by moonbitlang/async/http using native TLS sockets on native/wasm and standard Web fetch with zero node:* imports on js."@en ;
+    skos:prefLabel "AsyncHttpTransport"@en ;
+    skos:related gitj:git-hub-remote-store, gitj:http-transport .
+
 gitj:attempts a skos:Concept ;
     skos:definition "A validated bounded retry budget (1 to 16, default 3) limiting remote push retries inside one Journal::sync call."@en ;
     skos:prefLabel "Attempts"@en ;
@@ -53,6 +58,11 @@ gitj:event a skos:Concept ;
     skos:prefLabel "Event"@en ;
     skos:related gitj:batch .
 
+gitj:file-queue-store a skos:Concept ;
+    skos:definition "A zero-CLI durable LocalQueueStore on native, wasm, and Node.js persisting canonical JSON queue records under a QueueDir with per-ref lockfile coordination and atomic temp-file rename writes."@en ;
+    skos:prefLabel "FileQueueStore"@en ;
+    skos:related gitj:local-queue-store, gitj:queue-dir, gitj:split-git-backend .
+
 gitj:git-backend a skos:Concept ;
     skos:definition "The composite four-target async port combining LocalQueueStore and GitRemoteStore behind which the portable Journal engine operates without depending on a specific Git runtime."@en ;
     skos:prefLabel "GitBackend"@en ;
@@ -63,6 +73,41 @@ gitj:git-error a skos:Concept ;
     skos:prefLabel "GitError"@en ;
     skos:related gitj:git-backend, gitj:journal-error .
 
+gitj:git-hub-api-base a skos:Concept ;
+    skos:definition "A validated GitHub REST API base URL (https:// or loopback http:// for local tests) free of trailing slashes, embedded credentials, query strings, or fragments, defaulting to https://api.github.com."@en ;
+    skos:prefLabel "GitHubApiBase"@en ;
+    skos:related gitj:git-hub-config, gitj:git-hub-error .
+
+gitj:git-hub-config a skos:Concept ;
+    skos:definition "An immutable validated configuration combining GitHubOwner, GitHubRepo, redacted GitHubToken, GitHubApiBase, and User-Agent for GitHubRemoteStore."@en ;
+    skos:prefLabel "GitHubConfig"@en ;
+    skos:related gitj:git-hub-api-base, gitj:git-hub-owner, gitj:git-hub-remote-store, gitj:git-hub-repo, gitj:git-hub-token .
+
+gitj:git-hub-error a skos:Concept ;
+    skos:definition "A typed configuration validation error for GitHubRemoteStore (InvalidOwner, InvalidRepo, InvalidToken, InvalidApiBase, InvalidUserAgent) that never includes secret token text."@en ;
+    skos:prefLabel "GitHubError"@en ;
+    skos:related gitj:git-error, gitj:git-hub-config .
+
+gitj:git-hub-owner a skos:Concept ;
+    skos:definition "A validated GitHub organization or user login (1 to 39 ASCII alphanumerics and hyphens, no leading, trailing, or consecutive hyphens)."@en ;
+    skos:prefLabel "GitHubOwner"@en ;
+    skos:related gitj:git-hub-config, gitj:git-hub-repo .
+
+gitj:git-hub-remote-store a skos:Concept ;
+    skos:definition "A pure four-target GitRemoteStore backed by GitHub's Git Data REST API (2022-11-28) over any HttpTransport, enforcing flat 100644 trees, base64 blob byte caps, /compare ancestry, and atomic CAS pushes without a git binary."@en ;
+    skos:prefLabel "GitHubRemoteStore"@en ;
+    skos:related gitj:git-hub-config, gitj:git-remote-store, gitj:http-transport, gitj:split-git-backend .
+
+gitj:git-hub-repo a skos:Concept ;
+    skos:definition "A validated GitHub repository name (1 to 100 ASCII alphanumerics, dots, hyphens, or underscores; excluding dot and double-dot)."@en ;
+    skos:prefLabel "GitHubRepo"@en ;
+    skos:related gitj:git-hub-config, gitj:git-hub-owner .
+
+gitj:git-hub-token a skos:Concept ;
+    skos:definition "An opaque non-empty GitHub API bearer token free of whitespace and control characters whose Debug and JSON representations always redact the secret."@en ;
+    skos:prefLabel "GitHubToken"@en ;
+    skos:related gitj:git-hub-config, gitj:git-hub-error .
+
 gitj:git-remote-store a skos:Concept ;
     skos:definition "An open four-target async port for fetching a Branch tip, inspecting size-bounded CommitInfo and blob text, checking linear ancestry, creating flat commits, and executing lease-protected remote pushes."@en ;
     skos:prefLabel "GitRemoteStore"@en ;
@@ -72,6 +117,26 @@ gitj:history a skos:Concept ;
     skos:definition "An immutable verified per-stream log of committed journal entries supporting tail inspection, incremental cursor scans, archive entry projection, and deterministic reconciliation planning."@en ;
     skos:prefLabel "History"@en ;
     skos:related gitj:entry, gitj:journal-cursor, gitj:plan, gitj:revision .
+
+gitj:http-method a skos:Concept ;
+    skos:definition "The bounded HTTP method union (Get, Post, Patch) required by the GitHub Git Data REST API."@en ;
+    skos:prefLabel "HttpMethod"@en ;
+    skos:related gitj:http-request, gitj:http-transport .
+
+gitj:http-request a skos:Concept ;
+    skos:definition "An immutable HTTP request value (HttpMethod, URL, headers, optional body) passed to HttpTransport::send whose Debug representation redacts Authorization headers."@en ;
+    skos:prefLabel "HttpRequest"@en ;
+    skos:related gitj:http-method, gitj:http-response, gitj:http-transport .
+
+gitj:http-response a skos:Concept ;
+    skos:definition "An immutable HTTP status code and response body string returned by HttpTransport::send."@en ;
+    skos:prefLabel "HttpResponse"@en ;
+    skos:related gitj:http-request, gitj:http-transport .
+
+gitj:http-transport a skos:Concept ;
+    skos:definition "An open four-target async HTTP client port consumed by GitHubRemoteStore to isolate pure GitHub REST protocol logic from sockets, TLS, fetch, and test mocks."@en ;
+    skos:prefLabel "HttpTransport"@en ;
+    skos:related gitj:async-http-transport, gitj:git-hub-remote-store, gitj:http-request, gitj:http-response .
 
 gitj:in-memory-git-backend a skos:Concept ;
     skos:definition "A deterministic four-target GitBackend connected to a shared InMemoryGitRemote for zero-subprocess testing, multi-clone conformance, and fault injection across wasm, wasm-gc, js, and native."@en ;
@@ -110,6 +175,11 @@ gitj:local-ref a skos:Concept ;
     skos:related gitj:branch, gitj:local-queue-store ;
     skos:scopeNote "Distinct from Branch: LocalRef stores local pending proposals and pins the last verified published commit without touching product branches or .git/index."@en .
 
+gitj:memory-queue-store a skos:Concept ;
+    skos:definition "A four-target in-memory LocalQueueStore with monotonic QueueToken CAS and share() for stateless servers, edge workers, and deterministic testing."@en ;
+    skos:prefLabel "MemoryQueueStore"@en ;
+    skos:related gitj:local-queue-store, gitj:split-git-backend .
+
 gitj:oid a skos:Concept ;
     skos:definition "A validated full lowercase hexadecimal SHA-1 (40 characters) or SHA-256 (64 characters) Git object identifier for a commit, tree, or blob."@en ;
     skos:prefLabel "Oid"@en ;
@@ -140,6 +210,11 @@ gitj:push a skos:Concept ;
     skos:definition "The outcome of one prepared Publication::push attempt: NoChange when nothing needed publishing, Sent when the remote lease accepted the child commit, or Unconfirmed when contested or interrupted."@en ;
     skos:prefLabel "Push"@en ;
     skos:related gitj:publication, gitj:sync-result .
+
+gitj:queue-dir a skos:Concept ;
+    skos:definition "A validated non-empty local directory path free of NUL bytes used by FileQueueStore to persist atomic zero-CLI queue records."@en ;
+    skos:prefLabel "QueueDir"@en ;
+    skos:related gitj:file-queue-store .
 
 gitj:queue-record a skos:Concept ;
     skos:definition "An atomic local queue snapshot combining a QueueToken, the optional pinned published commit Oid, and the canonical JSON encoding of pending batches."@en ;

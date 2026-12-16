@@ -1,18 +1,24 @@
-// Target gate: Git CLI host targets native and wasm (via moonbitlang/async/process)
-// and js (via Node.js node:child_process and moonbitlang/async/js_async).
-// Excludes wasm-gc, which has no standard subprocess host ABI; wasm-gc callers use
-// moonrockz/eventing-git/core with a custom GitBackend or InMemoryGitBackend.
+// Target gate: Git CLI and FileQueueStore host targets native and wasm
+// (via moonbitlang/async/{process,fs}) and js (via Node.js child_process/fs
+// and moonbitlang/async/js_async). Excludes wasm-gc, where callers use
+// moonrockz/eventing-git/core or moonrockz/eventing-git/github directly.
 import {
   "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
   "moonbitlang/core/string",
   "moonrockz/eventing",
   "moonrockz/eventing/archives",
+  "moonrockz/eventing/digest",
   "moonrockz/eventing-git/core" @journal,
+  "moonrockz/eventing-git/github",
+  "moonrockz/eventing-git/github_http",
 }
 
 #cfg(any(target="native", target="wasm"))
 import {
   "moonbitlang/async",
+  "moonbitlang/async/fs",
+  "moonbitlang/async/os_error",
   "moonbitlang/async/process",
   "moonbitlang/core/env",
 }
@@ -28,6 +34,8 @@ options(
   targets: {
     "cli_native_wasm.mbt": [ "native", "wasm" ],
     "cli_js.mbt": [ "js" ],
+    "file_queue_native_wasm.mbt": [ "native", "wasm" ],
+    "file_queue_js.mbt": [ "js" ],
   },
 )
 

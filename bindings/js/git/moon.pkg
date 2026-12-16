@@ -4,6 +4,7 @@ import {
   "moonrockz/eventing",
   "moonrockz/eventing-git" @eventing_git,
   "moonrockz/eventing-git/core" @journal,
+  "moonrockz/eventing-git/github",
   "moonrockz/eventing-js-bridge/git_wire",
   "moonrockz/eventing-js-bridge/wire",
 }
