@@ -7,6 +7,22 @@ is 0.x, a minor release can contain breaking changes.
 <!-- git-cliff: end of header -->
 
 
+## [0.6.1] - 2026-12-16
+
+Expands `moonrockz/eventing-git` branch name parsing so out-of-band orphan branches with leading underscores (such as `__mission-control__`) are accepted, and ships version-aligned `0.6.1` workspace modules:
+
+- **`moonrockz/eventing-git@0.6.1`** — `Branch::Branch` now accepts 1 to 128 ASCII letters, digits, hyphens and underscores starting with an ASCII letter or underscore (`[A-Za-z_]`) while requiring at least one ASCII letter or digit (`[A-Za-z0-9]`). Degenerate names (`_`, `__`, `_-`), leading hyphens, leading digits, slashes, dots, spaces, and non-ASCII characters remain rejected with `GitError::InvalidBranch`. Verified end to end against a real Git remote on orphan branch `__mission-control__`.
+- **`moonrockz/eventing@0.6.1`**, **`moonrockz/eventing-sqlite@0.6.1`**, **`moonrockz/eventing-postgres@0.6.1`**, **`moonrockz/eventing-jsonl@0.6.1`**, **`moonrockz/eventing-indexeddb@0.6.1`**, and lockstep **`@moonrockz/*`** TypeScript packages — Version-aligned patch release preserving zero external dependencies and four-target portability on `moonrockz/eventing`.
+
+### 🚀 Features
+
+- *(eventing-git)* Allow leading underscores in branch names ([#36](https://github.com/moonrockz/eventing/pull/36)) by @DamianReeves
+
+**Full changelog**: https://github.com/moonrockz/eventing/compare/v0.6.0...v0.6.1
+
+
+
+
 ## [0.6.0] - 2026-12-15
 
 Adds the opt-in Git journal adapter `moonrockz/eventing-git@0.6.0` and portable verifiable stream archives in `moonrockz/eventing`, seeds versioned cross-runtime `contracts/` for interoperability with [`moonrockz/eventing-scala`](https://github.com/moonrockz/eventing-scala), and ships synced `0.6.0` releases of all six MoonBit workspace modules plus lockstep `@moonrockz/*` TypeScript packages and the `0.6` versioned documentation site (`site-0.6.tar.gz`):

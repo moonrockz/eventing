@@ -1,9 +1,9 @@
 name = "moonrockz/eventing-postgres"
 
-version = "0.6.0"
+version = "0.6.1"
 
 import {
-  "moonrockz/eventing@0.6.0",
+  "moonrockz/eventing@0.6.1",
   "moonbitstack/moondb@0.3.3",
   "moonbitstack/moonpostgres@0.7.3",
   "moonbitlang/async@0.22.11",
