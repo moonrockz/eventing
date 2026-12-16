@@ -29,3 +29,31 @@ test "git_wire golden vectors and binary payload batches round-trip across all f
     .to_equal("{\"unconfirmed\":{}}")
   })
 }
+
+///|
+test "git_wire GitHubError and GitHubConfig codecs preserve tagged JSON and redact secrets" {
+  let err_owner = @git_wire.encode_any_error(
+    @git_github.GitHubError::InvalidOwner("-bad"),
+  ).stringify()
+  @expect.expect(err_owner).to_equal("{\"invalidOwner\":{\"value\":\"-bad\"}}")
+
+  let err_token = @git_wire.encode_any_error(
+    @git_github.GitHubError::InvalidToken,
+  ).stringify()
+  @expect.expect(err_token).to_equal("{\"invalidToken\":{}}")
+
+  let err_base = @git_wire.encode_any_error(
+    @git_github.GitHubError::InvalidApiBase("http://api.github.com"),
+  ).stringify()
+  @expect.expect(err_base).to_equal(
+    "{\"invalidApiBase\":{\"value\":\"http://api.github.com\"}}",
+  )
+
+  let raw_cfg = @wire.parse_json(
+    "{\"owner\":\"moonrockz\",\"repo\":\"eventing\",\"token\":\"ghp_wire_secret\",\"apiBase\":\"http://127.0.0.1:8787\"}",
+  )
+  let cfg = @git_wire.decode_github_config(raw_cfg)
+  @expect.expect(cfg.owner().as_string()).to_equal("moonrockz")
+  @expect.expect(cfg.repo().as_string()).to_equal("eventing")
+  @expect.expect(cfg.api_base().as_string()).to_equal("http://127.0.0.1:8787")
+}

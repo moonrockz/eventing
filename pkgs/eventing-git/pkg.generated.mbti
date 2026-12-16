@@ -2,8 +2,10 @@
 package "moonrockz/eventing-git"
 
 import {
+  "moonbitlang/core/debug",
   "moonrockz/eventing",
   "moonrockz/eventing-git/core",
+  "moonrockz/eventing-git/github",
   "moonrockz/eventing/archives",
 }
 
@@ -20,18 +22,33 @@ pub impl @core.GitBackend for CliGitBackend
 pub impl @core.GitRemoteStore for CliGitBackend
 pub impl @core.LocalQueueStore for CliGitBackend
 
+pub struct FileQueueStore {
+  // private fields
+}
+pub fn FileQueueStore::FileQueueStore(QueueDir) -> Self
+pub fn FileQueueStore::dir(Self) -> QueueDir
+pub impl @core.LocalQueueStore for FileQueueStore
+
 pub struct Journal {
   // private fields
 }
 pub fn Journal::Journal(String, @core.Branch) -> Self
 pub async fn Journal::append(Self, @core.Batch) -> @core.Receipt
 pub fn Journal::as_core(Self) -> @core.Journal
+pub fn Journal::github(branch~ : @core.Branch, config~ : @github.GitHubConfig, queue_dir? : QueueDir) -> Self
 pub async fn Journal::pending(Self) -> ReadOnlyArray[@core.Batch]
 pub async fn Journal::prepare(Self, replay? : (@core.Batch, ReadOnlyArray[@core.Entry]) -> @core.Decision raise, archives? : ReadOnlyArray[@archives.Archive]) -> @core.Publication
 pub async fn Journal::preview(Self, @eventing.StreamId) -> ReadOnlyArray[@core.Entry]
 pub async fn Journal::published(Self) -> @core.Revision
 pub async fn Journal::sync(Self, replay? : (@core.Batch, ReadOnlyArray[@core.Entry]) -> @core.Decision raise, attempts? : @core.Attempts, archives? : ReadOnlyArray[@archives.Archive]) -> @core.SyncResult
 pub fn Journal::with_backend(@core.Branch, &@core.GitBackend) -> Self
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct QueueDir {
+  // private fields
+}
+pub fn QueueDir::QueueDir(String) -> Self raise @core.GitError
+pub fn QueueDir::as_string(Self) -> String
 
 // Type aliases
 pub using @core {type Attempts}
@@ -47,6 +64,8 @@ pub using @core {type InMemoryGitBackend}
 pub using @core {type InMemoryGitRemote}
 
 pub using @core {type LocalRef}
+
+pub using @core {type MemoryQueueStore}
 
 pub using @core {type Oid}
 

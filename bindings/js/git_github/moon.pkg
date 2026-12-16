@@ -1,0 +1,19 @@
+// JS-only foreign_library FFI shell wrapping moonrockz/eventing-git/github + github_http
+// for Edge, Cloudflare Workers, Deno, Bun, browser, and Node.js ESM hosts (zero node:* imports).
+import {
+  "moonbitlang/async/js_async",
+  "moonrockz/eventing",
+  "moonrockz/eventing-git/core" @journal,
+  "moonrockz/eventing-git/github",
+  "moonrockz/eventing-git/github_http",
+  "moonrockz/eventing-js-bridge/git_wire",
+  "moonrockz/eventing-js-bridge/wire",
+}
+
+supported_targets = "js"
+
+pkgtype(kind: "foreign_library")
+
+options(
+  link: { "js": { "format": "esm" } },
+)

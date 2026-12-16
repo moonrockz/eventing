@@ -6,9 +6,11 @@ description: Canonical domain terms and boundary invariants for moonrockz/eventi
 
 # Git Journal Domain Vocabulary
 
-This document aligns the public MoonBit API (`moonrockz/eventing-git/core` and
-`moonrockz/eventing-git`), the TypeScript SDK (`@moonrockz/eventing-git`), and
-the SKOS data dictionary in `.mission-control/dictionary/git-journal.ttl`.
+This document aligns the public MoonBit API (`moonrockz/eventing-git/core`,
+`moonrockz/eventing-git/github`, `moonrockz/eventing-git/github_http`, and
+`moonrockz/eventing-git`), the TypeScript SDK (`@moonrockz/eventing-git` and
+`@moonrockz/eventing-git/github`), and the SKOS data dictionary in
+`.mission-control/dictionary/git-journal.ttl`.
 
 ## Identity and addressing
 
@@ -31,7 +33,18 @@ the SKOS data dictionary in `.mission-control/dictionary/git-journal.ttl`.
   `parent`, deduplicated `entries`). Merge commits are rejected.
 - **QueueToken** and **QueueRecord**: Atomic compare-and-swap concurrency token
   and snapshot `(token, published_oid?, pending_json)` managed by a
-  [LocalQueueStore](/git-journal/backend-ports.md).
+  [LocalQueueStore](/git-journal/backend-ports.md) (`CliGitBackend`,
+  `MemoryQueueStore`, or `FileQueueStore` under a validated `QueueDir`).
+
+## GitHub REST configuration and transport
+
+- **GitHubOwner**, **GitHubRepo**, **GitHubToken**, **GitHubApiBase**,
+  **GitHubConfig**, and **GitHubError**: Validated smart constructors for
+  `GitHubRemoteStore`. `GitHubToken` and `HttpRequest` always redact secrets
+  in `Debug` and JSON output.
+- **HttpTransport**, **HttpMethod**, **HttpRequest**, **HttpResponse**, and
+  **AsyncHttpTransport**: Four-target async HTTP port separating pure GitHub
+  Git Data REST protocol logic from runtime sockets, TLS, and Web `fetch`.
 
 ## Proposals, synchronization, and read progress
 

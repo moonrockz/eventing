@@ -205,7 +205,7 @@ async fn cmd_build() -> Unit {
   println("🔨 Building MoonBit JS bridge bundles...")
   run_checked("moon", [
     "build", "--target", "js", "--release", "bindings/js/core_bridge", "bindings/js/git",
-    "bindings/js/indexeddb", "bindings/js/jsonl", "bindings/js/sqlite",
+    "bindings/js/git_github", "bindings/js/indexeddb", "bindings/js/jsonl", "bindings/js/sqlite",
   ])
   println("🧹 Cleaning stale TypeScript dist outputs...")
   for entry in npm_packages_ordered {
@@ -232,6 +232,11 @@ async fn cmd_build() -> Unit {
     (
       "_build/js/release/build/moonrockz/eventing-js-bridge/git/git.js", "sdks/ts/packages/eventing-git/dist/bridge/raw.js",
       "sdks/ts/packages/eventing-git/src/bridge/raw.d.ts", "sdks/ts/packages/eventing-git/dist/bridge/raw.d.ts",
+    ),
+    (
+      "_build/js/release/build/moonrockz/eventing-js-bridge/git_github/git_github.js",
+      "sdks/ts/packages/eventing-git/dist/github/bridge/raw.js", "sdks/ts/packages/eventing-git/src/github/bridge/raw.d.ts",
+      "sdks/ts/packages/eventing-git/dist/github/bridge/raw.d.ts",
     ),
     (
       "_build/js/release/build/moonrockz/eventing-js-bridge/indexeddb/indexeddb.js",
@@ -289,7 +294,9 @@ async fn cmd_lint() -> Unit {
   let browser_bundles : Array[String] = [
     "sdks/ts/packages/eventing/dist/bridge/raw.js", "sdks/ts/packages/eventing/dist/index.js",
     "sdks/ts/packages/eventing/dist/memory/index.js", "sdks/ts/packages/eventing/dist/testing/index.js",
-    "sdks/ts/packages/eventing-indexeddb/dist/bridge/raw.js", "sdks/ts/packages/eventing-indexeddb/dist/index.js",
+    "sdks/ts/packages/eventing-git/dist/shared.js", "sdks/ts/packages/eventing-git/dist/github/bridge/raw.js",
+    "sdks/ts/packages/eventing-git/dist/github/index.js", "sdks/ts/packages/eventing-indexeddb/dist/bridge/raw.js",
+    "sdks/ts/packages/eventing-indexeddb/dist/index.js",
   ]
   for bundle in browser_bundles {
     if !@fs.exists(bundle) {
@@ -445,6 +452,13 @@ async fn cmd_pack(out_dir_opt : String?) -> Unit {
     #|  Prefix as GitPrefix,
     #|} from "@moonrockz/eventing-git";
     #|import {
+    #|  GitHubApiBase,
+    #|  GitHubJournal,
+    #|  GitHubOwner,
+    #|  GitHubRepo,
+    #|  GitHubToken,
+    #|} from "@moonrockz/eventing-git/github";
+    #|import {
     #|  IdbEnvironment,
     #|  IndexedDbConfig,
     #|  IndexedDbName,
@@ -518,6 +532,15 @@ async fn cmd_pack(out_dir_opt : String?) -> Unit {
     #|}));
     #|unwrap(await gitJournal.append(gitBatch));
     #|assert.ok("confirmed" in unwrap(await gitJournal.sync()).outcome);
+    #|assert.equal(GitHubApiBase.default(), "https://api.github.com");
+    #|assert.equal(Result.isOk(GitHubOwner.parse("moonrockz")), true);
+    #|assert.equal(Result.isOk(GitHubRepo.parse("eventing")), true);
+    #|const tok = GitHubToken.parse("ghp_smoke_secret");
+    #|assert.equal(Result.isOk(tok), true);
+    #|if (Result.isOk(tok)) {
+    #|  assert.equal(tok.ok.toString().includes("ghp_smoke_secret"), false);
+    #|  assert.equal(typeof GitHubJournal.open, "function");
+    #|}
     #|console.log("pack consumer smoke passed");
     #|
   @fs.write_file("\{consumer_dir}/smoke.ts", smoke_ts)

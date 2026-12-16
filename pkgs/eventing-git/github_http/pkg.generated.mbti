@@ -1,0 +1,23 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing-git/github_http"
+
+import {
+  "moonrockz/eventing-git/core",
+  "moonrockz/eventing-git/github",
+}
+
+// Values
+pub fn github_journal(branch~ : @core.Branch, config~ : @github.GitHubConfig, queue? : &@core.LocalQueueStore) -> @core.Journal
+
+// Errors
+
+// Types and methods
+pub struct AsyncHttpTransport {
+  // private fields
+}
+pub fn AsyncHttpTransport::AsyncHttpTransport() -> Self
+pub impl @github.HttpTransport for AsyncHttpTransport
+
+// Type aliases
+
+// Traits

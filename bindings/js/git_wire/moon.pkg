@@ -2,5 +2,6 @@
 import {
   "moonrockz/eventing",
   "moonrockz/eventing-git/core" @journal,
+  "moonrockz/eventing-git/github",
   "moonrockz/eventing-js-bridge/wire",
 }

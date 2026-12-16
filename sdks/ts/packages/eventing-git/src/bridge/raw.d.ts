@@ -13,10 +13,16 @@ export declare function git_parse_batch(
   blobs: readonly Uint8Array[],
 ): BridgeReply;
 export declare function git_parse_cursor(json: string): BridgeReply;
+export declare function git_parse_github_owner(json: string): BridgeReply;
+export declare function git_parse_github_repo(json: string): BridgeReply;
+export declare function git_parse_github_token(json: string): BridgeReply;
+export declare function git_parse_github_api_base(json: string): BridgeReply;
+export declare function git_parse_queue_dir(json: string): BridgeReply;
 export declare function git_prefix_empty(): BridgeReply;
 export declare function git_cursor_start(): BridgeReply;
 export declare function git_remote_in_memory(): BridgeReply;
 export declare function git_journal_open(json: string): BridgeReply;
+export declare function git_journal_github(json: string): BridgeReply;
 export declare function git_journal_in_memory(
   remoteHandle: OpaqueHandle,
   json: string,

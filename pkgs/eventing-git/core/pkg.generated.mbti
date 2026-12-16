@@ -181,6 +181,15 @@ pub struct LocalRef {
 pub fn LocalRef::as_string(Self) -> String
 pub fn LocalRef::for_branch(Branch) -> Self
 
+pub struct MemoryQueueStore {
+  // private fields
+}
+pub fn MemoryQueueStore::MemoryQueueStore() -> Self
+pub fn MemoryQueueStore::set_fail_next_queue_cas(Self, Int32) -> Unit
+pub fn MemoryQueueStore::set_fail_queue_writes(Self, Bool) -> Unit
+pub fn MemoryQueueStore::share(Self) -> Self
+pub impl LocalQueueStore for MemoryQueueStore
+
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub struct Oid {
   // private fields

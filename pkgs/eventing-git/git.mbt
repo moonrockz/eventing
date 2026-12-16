@@ -7,6 +7,7 @@ pub using @journal {
   type InMemoryGitBackend,
   type InMemoryGitRemote,
   type LocalRef,
+  type MemoryQueueStore,
   type Oid,
   type Outcome,
   type Publication,
@@ -333,6 +334,22 @@ pub fn Journal::Journal(directory : String, branch : Branch) -> Journal {
 /// Construct a `Journal` backed by an explicit `GitBackend` (such as `InMemoryGitBackend` or a custom host).
 pub fn Journal::with_backend(branch : Branch, backend : &GitBackend) -> Journal {
   { inner: @journal.Journal(branch, backend), }
+}
+
+///|
+/// Construct a zero-CLI `Journal` backed by GitHub's Git Data REST API via `AsyncHttpTransport`.
+/// Uses `FileQueueStore(dir)` when `queue_dir` is supplied, or `MemoryQueueStore()` otherwise.
+pub fn Journal::github(
+  branch~ : Branch,
+  config~ : @github.GitHubConfig,
+  queue_dir? : QueueDir,
+) -> Journal {
+  let inner = match queue_dir {
+    Some(dir) =>
+      @github_http.github_journal(branch~, config~, queue=FileQueueStore(dir))
+    None => @github_http.github_journal(branch~, config~)
+  }
+  { inner, }
 }
 
 ///|

@@ -1,10 +1,12 @@
-// Server targets (+native+wasm+js): starts real Git processes in temporary repositories.
-// Excludes wasm-gc, which has no standard subprocess or OS filesystem host ABI.
+// Server targets (+native+wasm+js): starts real Git processes and local HTTP servers
+// in temporary directories. Excludes wasm-gc, which has no standard subprocess/socket host ABI.
 import {
   "moonbitlang/async",
   "moonrockz/eventing",
   "moonrockz/eventing/archives",
   "moonrockz/eventing-git/core" @journal,
+  "moonrockz/eventing-git/github",
+  "moonrockz/eventing-git/github_http",
   "moonrockz/eventing-git" @git,
   "moonrockz/eventing-tests/git-journal-conformance" @conformance,
   "moonrockz/expect",
@@ -14,7 +16,9 @@ import {
 #cfg(any(target="native", target="wasm"))
 import {
   "moonbitlang/async/fs",
+  "moonbitlang/async/http",
   "moonbitlang/async/process",
+  "moonbitlang/async/socket",
   "moonbitlang/core/env",
 } for "test"
 
@@ -29,5 +33,7 @@ options(
   targets: {
     "harness_native_wasm_test.mbt": [ "native", "wasm" ],
     "harness_js_test.mbt": [ "js" ],
+    "http_server_native_wasm_test.mbt": [ "native", "wasm" ],
+    "http_server_js_test.mbt": [ "js" ],
   },
 )

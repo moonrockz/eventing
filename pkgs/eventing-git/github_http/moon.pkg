@@ -1,0 +1,10 @@
+// Target gate: HTTP client transport uses moonbitlang/async/http across native, wasm
+// (native sockets + TLS), and js (standard Web fetch with zero node:* imports).
+// Excludes wasm-gc, where callers use moonrockz/eventing-git/github with a custom HttpTransport.
+import {
+  "moonbitlang/async/http",
+  "moonrockz/eventing-git/core" @journal,
+  "moonrockz/eventing-git/github",
+}
+
+supported_targets = "+native+wasm+js"

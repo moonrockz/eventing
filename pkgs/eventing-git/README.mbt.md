@@ -5,13 +5,16 @@ on `origin`. Each stream has its own order. Use an ordinary EventStore when
 readers require a single global log and global checkpoints.
 
 The server host (`moonrockz/eventing-git`) runs on `native`, `wasm`, and
-Node.js (`js`) with Git on PATH and a trusted repository with a configured
-`origin`. Import `moonrockz/eventing-git` as `@git`,
-`moonrockz/eventing-git/core` as `@journal` and `moonrockz/eventing` as
-`@eventing`. The portable `core` package (`Journal`, `GitBackend`,
-`InMemoryGitBackend`, and all stream/cursor/replay primitives) runs on all
-four targets (`wasm`, `wasm-gc`, `js`, and `native`) with zero
-`moonbitlang/async` dependency.
+Node.js (`js`), offering both `CliGitBackend` (with Git on PATH and a local
+repository) and zero-CLI `Journal::github` (`FileQueueStore` or
+`MemoryQueueStore` paired with `moonrockz/eventing-git/github` and
+`moonrockz/eventing-git/github_http`). Import `moonrockz/eventing-git` as
+`@git`, `moonrockz/eventing-git/core` as `@journal`,
+`moonrockz/eventing-git/github` as `@github`, and `moonrockz/eventing` as
+`@eventing`. Both `core` (`Journal`, `GitBackend`, `InMemoryGitBackend`,
+`MemoryQueueStore`) and `github` (`GitHubRemoteStore`, `HttpTransport`,
+`GitHubConfig`) run on all four targets (`wasm`, `wasm-gc`, `js`, and
+`native`) with zero `moonbitlang/async` dependency.
 
 ## Queue two events and retry
 

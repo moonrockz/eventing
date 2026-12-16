@@ -1,13 +1,19 @@
 // Shared four-target GitBackend conformance suite for moonrockz/eventing-git/core
-// (wasm, wasm-gc, js, native) executed against InMemoryGitBackend and reused by server adapters.
+// and moonrockz/eventing-git/github (wasm, wasm-gc, js, native), reused by server adapters.
 import {
+  "moonbitlang/core/encoding/base64",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
   "moonrockz/eventing",
   "moonrockz/eventing/archives",
+  "moonrockz/eventing/digest",
   "moonrockz/eventing-git/core" @journal,
+  "moonrockz/eventing-git/github",
   "moonrockz/expect",
 }
 
 import {
+  "moonbitlang/core/debug",
   "moonrockz/eventing/testing",
   "moonrockz/eventing-tests/git-journal-conformance" @conformance,
 } for "test"
