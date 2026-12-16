@@ -1,5 +1,5 @@
 @prefix skos: <http://www.w3.org/2004/02/skos/core#> .
-@prefix gitj: <https://moonrockz.dev/eventing/dict/git-journal/> .
+@prefix gitj: <https://moonrockz.github.io/eventing/dict/git-journal/> .
 
 gitj:attempts a skos:Concept ;
     skos:definition "A validated bounded retry budget (1 to 16, default 3) limiting remote push retries inside one Journal::sync call."@en ;

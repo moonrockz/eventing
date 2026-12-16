@@ -272,7 +272,7 @@ describe("@moonrockz/eventing-git", () => {
     assert.equal(unwrap(await west.pending()).length, 2);
     assert.equal(unwrap(await east.sync()).revision.entries.length, 2);
 
-    // 2. Async/Promise replay callback fails closed and preserves pending queue
+    // 2. Async/Promise replay callback (both resolved and rejected) fails closed without unhandled rejection
     const asyncRes = await west.sync({
       replay: (() =>
         Promise.resolve(
@@ -284,6 +284,29 @@ describe("@moonrockz/eventing-git", () => {
       assert.ok("callbackError" in asyncRes.err);
     }
     assert.equal(unwrap(await west.pending()).length, 2);
+
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const rejectedAsyncRes = await west.sync({
+        replay: (async () => {
+          throw new Error("async boom in replay");
+        }) as unknown as () => ReplayDecision,
+      });
+      assert.equal(Result.isOk(rejectedAsyncRes), false);
+      if (!Result.isOk(rejectedAsyncRes)) {
+        assert.ok("callbackError" in rejectedAsyncRes.err);
+      }
+      // Yield a macrotask turn so any unhandled rejection would surface
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      assert.equal(unhandled.length, 0);
+      assert.equal(unwrap(await west.pending()).length, 2);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
 
     // 3. Valid synchronous replay callback is invoked exactly once and publishes cleanly
     let replayCalls = 0;

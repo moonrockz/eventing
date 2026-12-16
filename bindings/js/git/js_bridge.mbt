@@ -118,6 +118,9 @@ extern "js" fn js_invoke_replay(
   #|    }
   #|    const res = cb(batchReply, seenReply);
   #|    if (res !== null && (typeof res === "object" || typeof res === "function") && typeof res.then === "function") {
+  #|      try {
+  #|        res.then(() => {}, () => {});
+  #|      } catch (_) {}
   #|      return { ok: false, error: "replay callback must be synchronous (returned a thenable/Promise)" };
   #|    }
   #|    if (typeof res !== "string") {
