@@ -90,3 +90,60 @@ pub fn History::plan(
     conflicts: ReadOnlyArray::from_array(conflicts),
   }
 }
+
+///|
+/// Internal reconciliation variant allowing raising `replay` callbacks (used by `Journal::prepare` and `Journal::sync` so callback failures fail closed before commit creation or push).
+fn History::plan_checked(
+  self : History,
+  pending : ArrayView[Batch],
+  reserve~ : (Batch) -> Bool = _ => true,
+  replay~ : (Batch, ReadOnlyArray[Entry]) -> Decision raise = (_, _) => {
+    RejectReplay
+  },
+) -> Plan raise {
+  let draft = self.copy()
+  let additions = []
+  let conflicts : Array[Conflict] = []
+  let blocked : Map[@eventing.StreamId, BatchId] = Map([])
+  for batch in pending {
+    let stream = batch.stream
+    let observed = draft.tail(stream)
+    let decision : Block? = try {
+      if draft.find(batch) is Some(_) {
+        continue
+      }
+      if blocked.get(stream) is Some(id) {
+        Some(Dependency(id))
+      } else if batch.base == observed {
+        None
+      } else if batch.base.count() < observed.count() &&
+        replay(batch, draft.read(stream)) is AcceptReplay {
+        None
+      } else {
+        Some(Incompatible)
+      }
+    } catch {
+      JournalError::IdentityConflict(id) => Some(Identity(id))
+      error => raise error
+    }
+    let reason = if decision is None && !reserve(batch) {
+      Some(Block::Capacity)
+    } else {
+      decision
+    }
+    if reason is Some(cause) {
+      if !blocked.contains(stream) {
+        blocked[stream] = batch.id
+      }
+      conflicts.push({ proposal: batch, observed, reason: cause, })
+    } else {
+      draft.place(batch)
+      additions.push(batch)
+    }
+  }
+  {
+    history: draft,
+    additions: ReadOnlyArray::from_array(additions),
+    conflicts: ReadOnlyArray::from_array(conflicts),
+  }
+}

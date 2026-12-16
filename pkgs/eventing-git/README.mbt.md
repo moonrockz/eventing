@@ -4,10 +4,14 @@ Queue complete event batches offline and publish them to a dedicated branch
 on `origin`. Each stream has its own order. Use an ordinary EventStore when
 readers require a single global log and global checkpoints.
 
-The native host uses Git on PATH and a trusted repository with a configured
+The server host (`moonrockz/eventing-git`) runs on `native`, `wasm`, and
+Node.js (`js`) with Git on PATH and a trusted repository with a configured
 `origin`. Import `moonrockz/eventing-git` as `@git`,
 `moonrockz/eventing-git/core` as `@journal` and `moonrockz/eventing` as
-`@eventing`. The portable model runs on Wasm, Wasm GC, JavaScript and native.
+`@eventing`. The portable `core` package (`Journal`, `GitBackend`,
+`InMemoryGitBackend`, and all stream/cursor/replay primitives) runs on all
+four targets (`wasm`, `wasm-gc`, `js`, and `native`) with zero
+`moonbitlang/async` dependency.
 
 ## Queue two events and retry
 
@@ -40,6 +44,12 @@ async fn publish_from_west(west : String) -> @git.Receipt {
 ///|
 test "one receipt after an acknowledged publication" {
   ignore(publish_from_west)
+  let remote = @git.InMemoryGitRemote()
+  let custom = @git.Journal::with_backend(
+    @git.Branch("__mission-control__"),
+    @git.InMemoryGitBackend::connect(remote),
+  )
+  ignore(custom)
   let stream = @eventing.StreamId("team/A")
   let batch = @journal.Batch(
     @journal.BatchId("west-1"),
@@ -66,9 +76,13 @@ placement. An identity with changed contents fails. Pending work stays in
 a shared local ref across linked worktrees. A ref transaction commits all
 the changes to the queue at once.
 
-Run the example's two-clone acceptance test from the workspace root with
-`mise exec -- moon test tests/git-journal-acceptance --target native`.
-The tests create temporary repositories and a bare origin.
+Run the two-clone acceptance and `CliGitBackend` conformance suites from
+the workspace root on `native`, `wasm`, or `js` with
+`mise exec -- moon test tests/git-journal-acceptance --target native` (or
+`--target wasm` / `--target js`), and run the four-target in-memory
+conformance suite with
+`mise exec -- moon test tests/git-journal-conformance --target all`.
+The acceptance tests create temporary repositories and a bare origin.
 
 ## Reconcile and read
 

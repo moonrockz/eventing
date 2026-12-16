@@ -17,7 +17,8 @@ This module is a workspace member and is private (`private = true`); it is never
 | `postgres-conformance` | Real PostgreSQL Phase 1 `EventStore`, `CheckpointStore`, and `SnapshotStore` conformance and store integration suite using `moonrockz/testcontainers-postgres` (`// Needs a Docker Engine`) | `native` (`mise run test:docker`) |
 | `postgres-acceptance` | Real PostgreSQL Gherkin acceptance scenarios (`moonrockz/moonspec` and `moonrockz/expect`) for inline transactional projections, typed `PgTx` handle, JSONB `?` operators, atomic checkpoints, concurrent race recovery, dedicated `LISTEN`/`NOTIFY`, sequence-gap catch-up, and dedicated-session advisory lock leader coordination (`// Needs a Docker Engine`) | `native` (`mise run test:docker`) |
 | `git-journal-laws` | Binary proposals, retry identity, replay placement and cursor divergence | All four |
-| `git-journal-acceptance` | Bare Git remote, two temporary clones, linked worktree, interrupted publication, incompatible trees and reconciliation | Native with Git |
+| `git-journal-conformance` | Reusable backend-agnostic `GitBackend` conformance suite (`InMemoryGitBackend` and `SplitGitBackend` across all four targets; reused by `CliGitBackend`) | All four |
+| `git-journal-acceptance` | Bare Git remote, two temporary clones, linked worktree, interrupted publication, incompatible trees and reconciliation | `native`, `wasm`, `js` (`+native+wasm+js`) with Git |
 | `stream-archives-laws` | Deterministic sealing, ordered prefix and summary identity | All four |
 | `stream-archives-acceptance` | Source readback, holds, cache eviction, interruption, restore and tail replay | All four |
 | `jsonl-laws` | Four-target property-based QuickCheck laws for JSONL configuration smart constructors, `SafeFileStem` cross-platform uniqueness, externally tagged JSONL wire round-trips (`Int64` + Binary), and atomic batch torn-tail scanning using `moonrockz/expect` | All four |

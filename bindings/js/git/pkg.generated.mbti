@@ -1,0 +1,62 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing-js-bridge/git"
+
+import {
+  "moonbitlang/async/js_async",
+}
+
+// Values
+pub fn git_cursor_start() -> JsBridgeReply
+
+pub fn git_journal_append(JsHandle, String, JsBlobs) -> @js_async.Promise[JsBridgeReply]
+
+pub fn git_journal_in_memory(JsHandle, String) -> JsBridgeReply
+
+pub fn git_journal_open(String) -> JsBridgeReply
+
+pub fn git_journal_pending(JsHandle) -> @js_async.Promise[JsBridgeReply]
+
+pub fn git_journal_prepare(JsHandle, JsReplayCallback, Bool) -> @js_async.Promise[JsBridgeReply]
+
+pub fn git_journal_preview(JsHandle, String) -> @js_async.Promise[JsBridgeReply]
+
+pub fn git_journal_published(JsHandle) -> @js_async.Promise[JsBridgeReply]
+
+pub fn git_journal_scan(JsHandle, String) -> @js_async.Promise[JsBridgeReply]
+
+pub fn git_journal_sync(JsHandle, String, JsReplayCallback, Bool) -> @js_async.Promise[JsBridgeReply]
+
+pub fn git_parse_attempts(String) -> JsBridgeReply
+
+pub fn git_parse_batch(String, JsBlobs) -> JsBridgeReply
+
+pub fn git_parse_batch_id(String) -> JsBridgeReply
+
+pub fn git_parse_branch(String) -> JsBridgeReply
+
+pub fn git_parse_cursor(String) -> JsBridgeReply
+
+pub fn git_prefix_empty() -> JsBridgeReply
+
+pub fn git_publication_push(JsHandle) -> @js_async.Promise[JsBridgeReply]
+
+pub fn git_remote_in_memory() -> JsBridgeReply
+
+// Errors
+
+// Types and methods
+#external
+pub type JsBlobs
+
+#external
+pub type JsBridgeReply
+
+#external
+pub type JsHandle
+
+#external
+pub type JsReplayCallback
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,57 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonrockz/eventing-js-bridge/git_wire"
+
+import {
+  "moonbitlang/core/json",
+  "moonrockz/eventing-git/core",
+  "moonrockz/eventing-js-bridge/wire",
+}
+
+// Values
+pub fn decode_attempts(@json.Json) -> @core.Attempts raise
+
+pub fn decode_batch(@json.Json, @wire.BlobTable) -> @core.Batch raise
+
+pub fn decode_branch(@json.Json) -> @core.Branch raise
+
+pub fn decode_event(@json.Json, @wire.BlobTable) -> @core.Event raise
+
+pub fn decode_prefix(@json.Json) -> @core.Prefix raise
+
+pub fn decode_replay_decision(@json.Json) -> @core.Decision raise @wire.WireDecodeError
+
+pub fn encode_any_error(Error) -> @json.Json
+
+pub fn encode_batch(@core.Batch, @wire.BlobTable) -> @json.Json
+
+pub fn encode_block(@core.Block) -> @json.Json
+
+pub fn encode_conflict(@core.Conflict, @wire.BlobTable) -> @json.Json
+
+pub fn encode_entry(@core.Entry, @wire.BlobTable) -> @json.Json
+
+pub fn encode_event(@core.Event, @wire.BlobTable) -> @json.Json
+
+pub fn encode_git_error(@core.GitError) -> @json.Json
+
+pub fn encode_journal_error(@core.JournalError) -> @json.Json
+
+pub fn encode_outcome(@core.Outcome, @wire.BlobTable) -> @json.Json
+
+pub fn encode_prefix(@core.Prefix) -> @json.Json
+
+pub fn encode_push(@core.Push) -> @json.Json
+
+pub fn encode_receipt(@core.Receipt, @wire.BlobTable) -> @json.Json
+
+pub fn encode_revision(@core.Revision, @wire.BlobTable) -> @json.Json
+
+pub fn encode_sync_result(@core.SyncResult, @wire.BlobTable) -> @json.Json
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

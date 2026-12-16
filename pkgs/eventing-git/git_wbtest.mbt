@@ -1,5 +1,5 @@
 ///|
-test "branch and object names accept only portable spellings within their bounds" {
+test "re-exported branch, oid, and attempts constructors enforce portable bounds" {
   let part = "0123456789abcdef"
   let hash = part + part + part + part
   let branch = "A" + hash + hash[1:].to_owned()
@@ -42,12 +42,12 @@ test "branch and object names accept only portable spellings within their bounds
       },
     )
   }
-  ignore(oid(hash))
-  ignore(oid(hash[:40].to_owned()))
+  ignore(Oid(hash))
+  ignore(Oid(hash[:40].to_owned()))
   for invalid in [hash + "0", hash[:39].to_owned(), hash.to_upper(), "HEAD", ""] {
     assert_true(
       try {
-        ignore(oid(invalid))
+        ignore(Oid(invalid))
         false
       } catch {
         InvalidObject(_) => true
@@ -55,10 +55,6 @@ test "branch and object names accept only portable spellings within their bounds
       },
     )
   }
-}
-
-///|
-test "publication retries are bounded" {
   ignore(Attempts(1))
   ignore(Attempts(16))
   assert_true(
@@ -66,7 +62,8 @@ test "publication retries are bounded" {
       ignore(Attempts(0))
       false
     } catch {
-      _ => true
+      InvalidAttempts(0) => true
+      _ => false
     },
   )
   assert_true(
@@ -74,29 +71,16 @@ test "publication retries are bounded" {
       ignore(Attempts(17))
       false
     } catch {
-      _ => true
+      InvalidAttempts(17) => true
+      _ => false
     },
   )
 }
 
 ///|
-test "an exact readback drops stale conflicts without hiding independent pending decisions" {
-  let make_batch = (name : String, stream : String) => {
-    @journal.Batch(
-      @journal.BatchId(name),
-      @eventing.StreamId(stream),
-      @journal.Prefix::empty(),
-      [@journal.Event(@eventing.EventId(name), b"item")],
-    )
-  }
-  let first = make_batch("left", "a")
-  let second = make_batch("right", "b")
-  let history = @journal.History::from_committed([
-    make_batch("remote1", "a"),
-    make_batch("remote2", "b"),
-  ])
-  let plan = history.plan([first, second])
-  assert_eq(plan.conflicts.length(), 2)
-  assert_true(remaining_conflicts(plan, [second])[0].proposal == second)
-  assert_true(remaining_conflicts(plan, []).is_empty())
+test "Journal::with_backend constructs a journal backed by InMemoryGitBackend" {
+  let remote = InMemoryGitRemote()
+  let backend = InMemoryGitBackend::connect(remote)
+  let journal = Journal::with_backend(Branch("__mission-control__"), backend)
+  assert_eq(journal.as_core().branch().as_string(), "__mission-control__")
 }

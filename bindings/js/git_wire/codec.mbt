@@ -1,0 +1,422 @@
+///|
+/// Encode a `@journal.GitError` as an externally tagged camelCase JSON object.
+pub fn encode_git_error(err : @journal.GitError) -> Json {
+  match err {
+    InvalidBranch(value) =>
+      @wire.tag_value(
+        "invalidBranch",
+        @wire.obj([("value", Json::string(value))]),
+      )
+    InvalidAttempts(count) =>
+      @wire.tag_value(
+        "invalidAttempts",
+        @wire.obj([("count", @wire.encode_int32(count))]),
+      )
+    CommandFailed(command, code) =>
+      @wire.tag_value(
+        "commandFailed",
+        @wire.obj([
+          ("command", Json::string(command)),
+          ("code", @wire.encode_int32(code)),
+        ]),
+      )
+    InvalidObject(kind) =>
+      @wire.tag_value(
+        "invalidObject",
+        @wire.obj([("kind", Json::string(kind))]),
+      )
+    LocalContention => @wire.tag_unit("localContention")
+    HistoryReplaced => @wire.tag_unit("historyReplaced")
+  }
+}
+
+///|
+/// Encode a `@journal.JournalError` as an externally tagged camelCase JSON object.
+pub fn encode_journal_error(err : @journal.JournalError) -> Json {
+  match err {
+    EmptyBatch => @wire.tag_unit("emptyBatch")
+    LimitExceeded(kind) =>
+      @wire.tag_value(
+        "limitExceeded",
+        @wire.obj([("kind", Json::string(kind))]),
+      )
+    InvalidRecord(kind) =>
+      @wire.tag_value(
+        "invalidRecord",
+        @wire.obj([("kind", Json::string(kind))]),
+      )
+    IdentityConflict(id) =>
+      @wire.tag_value("identityConflict", @wire.obj([("id", Json::string(id))]))
+    ChangedPrefix(stream) =>
+      @wire.tag_value(
+        "changedPrefix",
+        @wire.obj([("streamId", Json::string(stream.as_string()))]),
+      )
+    Diverged => @wire.tag_unit("diverged")
+  }
+}
+
+///|
+fn encode_id_err(
+  empty : String?,
+  ws : String?,
+  ctrl : String?,
+  too_long : (String, Int32, Int32)?,
+) -> Json {
+  match (empty, ws, ctrl, too_long) {
+    (Some(input), _, _, _) =>
+      @wire.tag_value("empty", @wire.obj([("input", Json::string(input))]))
+    (_, Some(input), _, _) =>
+      @wire.tag_value(
+        "surroundingWhitespace",
+        @wire.obj([("input", Json::string(input))]),
+      )
+    (_, _, Some(input), _) =>
+      @wire.tag_value(
+        "controlCharacter",
+        @wire.obj([("input", Json::string(input))]),
+      )
+    (_, _, _, Some((input, max_length, actual_length))) =>
+      @wire.tag_value(
+        "tooLong",
+        @wire.obj([
+          ("input", Json::string(input)),
+          ("maxLength", @wire.encode_int32(max_length)),
+          ("actualLength", @wire.encode_int32(actual_length)),
+        ]),
+      )
+    _ => @wire.tag_value("empty", @wire.obj([("input", Json::string(""))]))
+  }
+}
+
+///|
+/// Encode any Git journal, core primitive, or wire decode error into an externally tagged JSON error.
+pub fn encode_any_error(err : Error) -> Json {
+  match err {
+    @journal.GitError::InvalidBranch(value) =>
+      encode_git_error(InvalidBranch(value))
+    @journal.GitError::InvalidAttempts(count) =>
+      encode_git_error(InvalidAttempts(count))
+    @journal.GitError::CommandFailed(command, code) =>
+      encode_git_error(CommandFailed(command, code))
+    @journal.GitError::InvalidObject(kind) =>
+      encode_git_error(InvalidObject(kind))
+    @journal.GitError::LocalContention => encode_git_error(LocalContention)
+    @journal.GitError::HistoryReplaced => encode_git_error(HistoryReplaced)
+    @journal.JournalError::EmptyBatch => encode_journal_error(EmptyBatch)
+    @journal.JournalError::LimitExceeded(kind) =>
+      encode_journal_error(LimitExceeded(kind))
+    @journal.JournalError::InvalidRecord(kind) =>
+      encode_journal_error(InvalidRecord(kind))
+    @journal.JournalError::IdentityConflict(id) =>
+      encode_journal_error(IdentityConflict(id))
+    @journal.JournalError::ChangedPrefix(stream) =>
+      encode_journal_error(ChangedPrefix(stream))
+    @journal.JournalError::Diverged => encode_journal_error(Diverged)
+    @eventing.EventIdError::Empty(input~)
+    | @eventing.StreamIdError::Empty(input~) =>
+      encode_id_err(Some(input), None, None, None)
+    @eventing.EventIdError::SurroundingWhitespace(input~)
+    | @eventing.StreamIdError::SurroundingWhitespace(input~) =>
+      encode_id_err(None, Some(input), None, None)
+    @eventing.EventIdError::ControlCharacter(input~)
+    | @eventing.StreamIdError::ControlCharacter(input~) =>
+      encode_id_err(None, None, Some(input), None)
+    @eventing.EventIdError::TooLong(input~, max_length~, actual_length~)
+    | @eventing.StreamIdError::TooLong(input~, max_length~, actual_length~) =>
+      encode_id_err(None, None, None, Some((input, max_length, actual_length)))
+    @eventing.StreamVersionError::NonPositive(value~) =>
+      @wire.tag_value(
+        "nonPositive",
+        @wire.obj([("value", @wire.encode_int64(value))]),
+      )
+    @wire.WireDecodeError::InvalidJson(reason~) =>
+      @wire.encode_wire_decode_error(InvalidJson(reason~))
+    @wire.WireDecodeError::ExpectedObject(context~) =>
+      @wire.encode_wire_decode_error(ExpectedObject(context~))
+    @wire.WireDecodeError::ExpectedString(field~) =>
+      @wire.encode_wire_decode_error(ExpectedString(field~))
+    @wire.WireDecodeError::ExpectedInt32(field~, reason~) =>
+      @wire.encode_wire_decode_error(ExpectedInt32(field~, reason~))
+    @wire.WireDecodeError::ExpectedInt64(field~, reason~) =>
+      @wire.encode_wire_decode_error(ExpectedInt64(field~, reason~))
+    @wire.WireDecodeError::ExpectedDouble(field~, reason~) =>
+      @wire.encode_wire_decode_error(ExpectedDouble(field~, reason~))
+    @wire.WireDecodeError::ExpectedBool(field~) =>
+      @wire.encode_wire_decode_error(ExpectedBool(field~))
+    @wire.WireDecodeError::ExpectedArray(field~) =>
+      @wire.encode_wire_decode_error(ExpectedArray(field~))
+    @wire.WireDecodeError::MissingField(field~) =>
+      @wire.encode_wire_decode_error(MissingField(field~))
+    @wire.WireDecodeError::InvalidVariant(context~, tag~) =>
+      @wire.encode_wire_decode_error(InvalidVariant(context~, tag~))
+    @wire.WireDecodeError::InvalidBlobIndex(index~, length~) =>
+      @wire.encode_wire_decode_error(InvalidBlobIndex(index~, length~))
+    @wire.WireDecodeError::InvalidDomainValue(field~, reason~) =>
+      @wire.encode_wire_decode_error(InvalidDomainValue(field~, reason~))
+    _ =>
+      @wire.tag_value(
+        "callbackError",
+        @wire.obj([("reason", Json::string("unexpected git journal error"))]),
+      )
+  }
+}
+
+///|
+/// Encode a `@journal.Prefix` into wire JSON.
+pub fn encode_prefix(prefix : @journal.Prefix) -> Json {
+  let version_json = match prefix.version {
+    Some(v) => @wire.encode_int64(v.to_int64())
+    None => Json::null()
+  }
+  @wire.obj([("version", version_json), ("digest", Json::string(prefix.digest))])
+}
+
+///|
+/// Decode a `@journal.Prefix` from wire JSON.
+pub fn decode_prefix(json : Json) -> @journal.Prefix raise {
+  let map = @wire.expect_object(json, context="Prefix")
+  let ver_json = @wire.require_field(map, "version")
+  let version : @eventing.StreamVersion? = match ver_json {
+    Null => None
+    other => {
+      let raw = @wire.expect_int64(other, field="version")
+      Some(@eventing.StreamVersion(raw))
+    }
+  }
+  let digest = @wire.expect_string(
+    @wire.require_field(map, "digest"),
+    field="digest",
+  )
+  @journal.Prefix(version~, digest~)
+}
+
+///|
+/// Encode a `@journal.Event` into wire JSON using `blobs` for binary payload storage.
+pub fn encode_event(event : @journal.Event, blobs : @wire.BlobTable) -> Json {
+  let idx = blobs.push(@wire.clone_bytes(event.payload))
+  @wire.obj([
+    ("id", Json::string(event.id.as_string())),
+    ("blobIndex", @wire.encode_int32(idx)),
+  ])
+}
+
+///|
+/// Decode a `@journal.Event` from wire JSON and `blobs`.
+pub fn decode_event(
+  json : Json,
+  blobs : @wire.BlobTable,
+) -> @journal.Event raise {
+  let map = @wire.expect_object(json, context="JournalEvent")
+  let id_str = @wire.expect_string(@wire.require_field(map, "id"), field="id")
+  let id = @eventing.EventId(id_str)
+  let blob_index = @wire.expect_int32(
+    @wire.require_field(map, "blobIndex"),
+    field="blobIndex",
+  )
+  let payload = @wire.clone_bytes(blobs.get(blob_index))
+  @journal.Event(id, payload)
+}
+
+///|
+/// Encode a `@journal.Batch` into wire JSON.
+pub fn encode_batch(batch : @journal.Batch, blobs : @wire.BlobTable) -> Json {
+  let events : Array[Json] = []
+  for ev in batch.events {
+    events.push(encode_event(ev, blobs))
+  }
+  @wire.obj([
+    ("id", Json::string(batch.id.as_string())),
+    ("stream", Json::string(batch.stream.as_string())),
+    ("base", encode_prefix(batch.base)),
+    ("events", Json::array(events)),
+  ])
+}
+
+///|
+/// Decode a `@journal.Batch` from wire JSON and `blobs`.
+pub fn decode_batch(
+  json : Json,
+  blobs : @wire.BlobTable,
+) -> @journal.Batch raise {
+  let map = @wire.expect_object(json, context="Batch")
+  let id = @journal.BatchId(
+    @wire.expect_string(@wire.require_field(map, "id"), field="id"),
+  )
+  let stream = @eventing.StreamId(
+    @wire.expect_string(@wire.require_field(map, "stream"), field="stream"),
+  )
+  let base = decode_prefix(@wire.require_field(map, "base"))
+  let raw_events = @wire.expect_array(
+    @wire.require_field(map, "events"),
+    field="events",
+  )
+  let events : Array[@journal.Event] = []
+  for item in raw_events {
+    events.push(decode_event(item, blobs))
+  }
+  @journal.Batch(id, stream, base, events)
+}
+
+///|
+/// Encode a `@journal.Entry` into wire JSON.
+pub fn encode_entry(entry : @journal.Entry, blobs : @wire.BlobTable) -> Json {
+  @wire.obj([
+    ("batch", encode_batch(entry.batch, blobs)),
+    ("tail", encode_prefix(entry.tail)),
+  ])
+}
+
+///|
+/// Encode a `@journal.Receipt` as an externally tagged camelCase JSON union.
+pub fn encode_receipt(
+  receipt : @journal.Receipt,
+  blobs : @wire.BlobTable,
+) -> Json {
+  match receipt {
+    Queued(batch) => @wire.tag_value("queued", encode_batch(batch, blobs))
+    Published(entry) => @wire.tag_value("published", encode_entry(entry, blobs))
+  }
+}
+
+///|
+/// Encode a `@journal.Block` conflict reason.
+pub fn encode_block(block : @journal.Block) -> Json {
+  match block {
+    Incompatible => @wire.tag_unit("incompatible")
+    Capacity => @wire.tag_unit("capacity")
+    Identity(id) =>
+      @wire.tag_value("identity", @wire.obj([("id", Json::string(id))]))
+    Dependency(batch_id) =>
+      @wire.tag_value(
+        "dependency",
+        @wire.obj([("batchId", Json::string(batch_id.as_string()))]),
+      )
+  }
+}
+
+///|
+/// Encode a `@journal.Conflict`.
+pub fn encode_conflict(
+  conflict : @journal.Conflict,
+  blobs : @wire.BlobTable,
+) -> Json {
+  @wire.obj([
+    ("proposal", encode_batch(conflict.proposal, blobs)),
+    ("observed", encode_prefix(conflict.observed)),
+    ("reason", encode_block(conflict.reason)),
+  ])
+}
+
+///|
+/// Encode a `@journal.Outcome`.
+pub fn encode_outcome(
+  outcome : @journal.Outcome,
+  blobs : @wire.BlobTable,
+) -> Json {
+  match outcome {
+    Confirmed => @wire.tag_unit("confirmed")
+    Deferred => @wire.tag_unit("deferred")
+    Conflicted(conflicts) => {
+      let arr : Array[Json] = []
+      for c in conflicts {
+        arr.push(encode_conflict(c, blobs))
+      }
+      @wire.tag_value(
+        "conflicted",
+        @wire.obj([("conflicts", Json::array(arr))]),
+      )
+    }
+  }
+}
+
+///|
+/// Encode a `@journal.Push` result.
+pub fn encode_push(push : @journal.Push) -> Json {
+  match push {
+    NoChange => @wire.tag_unit("noChange")
+    Sent => @wire.tag_unit("sent")
+    Unconfirmed => @wire.tag_unit("unconfirmed")
+  }
+}
+
+///|
+/// Encode a `@journal.Revision` including its commit ID, stream tails, ordered entries, and cursor.
+pub fn encode_revision(
+  revision : @journal.Revision,
+  blobs : @wire.BlobTable,
+) -> Json {
+  let commit_json = match revision.commit_id() {
+    Some(id) => Json::string(id)
+    None => Json::null()
+  }
+  let streams_json : Array[Json] = []
+  let entries_json : Array[Json] = []
+  for stream in revision.history.streams() {
+    streams_json.push(
+      @wire.obj([
+        ("stream", Json::string(stream.as_string())),
+        ("tail", encode_prefix(revision.history.tail(stream))),
+      ]),
+    )
+    for entry in revision.history.read(stream) {
+      entries_json.push(encode_entry(entry, blobs))
+    }
+  }
+  @wire.obj([
+    ("commitId", commit_json),
+    ("streams", Json::array(streams_json)),
+    ("entries", Json::array(entries_json)),
+    ("cursor", Json::string(revision.history.cursor().encode())),
+  ])
+}
+
+///|
+/// Encode a `@journal.SyncResult`.
+pub fn encode_sync_result(
+  result : @journal.SyncResult,
+  blobs : @wire.BlobTable,
+) -> Json {
+  let pending_json : Array[Json] = []
+  for batch in result.pending {
+    pending_json.push(encode_batch(batch, blobs))
+  }
+  @wire.obj([
+    ("revision", encode_revision(result.revision, blobs)),
+    ("pending", Json::array(pending_json)),
+    ("outcome", encode_outcome(result.outcome, blobs)),
+  ])
+}
+
+///|
+/// Decode a `@journal.Decision` from externally tagged camelCase wire JSON.
+pub fn decode_replay_decision(
+  json : Json,
+) -> @journal.Decision raise @wire.WireDecodeError {
+  let (tag, payload) = @wire.expect_tagged(json, context="Decision")
+  match tag {
+    "acceptReplay" => {
+      @wire.expect_unit_payload(payload, context="Decision.acceptReplay")
+      AcceptReplay
+    }
+    "rejectReplay" => {
+      @wire.expect_unit_payload(payload, context="Decision.rejectReplay")
+      RejectReplay
+    }
+    _ => raise @wire.WireDecodeError::InvalidVariant(context="Decision", tag~)
+  }
+}
+
+///|
+/// Parse a `@journal.Branch` from a JSON string value.
+pub fn decode_branch(json : Json) -> @journal.Branch raise {
+  let text = @wire.expect_string(json, field="branch")
+  @journal.Branch(text)
+}
+
+///|
+/// Parse `@journal.Attempts` from a JSON integer value.
+pub fn decode_attempts(json : Json) -> @journal.Attempts raise {
+  let count = @wire.expect_int32(json, field="attempts")
+  @journal.Attempts(count)
+}

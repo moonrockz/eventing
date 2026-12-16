@@ -2,6 +2,7 @@
   "files": [],
   "references": [
     { "path": "./packages/eventing" },
+    { "path": "./packages/eventing-git" },
     { "path": "./packages/eventing-indexeddb" },
     { "path": "./packages/eventing-jsonl" },
     { "path": "./packages/eventing-sqlite" },

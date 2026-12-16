@@ -29,7 +29,7 @@ async test "a symlink, unknown format, unexpected path or broken batch cannot re
     let editor = c.root + "/editor"
     let blob = git(editor, ["rev-parse", "HEAD:manifest.json"])
     let name = @journal.file_name(first.stream)
-    let original = @fs.read_file(editor + "/manifest.json").text()
+    let original = read_file_text(editor + "/manifest.json")
     for change in ["link", "format", "path", "payload"] {
       ignore(git(editor, ["read-tree", trusted.commit_id().unwrap()]))
       match change {
@@ -54,19 +54,14 @@ async test "a symlink, unknown format, unexpected path or broken batch cannot re
           )
         }
         "format" => {
-          @fs.write_file(
+          write_file_text(
             editor + "/manifest.json",
             original.replace(old="\"format\":1", new="\"format\":2"),
-            create_mode=CreateOrTruncate,
           )
           ignore(git(editor, ["add", "manifest.json"]))
         }
         _ => {
-          @fs.write_file(
-            editor + "/" + name,
-            b"{",
-            create_mode=CreateOrTruncate,
-          )
+          write_file_bytes(editor + "/" + name, b"{")
           ignore(git(editor, ["add", name]))
         }
       }
@@ -133,7 +128,7 @@ async test "an interrupted local ref transaction leaves only the previous comple
       "for-each-ref", "--format=%(refname)", "refs/eventing/journals",
     ])
     let lock = c.root + "/west/.git/" + refs + ".lock"
-    @fs.write_file(lock, b"external")
+    write_file_bytes(lock, b"external")
     let interrupted = try {
       ignore(c.west.append(next))
       false
@@ -143,7 +138,7 @@ async test "an interrupted local ref transaction leaves only the previous comple
     }
     @expect.expect(interrupted).to_be_true()
     @expect.expect(c.west.pending()).to_equal([accepted])
-    @fs.remove(lock)
+    remove_file(lock)
     @expect.expect(c.west.append(next)).to_equal(Queued(next))
     @expect.expect(c.west.pending()).to_equal([accepted, next])
   })

@@ -32,6 +32,7 @@ let vectors_mbt_path : String = "bindings/js/wire/vectors_data.mbt"
 ///|
 let npm_packages_ordered : Array[(String, String)] = [
   ("@moonrockz/eventing", "eventing"),
+  ("@moonrockz/eventing-git", "eventing-git"),
   ("@moonrockz/eventing-indexeddb", "eventing-indexeddb"),
   ("@moonrockz/eventing-jsonl", "eventing-jsonl"),
   ("@moonrockz/eventing-sqlite", "eventing-sqlite"),
@@ -203,8 +204,8 @@ async fn cmd_build() -> Unit {
   run_checked("bun", ["install", "--frozen-lockfile"], cwd="sdks/ts")
   println("🔨 Building MoonBit JS bridge bundles...")
   run_checked("moon", [
-    "build", "--target", "js", "--release", "bindings/js/core_bridge", "bindings/js/indexeddb",
-    "bindings/js/jsonl", "bindings/js/sqlite",
+    "build", "--target", "js", "--release", "bindings/js/core_bridge", "bindings/js/git",
+    "bindings/js/indexeddb", "bindings/js/jsonl", "bindings/js/sqlite",
   ])
   println("🧹 Cleaning stale TypeScript dist outputs...")
   for entry in npm_packages_ordered {
@@ -227,6 +228,10 @@ async fn cmd_build() -> Unit {
       "_build/js/release/build/moonrockz/eventing-js-bridge/core_bridge/core_bridge.js",
       "sdks/ts/packages/eventing/dist/bridge/raw.js", "sdks/ts/packages/eventing/src/bridge/raw.d.ts",
       "sdks/ts/packages/eventing/dist/bridge/raw.d.ts",
+    ),
+    (
+      "_build/js/release/build/moonrockz/eventing-js-bridge/git/git.js", "sdks/ts/packages/eventing-git/dist/bridge/raw.js",
+      "sdks/ts/packages/eventing-git/src/bridge/raw.d.ts", "sdks/ts/packages/eventing-git/dist/bridge/raw.d.ts",
     ),
     (
       "_build/js/release/build/moonrockz/eventing-js-bridge/indexeddb/indexeddb.js",
@@ -269,7 +274,7 @@ async fn cmd_lint() -> Unit {
     "🔍 Typechecking all TypeScript packages and tests (tsc --noEmit)...",
   )
   let tsconfigs : Array[String] = [
-    "packages/eventing/tsconfig.json", "packages/eventing-indexeddb/tsconfig.json",
+    "packages/eventing/tsconfig.json", "packages/eventing-git/tsconfig.json", "packages/eventing-indexeddb/tsconfig.json",
     "packages/eventing-jsonl/tsconfig.json", "packages/eventing-sqlite/tsconfig.json",
     "tests/tsconfig.json",
   ]
@@ -311,7 +316,7 @@ async fn cmd_test() -> Unit {
   )
   run_checked("node", [
     "--test", "sdks/ts/tests/dist/core.test.js", "sdks/ts/tests/dist/parity.test.js",
-    "sdks/ts/tests/dist/indexeddb.test.js", "sdks/ts/tests/dist/indexeddb-browser.test.js",
+    "sdks/ts/tests/dist/git.test.js", "sdks/ts/tests/dist/indexeddb.test.js", "sdks/ts/tests/dist/indexeddb-browser.test.js",
     "sdks/ts/tests/dist/jsonl.test.js", "sdks/ts/tests/dist/sqlite.test.js", "sdks/ts/tests/dist/conformance.test.js",
   ])
   println("✅ TypeScript test suite passed")
@@ -431,6 +436,15 @@ async fn cmd_pack(out_dir_opt : String?) -> Unit {
     #|import { InMemoryEventStore } from "@moonrockz/eventing/memory";
     #|import { WIRE_VERSION } from "@moonrockz/eventing/bridge";
     #|import {
+    #|  Batch as GitBatch,
+    #|  BatchId as GitBatchId,
+    #|  Branch as GitBranch,
+    #|  GitJournal,
+    #|  InMemoryGitRemote,
+    #|  JournalEvent,
+    #|  Prefix as GitPrefix,
+    #|} from "@moonrockz/eventing-git";
+    #|import {
     #|  IdbEnvironment,
     #|  IndexedDbConfig,
     #|  IndexedDbName,
@@ -493,6 +507,17 @@ async fn cmd_pack(out_dir_opt : String?) -> Unit {
     #|} finally {
     #|  await db.close();
     #|}
+    #|// 5. Git journal (in-memory smoke)
+    #|const gitRemote = InMemoryGitRemote.create();
+    #|const gitJournal = unwrap(GitJournal.inMemory({ remote: gitRemote, branch: unwrap(GitBranch.parse("__mission-control__")) }));
+    #|const gitBatch = unwrap(GitBatch.create({
+    #|  id: unwrap(GitBatchId.parse("pack-git-1")),
+    #|  stream: sid,
+    #|  base: GitPrefix.empty(),
+    #|  events: [JournalEvent.create({ id: unwrap(EventId.parse("pack-git-e1")), payload: new TextEncoder().encode("ok") })],
+    #|}));
+    #|unwrap(await gitJournal.append(gitBatch));
+    #|assert.ok("confirmed" in unwrap(await gitJournal.sync()).outcome);
     #|console.log("pack consumer smoke passed");
     #|
   @fs.write_file("\{consumer_dir}/smoke.ts", smoke_ts)
@@ -500,7 +525,7 @@ async fn cmd_pack(out_dir_opt : String?) -> Unit {
   run_checked("./node_modules/.bin/tsc", [], cwd=consumer_dir)
   run_checked("node", ["smoke.js"], cwd=consumer_dir)
   println(
-    "✅ Packed and verified all 4 @moonrockz/* npm tarballs in \{out_abs}",
+    "✅ Packed and verified all 5 @moonrockz/* npm tarballs in \{out_abs}",
   )
 }
 
